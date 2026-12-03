@@ -682,9 +682,13 @@ function findeDublette(a, v) {
 function einlesenKarte() {
   const n = stamm().size;
   return `<section class="karte"><h2>Gläubigerschreiben einlesen<span class="hinweis">Mahnungen, Forderungsaufstellungen, Inkasso- und Behördenschreiben</span></h2>
-    <label class="abwurf" id="abwurf" tabindex="0"><input type="file" id="schreiben" multiple accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff,.bmp,.webp,.txt" hidden>
-      <b>Schreiben hierher ziehen oder klicken</b>
-      <span id="abwurfText">PDF, Scan oder Handyfoto, ein Schreiben je Datei. Gläubiger, Aktenzeichen und Beträge werden vorgeschlagen – Sie prüfen und übernehmen.</span></label>
+    <div class="einlesen">
+      <label class="abwurf" id="abwurf" tabindex="0"><input type="file" id="schreiben" multiple accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff,.bmp,.webp,.txt" hidden>
+        <b>Schreiben hierher ziehen oder klicken</b>
+        <span id="abwurfText">PDF, Scan oder Handyfoto, ein Schreiben je Datei. Gläubiger, Aktenzeichen und Beträge werden vorgeschlagen – Sie prüfen und übernehmen.</span></label>
+      <button type="button" class="abwurf handy" data-act="handy"><b>Mit dem Handy fotografieren</b>
+        <span>QR-Code scannen, Schreiben fotografieren – sie landen direkt hier in der Akte.</span></button>
+    </div>
     <p class="pruef-fuss">${S.ki.lesenAktiv ? '<b>KI-Lesen ist eingeschaltet:</b> Jedes Schreiben wird zusätzlich vollständig an Anthropic übertragen (Einstellungen › KI-Unterstützung).'
     : 'Die Schreiben werden auf diesem Rechner gelesen und bei der Akte abgelegt' + (S.ki.rechercheAktiv ? '. Fehlt die Anschrift eines Unternehmens oder einer Behörde, wird nur dessen Name für eine Internetsuche übertragen.' : ', nichts wird ins Internet übertragen.')}${n ? ` Aus Ihren Akten sind ${n} Gläubiger mit Anschrift bekannt; sie werden beim Eintippen des Namens vorgeschlagen.` : ''}</p></section>`;
 }
@@ -703,7 +707,7 @@ function pruefAnsicht(a) {
   if (dub >= 0) hinweise.unshift(`Sieht nach Gläubiger Nr. ${dub + 1} aus (${a.glaeubiger[dub].name}). Sie können ihn mit diesen Angaben aktualisieren oder einen weiteren Gläubiger anlegen.`);
   const url = `belege/${e.beleg}`;
   return `<section class="karte pruef" id="pruef">
-    <h2>Schreiben prüfen<span class="hinweis">${i + 1} von ${n} · ${esc(e.datei)}${e.ocr ? ' · per Texterkennung gelesen' : ''}${e.ki ? ' · von der KI mitgelesen' : ''}</span></h2>
+    <h2>Schreiben prüfen<span class="hinweis">${i + 1} von ${n} · ${esc(e.datei)}${e.handy ? ' · vom Handy' : ''}${e.ocr ? ' · per Texterkennung gelesen' : ''}${e.ki ? ' · von der KI mitgelesen' : ''}</span></h2>
     <div class="pruef-raster">
       <div class="pruef-blatt">
         <div class="pruef-leiste">
@@ -847,6 +851,141 @@ app.addEventListener('keydown', (e) => {
   document.querySelectorAll('#abwurf').forEach((el) => el.classList.toggle('drueber', typ === 'dragover' && !!feldEl));
   if (typ === 'drop' && feldEl) leseEin(e.dataTransfer.files);
 }));
+
+// ---------------------------------------------------------------- Handy-Upload per QR-Code
+// Das Fenster haengt ausserhalb von #app, damit es ein Neuzeichnen der Akte uebersteht. Solange es offen ist, gilt der
+// Einmal-Link (der Server bekommt alle zwei Sekunden ein Lebenszeichen) und angekommene Schreiben werden abgeholt.
+const HANDY = { akte: null, links: [], i: 0, takt: null, anzahl: 0, holt: false };
+
+function qrBild(zeilen) {
+  const n = zeilen.length, rand = 4;
+  let d = '';
+  zeilen.forEach((zeile, y) => {
+    for (let x = 0; x < n; x++) {
+      if (zeile[x] !== '1') continue;
+      let b = 1;
+      while (x + b < n && zeile[x + b] === '1') b++;
+      d += `M${x + rand} ${y + rand}h${b}v1h-${b}z`;
+      x += b - 1;
+    }
+  });
+  const g = n + 2 * rand;
+  return `<svg viewBox="0 0 ${g} ${g}" role="img" aria-label="QR-Code für den Handy-Upload" shape-rendering="crispEdges"><rect width="${g}" height="${g}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
+}
+
+// Vom Handy gelesene Schreiben in die Akte uebernehmen. Erst wenn die Akte gespeichert ist, gibt der Server sie frei.
+async function handyAbholen(a, wach) {
+  const r = await (await api('GET', `/api/handy/${a.id}${wach ? '?wach=1' : ''}`)).json();
+  if (!r.wartend.length || HANDY.holt) return Object.assign(r, { neu: 0 });
+  HANDY.holt = true;
+  try {
+    const bekannt = new Set([...a.eingang, ...a.glaeubiger].map((e) => e.beleg).filter(Boolean));
+    const neu = r.wartend.filter((e) => !bekannt.has(e.beleg));
+    if (neu.length) {
+      const erster = a.eingang.length;
+      a.eingang.push(...neu);
+      await jetztSpeichern();
+      const s = await (await api('PUT', '/api/akten/' + a.id, a)).json();
+      a.geaendert = s.geaendert;
+      if (aktuelleAkte() === a) { PRUEF.i = erster; PRUEF.seite = 1; }
+    }
+    await api('POST', `/api/handy/${a.id}/abgeholt`, { belege: r.wartend.map((e) => e.beleg) });
+    if (neu.length && S.akten.includes(a)) zeichne();
+    return Object.assign(r, { neu: neu.length });
+  } finally { HANDY.holt = false; }
+}
+
+function handyZeichne() {
+  const a = HANDY.akte, l = HANDY.links[HANDY.i];
+  let h = document.getElementById('handyFenster');
+  if (!h) {
+    h = document.createElement('div');
+    h.id = 'handyFenster';
+    h.className = 'fenster-huelle';
+    document.body.appendChild(h);
+    h.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-handy]');
+      if (e.target === h || (b && b.dataset.handy === 'zu')) return handySchliessen();
+      if (b && b.dataset.handy === 'netz') { HANDY.i = +b.dataset.i; handyZeichne(); }
+    });
+  }
+  h.innerHTML = `<div class="fenster" role="dialog" aria-modal="true" aria-labelledby="handyTitel">
+    <h2 id="handyTitel">Schreiben mit dem Handy fotografieren<span class="hinweis">Akte ${esc(aktenName(a))}</span></h2>
+    <div class="handy-raster">
+      <div class="handy-qr">${qrBild(l.qr)}<code>${esc(l.url)}</code></div>
+      <div>
+        <ol class="handy-schritte">
+          <li>Das Handy muss im <b>selben WLAN</b> sein wie dieser Rechner.</li>
+          <li>Kamera öffnen und den <b>QR-Code scannen</b> – es öffnet sich die Seite „Dokumente hochladen“.</li>
+          <li>Schreiben fotografieren und auf <b>Hochladen</b> tippen. Sie erscheinen hier unter „Schreiben prüfen“.</li>
+        </ol>
+        <p class="handy-stand" id="handyStand" data-z="wartet">Warte auf Dokumente …</p>
+        <details class="handy-hilfe"><summary>Die Seite öffnet sich auf dem Handy nicht?</summary>
+          <p>Ist das Handy wirklich im WLAN (nicht nur im Mobilfunknetz) und nicht im Gäste-WLAN? Beim ersten Mal fragt Windows auf diesem Rechner, ob das Programm im Netzwerk erreichbar sein darf – dort bitte „Zugriff zulassen“ wählen.</p>
+          ${HANDY.links.length > 1 ? `<p>Dieser Rechner hat mehrere Netzwerkadressen. Klappt es nicht, eine andere probieren: ${HANDY.links.map((x, i) => `<button class="knopf klein${i === HANDY.i ? ' haupt' : ''}" data-handy="netz" data-i="${i}">${esc(x.adresse)}</button>`).join(' ')}</p>` : ''}
+        </details>
+      </div>
+    </div>
+    <p class="pruef-fuss">Der Code gilt nur für diese Akte und nur, solange dieses Fenster offen ist. Die Fotos gehen über das eigene Netzwerk direkt an diesen Rechner, nicht ins Internet${S.ki.lesenAktiv ? ' – das eingeschaltete KI-Lesen überträgt sie danach wie jedes andere Schreiben an Anthropic' : ''}.</p>
+    <div class="fenster-knoepfe"><button class="knopf haupt" data-handy="zu">Fertig</button></div>
+  </div>`;
+  handyStand();
+  h.querySelector('[data-handy="zu"]').focus();
+}
+
+function handyStand(r) {
+  const el = document.getElementById('handyStand');
+  if (!el) return;
+  const n = HANDY.anzahl;
+  if (r && !r.aktiv) { el.dataset.z = 'aus'; el.textContent = 'Der Code ist abgelaufen. Bitte das Fenster schließen und neu öffnen.'; return; }
+  el.dataset.z = r && r.laeuft ? 'laeuft' : (n ? 'da' : 'wartet');
+  el.textContent = (n ? `${n} Schreiben angekommen` : 'Warte auf Dokumente') + (r && r.laeuft ? ' – eines wird gerade gelesen …' : (n ? '.' : ' …'));
+}
+
+async function handyTakt() {
+  const a = HANDY.akte;
+  if (!a) return;
+  try {
+    const r = await handyAbholen(a, true);
+    if (HANDY.akte !== a) return;
+    HANDY.anzahl += r.neu;
+    handyStand(r);
+  } catch (_) { /* Server kurz nicht erreichbar: beim naechsten Takt wieder versuchen */ }
+}
+
+async function handySchliessen() {
+  const a = HANDY.akte;
+  if (!a) return;
+  clearInterval(HANDY.takt);
+  HANDY.akte = null;
+  const h = document.getElementById('handyFenster');
+  if (h) h.remove();
+  const n = HANDY.anzahl;
+  try {
+    await api('DELETE', `/api/handy/${a.id}`);
+    // was das Handy gerade noch uebertraegt, wird zu Ende gelesen und nachgeholt
+    for (let i = 0, mehr = 0; i < 40; i++) {
+      const r = await handyAbholen(a);
+      mehr += r.neu;
+      if (!r.laeuft && !r.wartend.length) { if (mehr) toast(`${mehr} weitere Schreiben vom Handy angekommen.`); break; }
+      await new Promise((ok) => setTimeout(ok, 1500));
+    }
+  } catch (e) { toast(e.message, true); }
+  if (n) toast(`${n} Schreiben vom Handy angekommen – bitte prüfen und übernehmen.`);
+}
+
+aktionen.handy = async () => {
+  const a = aktuelleAkte();
+  if (!a || HANDY.akte) return;
+  await jetztSpeichern();
+  const r = await (await api('POST', '/api/handy', { akte: a.id })).json();
+  Object.assign(HANDY, { akte: a, links: r.links, i: 0, anzahl: 0 });
+  handyZeichne();
+  HANDY.takt = setInterval(handyTakt, 2000);
+};
+window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && HANDY.akte) handySchliessen(); });
+// Schliesst jemand den Browser bei offenem QR-Code, soll der Link sofort enden
+window.addEventListener('pagehide', () => { if (HANDY.akte) fetch(`/api/handy/${HANDY.akte.id}`, { method: 'DELETE', keepalive: true }); });
 
 // ---------------------------------------------------------------- Einstellungen
 function ansichtEinstellungen() {
@@ -1074,6 +1213,15 @@ DEMO.beiWechsel = () => { offeneGl.clear(); zeichne(); };
     S.einst = einst; S.formulare = formulare; S.ki = kiStand;
     S.akten = akten.map((a) => ergaenze(a, neueAkte()));
     zeichne();
+    // Schreiben, die vom Handy kamen, waehrend das Dashboard geschlossen war
+    api('GET', '/api/handy').then((r) => r.json()).then(async (r) => {
+      let n = 0;
+      for (const id of r.akten) {
+        const a = S.akten.find((x) => x.id === id);
+        if (a) n += (await handyAbholen(a)).neu;
+      }
+      if (n) toast(`${n} Schreiben vom Handy liegen zum Prüfen bereit.`);
+    }).catch(() => {});
   } catch (e) {
     app.innerHTML = `<main class="inhalt"><div class="karte"><h2>Der Server antwortet nicht</h2><p>Bitte das Programm über <b>start.bat</b> starten und diese Seite neu laden. (${esc(e.message)})</p></div></main>`;
   }

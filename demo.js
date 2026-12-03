@@ -92,6 +92,10 @@ window.confirm = () => true;
       if (art === 'GET') return json(DB.ki);
       return nein('In der Online-Demo ist die KI-Unterstützung abgeschaltet. Im Programm tragen Sie hier Ihren eigenen Schlüssel ein.');
     }
+    if (teile[0] === 'handy') {
+      if (art === 'GET') return json(teile[1] ? { aktiv: false, laeuft: 0, anzahl: 0, wartend: [] } : { akten: [] });
+      return nein('Online-Demo: Im installierten Programm erscheint hier ein QR-Code. Das Handy scannt ihn, fotografiert die Schreiben, und sie landen direkt in dieser Akte.');
+    }
     if (teile[0] === 'erkennung' && art === 'POST') {
       // Die hochgeladene Datei wird nicht gelesen und nicht uebertragen: gezeigt wird ein erfundenes Beispielschreiben.
       await warte(900);

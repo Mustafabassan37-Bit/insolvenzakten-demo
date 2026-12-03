@@ -7,6 +7,8 @@
   aktionen.glListe = nurProgramm('Im Programm entsteht hier das Gläubiger- und Forderungsverzeichnis als PDF.');
   aktionen.alle = nurProgramm('Im Programm werden hier alle Formulare der Akte als PDF erzeugt und im Aktenordner abgelegt.');
 
+  aktionen.handy = () => toast('Online-Demo: Im installierten Programm erscheint hier ein QR-Code. Das Handy scannt ihn, fotografiert die Schreiben, und sie landen direkt in dieser Akte.');
+
   document.addEventListener('click', (e) => {
     const l = e.target.closest ? e.target.closest('a[href]') : null;
     if (!l) return;
