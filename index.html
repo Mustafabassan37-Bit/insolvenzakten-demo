@@ -6,10 +6,57 @@
 <meta name="robots" content="noindex, nofollow">
 <title>Insolvenzakten – Online-Demo</title>
 <link rel="stylesheet" href="app.css">
+<style>
+/* Zugang zur Demo: haelt zufaellige Besucher fern. Kein echter Schutz - die Seite enthaelt nur erfundene Beispieldaten. */
+html.gesperrt #app, html.gesperrt #toast { display: none; }
+#sperre { display: none; min-height: 100vh; align-items: center; justify-content: center; padding: 24px; background: var(--seite); }
+html.gesperrt #sperre { display: flex; }
+#sperre form { width: 100%; max-width: 380px; background: #fff; border-radius: 16px; padding: 30px 28px 26px; box-shadow: 0 20px 60px rgba(0, 0, 0, .35); }
+#sperre .logo { width: 46px; height: 46px; border-radius: 12px; background: var(--akzent); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 24px; font-weight: 700; margin-bottom: 16px; }
+#sperre h1 { margin: 0 0 4px; font-size: 21px; }
+#sperre p { margin: 0 0 18px; color: var(--leise); font-size: 14px; }
+#sperre label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+#sperre input { width: 100%; box-sizing: border-box; font: inherit; font-size: 16px; padding: 10px 12px; border: 1px solid var(--rand2); border-radius: 9px; }
+#sperre input:focus { outline: none; border-color: var(--akzent); box-shadow: 0 0 0 3px var(--akzent-hell); }
+#sperre button { width: 100%; margin-top: 14px; min-height: 44px; font-size: 15px; }
+#sperre .falsch { min-height: 20px; margin: 10px 0 0; color: #b42318; font-size: 13.5px; }
+</style>
+<script>
+if (sessionStorage.getItem('insoDemoOffen') !== '1') document.documentElement.classList.add('gesperrt');
+</script>
 </head>
 <body>
+<div id="sperre">
+  <form id="sperrForm" autocomplete="off">
+    <div class="logo">§</div>
+    <h1>Insolvenzakten</h1>
+    <p>Online-Demo mit erfundenen Beispieldaten. Bitte das Passwort eingeben, das Sie erhalten haben.</p>
+    <label for="sperrPw">Passwort</label>
+    <input type="password" id="sperrPw" autofocus>
+    <button type="submit" class="knopf haupt">Öffnen</button>
+    <div class="falsch" id="sperrFalsch" role="alert"></div>
+  </form>
+</div>
 <div id="app"></div>
 <div id="toast" role="status" aria-live="polite"></div>
+<script>
+(() => {
+  const SOLL = '8d973c5e706663d0072e7d3b3dcebaf70fe6322510d6a5a658fd8592ae576bf3';
+  document.getElementById('sperrForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const feld = document.getElementById('sperrPw');
+    const bytes = new TextEncoder().encode('inso-demo:' + feld.value.trim().toLowerCase());
+    const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map((b) => b.toString(16).padStart(2, '0')).join('');
+    if (hash === SOLL) {
+      sessionStorage.setItem('insoDemoOffen', '1');
+      document.documentElement.classList.remove('gesperrt');
+    } else {
+      document.getElementById('sperrFalsch').textContent = 'Das Passwort stimmt nicht.';
+      feld.select();
+    }
+  });
+})();
+</script>
 <script src="zuordnung.js"></script>
 <script src="demo.js"></script>
 <script src="app.js"></script>
