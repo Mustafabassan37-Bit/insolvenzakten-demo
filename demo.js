@@ -1,16 +1,15 @@
 'use strict';
 /* Online-Demo: Dieses Skript ersetzt den lokalen Server des Programms.
-   Nichts wird uebertragen. Akten, Einstellungen, Upload-Links und die Liste der Unterlagen (nur Namen, nie Dateiinhalte)
-   stehen im Speicher dieses Browsers (localStorage) und sind beim naechsten Oeffnen wieder da - bis "Beispieldaten
-   zuruecksetzen" gedrueckt wird. Laesst der Browser das Speichern nicht zu (privater Modus), bleibt alles nur im
-   Arbeitsspeicher; DEMO.merkt sagt der Oberflaeche, welcher Fall gilt. */
+   Alle Daten sind erfunden und liegen nur im Arbeitsspeicher dieses Browserfensters. Nichts wird gespeichert oder uebertragen:
+   nach dem Neuladen steht die Demo wieder am Anfang (so gewollt - gespeichert wird nur im installierten Programm).
+   Einzige Ausnahme: Upload-Links und die Namen "hochgeladener" Dateien stehen im Speicher dieses Browsers, damit die
+   Upload-Seite fuer Mandanten (mandant.html) im selben Browser dazu passt. Dateiinhalte werden nie abgelegt. */
 
 // Navigation ohne Adresszeile (die Demo laeuft eingebettet in einer fremden Seite)
 const DEMO = (() => {
   let hash = '#/';
   const d = {
     beiWechsel: null,
-    merkt: false,          // true: der Stand bleibt in diesem Browser erhalten
     get hash() { return hash; },
     set hash(h) {
       h = String(h || '#/');
@@ -51,29 +50,12 @@ window.confirm = () => true;
   // ---- Speicher des Browsers: verbindet diese Seite mit der Upload-Seite fuer Mandanten
   const merke = {
     lies(k, leer) { try { return JSON.parse(localStorage.getItem(k)) || leer; } catch (_) { return leer; } },
-    schreib(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (_) { return false; /* privater Modus, Speicher voll */ } },
+    schreib(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) { /* privater Modus */ } },
   };
 
-  // ---- Stand der Demo: Akten, Unterlagen-Listen und Einstellungen bleiben in diesem Browser erhalten
-  const STAND = 'insoDemoStand', FELDER = ['akten', 'unterlagen', 'einst', 'nr', 'tk', 'naechstes'];
-  let zuletzt = '';
-  function sichere() {
-    const text = JSON.stringify({ v: 1, ...Object.fromEntries(FELDER.map((k) => [k, DB[k]])) });
-    if (text === zuletzt) return;
-    try { localStorage.setItem(STAND, text); zuletzt = text; DEMO.merkt = true; } catch (_) { DEMO.merkt = false; }
-  }
-  (() => {
-    const alt = merke.lies(STAND, null);
-    if (alt && alt.v === 1 && Array.isArray(alt.akten) && alt.akten.length) {
-      for (const k of FELDER) if (alt[k] != null) DB[k] = alt[k];
-      // nie eine Nummer zweimal vergeben, auch wenn der gemerkte Zaehler nicht passt
-      DB.nr = Math.max(Number(DB.nr) || 0, ...DB.akten.map((a) => Number(String(a.id).replace(/\D/g, '')) || 0));
-    } else {
-      merke.schreib('insoDemoLinks', {});
-      merke.schreib('insoDemoUploads', []);
-    }
-    sichere();
-  })();
+  merke.schreib('insoDemoLinks', {});
+  merke.schreib('insoDemoUploads', []);
+  try { localStorage.removeItem('insoDemoStand'); } catch (_) { /* privater Modus */ }   // Rest einer frueheren Fassung der Demo
 
   // Erfundene Beispielschreiben: Ergebnis so, wie es die Erkennung des Programms geliefert hat
   async function beispielschreiben(name, hinweis) {
@@ -111,17 +93,9 @@ window.confirm = () => true;
     }
   }
 
-  // jede Anfrage an den nachgebildeten Server: danach den Stand merken (gleich und noch einmal, wenn die Antwort fertig ist -
-  // das "gleich" faengt die letzte Aenderung beim Schliessen des Fensters ab)
-  window.fetch = (ziel, opt = {}) => {
-    if (!String(ziel).startsWith('/api/')) return echt(ziel, opt);
-    const antwort = bediene(ziel, opt);
-    sichere();
-    return antwort.then((r) => { sichere(); return r; });
-  };
-
-  async function bediene(ziel, opt) {
+  window.fetch = async (ziel, opt = {}) => {
     const url = String(ziel), art = (opt.method || 'GET').toUpperCase();
+    if (!url.startsWith('/api/')) return echt(ziel, opt);
     const teile = url.split('/').slice(2).map(decodeURIComponent);          // z. B. ['akten', '<id>']
     const koerper = opt.body ? JSON.parse(opt.body) : null;
 
@@ -237,5 +211,5 @@ window.confirm = () => true;
       return json(erg);
     }
     return nein('Online-Demo: Diese Datei entsteht nur im installierten Programm.');
-  }
+  };
 })();

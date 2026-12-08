@@ -232,7 +232,7 @@ function rahmen(inhalt, akte, tab) {
       </nav>
       <div class="fuss"><span id="speicherstand"></span></div>
     </aside>
-    <main class="inhalt"><div class="demo-hinweis"><b>Online-Demo</b> mit frei erfundenen Beispieldaten. ${DEMO.merkt ? 'Was Sie anlegen und eintragen, wird automatisch in diesem Browser auf Ihrem Gerät gespeichert und ist beim nächsten Öffnen wieder da – auf einem anderen Gerät oder in einem anderen Browser nicht. Übertragen wird nichts.' : 'Dieser Browser lässt das Speichern nicht zu (privates Fenster?): Eingaben sind nach dem Neuladen weg.'} Bitte keine echten Mandantendaten eintragen. Das Erzeugen der PDF-Dateien und das Einlesen eigener Schreiben, Ausweise und Unterlagen gibt es im installierten Programm.</div>${inhalt}</main>`;
+    <main class="inhalt"><div class="demo-hinweis"><b>Online-Demo</b> mit frei erfundenen Beispieldaten. <b>Hier wird nichts gespeichert:</b> Was Sie anlegen und eintragen, ist nach dem Neuladen oder Schließen der Seite wieder weg. Im installierten Programm wird jede Akte automatisch auf Ihrem Rechner gespeichert. Auch das Erzeugen der PDF-Dateien und das Einlesen eigener Schreiben, Ausweise und Unterlagen gibt es im installierten Programm.</div>${inhalt}</main>`;
   // schmale Fenster: die Navigation ist dort eine Leiste zum Wischen - den aktiven Reiter in die Mitte holen
   const nav = app.querySelector('.nav'), akt = nav && nav.querySelector('a.aktiv');
   if (akt && nav.scrollWidth > nav.clientWidth) nav.scrollLeft = akt.offsetLeft - (nav.clientWidth - akt.offsetWidth) / 2;
@@ -1797,7 +1797,7 @@ setInterval(() => { if (!document.hidden && S.akten.length) ulHolen(); }, 6000);
 // ---------------------------------------------------------------- Vorfuehrung (vorfuehrung.bat): nur erfundene Beispielakten
 function vorfuehrHinweis() {
   if (!S.status.vorfuehrung) return '';
-  return `<div class="vorfuehr-hinweis"><span>Zurücksetzen löscht alles, was in diesem Browser gespeichert ist, und stellt die drei Beispielakten wieder her.</span>
+  return `<div class="vorfuehr-hinweis"><span>Die drei Beispielakten lassen sich jederzeit auf den Anfangsstand setzen.</span>
     <button class="knopf klein" data-act="vorfuehrNeu" title="Alle Beispielakten auf den Anfangsstand setzen">Beispieldaten zurücksetzen</button></div>`;
 }
 function vorfuehrAkten() {
