@@ -718,6 +718,7 @@ function einlesenKarte() {
     ${(S.status.schreiben || []).length ? `<p class="beispiel-schreiben"><b>Kein Schreiben zur Hand?</b> Erfundene Beispielschreiben einlesen:
       ${S.status.schreiben.map((n) => `<button type="button" class="knopf klein" data-act="beispielSchreiben" data-name="${esc(n)}">${esc(n.replace(/_/g, ' ').replace(/\.\w+$/, ''))}</button>`).join(' ')}</p>` : ''}
     <p class="pruef-fuss">${S.ki.lesenAktiv ? '<b>KI-Lesen ist eingeschaltet:</b> Jedes Schreiben wird zusätzlich vollständig an Anthropic übertragen (Einstellungen › KI-Unterstützung).'
+    : S.status.test ? 'In diesem Online-Zugang werden die Schreiben auf dem Rechner des Anbieters gelesen und abgelegt. Im eigenen Büro läuft das Programm auf dem eigenen Rechner, dann wird nichts ins Internet übertragen.'
     : S.status.online ? 'In dieser Online-Vorführung werden die Schreiben auf dem Vorführrechner gelesen. Im eigenen Büro läuft das Programm auf dem eigenen Rechner, dann wird nichts ins Internet übertragen.'
     : 'Die Schreiben werden auf diesem Rechner gelesen und bei der Akte abgelegt' + (S.ki.rechercheAktiv ? '. Fehlt die Anschrift eines Unternehmens oder einer Behörde, wird nur dessen Name für eine Internetsuche übertragen.' : ', nichts wird ins Internet übertragen.')}${n ? ` Aus Ihren Akten sind ${n} Gläubiger mit Anschrift bekannt; sie werden beim Eintippen des Namens vorgeschlagen.` : ''}</p></section>`;
 }
@@ -1497,13 +1498,18 @@ function ansichtEinstellungen() {
       feld('Amtsgericht (Ort)', 'standard.gerichtOrt'), feld('Straße / Postfach des Gerichts', 'standard.gerichtStrasse'),
       feld('PLZ und Ort des Gerichts', 'standard.gerichtPlzOrt'), feld('Ort der Unterschrift', 'standard.ort'))) +
     `<section class="karte"><h2>Ablage</h2><p style="margin:0;color:var(--leise)">Akten liegen als einzelne Dateien im Programmordner unter <b>daten/akten</b>, erzeugte PDFs unter <b>ausgabe</b>.
-      Für eine Datensicherung genügt es, den Ordner <b>daten</b> zu kopieren. ${S.status.online
+      Für eine Datensicherung genügt es, den Ordner <b>daten</b> zu kopieren. ${S.status.test
+        ? 'In diesem Online-Zugang liegen die Akten dauerhaft gespeichert auf dem Rechner des Anbieters. Im eigenen Büro läuft das Programm nur auf dem eigenen Rechner und überträgt nichts ins Internet, solange die KI-Unterstützung ausgeschaltet ist.'
+        : S.status.online
         ? 'Im eigenen Büro läuft das Programm nur auf dem eigenen Rechner und überträgt nichts ins Internet, solange die KI-Unterstützung ausgeschaltet ist. Nur diese Vorführung ist online erreichbar.'
         : 'Das Programm läuft nur auf diesem Rechner und überträgt nichts ins Internet, solange die KI-Unterstützung ausgeschaltet ist.'}</p></section>` + briefKarte() + pfKarte() + kiKarte());
 }
 
 // ---------------------------------------------------------------- KI-Unterstuetzung (freiwillig, eigener Schluessel des Bueros)
 function kiKarte() {
+  if (S.status.test) return `<section class="karte" id="kiKarte"><h2>KI-Unterstützung<span class="hinweis">im Online-Zugang abgeschaltet</span></h2>
+    <p class="ki-text" style="margin:0">Im installierten Programm kann das Büro einen eigenen API-Schlüssel hinterlegen. Dann schlägt das Programm fehlende Anschriften im Internet nach
+      und lässt Schreiben zusätzlich von der KI lesen. Im Online-Zugang wird kein Schlüssel angenommen und nichts an eine KI übertragen.</p></section>`;
   if (S.status.vorfuehrung) return `<section class="karte" id="kiKarte"><h2>KI-Unterstützung<span class="hinweis">in der Vorführung abgeschaltet</span></h2>
     <p class="ki-text" style="margin:0">Im installierten Programm kann das Büro einen eigenen API-Schlüssel hinterlegen. Dann schlägt das Programm fehlende Anschriften im Internet nach
       und lässt Schreiben zusätzlich von der KI lesen. In der Vorführung wird kein Schlüssel angenommen und nichts an eine KI übertragen.</p></section>`;
@@ -1953,7 +1959,8 @@ function ausweisKarte(a) {
     ${(S.status.ausweis || []).length ? `<p class="beispiel-schreiben"><b>Kein Ausweis zur Hand?</b>
       <button type="button" class="knopf klein" data-act="beispielAusweis">Erfundenen Musterausweis einlesen</button></p>` : ''}
     ${vorschlag}${daten}
-    <p class="pruef-fuss">${S.status.online ? 'Das Foto wird nur gelesen und nicht gespeichert. In dieser Online-Vorführung geschieht das auf dem Vorführrechner, im eigenen Büro auf dem eigenen Rechner.'
+    <p class="pruef-fuss">${S.status.test ? 'Das Foto wird nur gelesen und nicht gespeichert. In diesem Online-Zugang geschieht das auf dem Rechner des Anbieters, im eigenen Büro auf dem eigenen Rechner.'
+    : S.status.online ? 'Das Foto wird nur gelesen und nicht gespeichert. In dieser Online-Vorführung geschieht das auf dem Vorführrechner, im eigenen Büro auf dem eigenen Rechner.'
     : 'Das Foto wird auf diesem Rechner gelesen und nicht gespeichert, nichts wird ins Internet übertragen.'} Ein Ausweis darf nur mit Einwilligung des Inhabers abgelichtet werden.</p></section>`;
 }
 
@@ -2115,7 +2122,8 @@ function dokKarte(a) {
   }
   return `<section class="karte dok" id="dokKarte"><h2>Unterlagen fotografieren und einlesen<span class="hinweis">die Angaben werden erkannt, das PDF liegt danach in der Akte</span></h2>
     <div class="dok-arten">${kacheln}</div>${unten}
-    <p class="pruef-fuss">${S.status.online ? 'In dieser Online-Vorführung werden die Seiten auf dem Vorführrechner gelesen und abgelegt, im eigenen Büro auf dem eigenen Rechner.'
+    <p class="pruef-fuss">${S.status.test ? 'In diesem Online-Zugang werden die Seiten auf dem Rechner des Anbieters gelesen und abgelegt, im eigenen Büro auf dem eigenen Rechner.'
+    : S.status.online ? 'In dieser Online-Vorführung werden die Seiten auf dem Vorführrechner gelesen und abgelegt, im eigenen Büro auf dem eigenen Rechner.'
     : 'Online-Demo: Gezeigt wird das Ergebnis der erfundenen Musterunterlagen – eigene Fotos werden hier weder übertragen noch gelesen. '
     + 'Im Programm werden die Seiten auf dem eigenen Rechner gelesen und als PDF bei der Akte abgelegt.'}</p></section>`;
 }
