@@ -19,6 +19,9 @@
     } else if (h.includes('belege/')) {
       e.preventDefault();
       toast('Online-Demo: Im Programm öffnet sich hier das Originalschreiben.');
+    } else if (h.includes('unterlagen/demo-')) {
+      e.preventDefault();
+      toast('Online-Demo: Die Datei wurde nicht übertragen, nur ihr Name. Im Programm öffnet sich hier die hochgeladene Unterlage.');
     }
   });
 })();

@@ -3,11 +3,12 @@
 
 const app = document.getElementById('app');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const S = { akten: [], einst: {}, formulare: [], ki: {} };
+const S = { akten: [], einst: {}, formulare: [], ki: {}, status: {}, unterlagen: {} };
 const STATUS = [['aufnahme', 'Aufnahme'], ['unterlagen', 'Unterlagen fehlen'], ['bearbeitung', 'In Bearbeitung'],
   ['fertig', 'Antrag fertig'], ['eingereicht', 'Eingereicht'], ['eroeffnet', 'Verfahren eröffnet']];
-const TABS = [['person', 'Person & Gericht'], ['insolvenz', 'Insolvenz & Betrieb'], ['glaeubiger', 'Gläubiger'],
+const TABS = [['person', 'Person & Gericht'], ['unterlagen', 'Unterlagen'], ['insolvenz', 'Insolvenz & Betrieb'], ['glaeubiger', 'Gläubiger'], ['anschreiben', 'Anschreiben'], ['plan', 'Plan'],
   ['vermoegen', 'Vermögen'], ['einkommen', 'Einkommen & Ausgaben'], ['formulare', 'Formulare']];
+const VERFAHREN = [['verbraucher', 'Verbraucherinsolvenz'], ['regel', 'Regelinsolvenz']];
 const FORM_KURZ = { antrag: 'Insolvenzantrag', rsb: 'RSB-Antrag', vks: 'Verfahrenskostenstundung', erklaerung: 'Erklaerung-Verhaeltnisse' };
 let K = { wurzel: null, speichern: () => {} };          // woran die Eingabefelder der aktuellen Ansicht haengen
 const FA = { fid: null, zoom: 1.5, auto: {} };          // Zustand der Formularansicht
@@ -17,11 +18,12 @@ const offeneGl = new Set();
 function neueAkte() {
   const st = S.einst.standard || {};
   return {
-    az: '', status: 'aufnahme', notiz: '',
+    az: '', status: 'aufnahme', notiz: '', verfahren: '',
     gericht: { ort: st.gerichtOrt || '', strasse: st.gerichtStrasse || '', plzOrt: st.gerichtPlzOrt || '', az: '' },
     person: { name: '', vorname: '', geburtsname: '', fruehererName: '', geburtsdatum: '', geburtsort: '', strasse: '', plz: '', ort: '',
       telefon: '', telefax: '', mobil: '', email: '', familienstand: '', familienstandSeit: '', berufErlernt: '',
-      taetigAls: '', selbstAls: '', selbstVon: '', selbstBis: '', erwerbslos: false, firma: '' },
+      taetigAls: '', selbstAls: '', selbstVon: '', selbstBis: '', erwerbslos: false, firma: '',
+      ausweis: { art: '', nummer: '', gueltigBis: '', ausgestellt: '', behoerde: '', staat: '', gelesen: '' } },
     ehegatte: { eheschliessung: '', trennung: '', netto: '', vermoegen: '', verpflichtungen: '', verpflGrund: '', schulden: '', schuldgrund: '',
       eheSchulden: '', eheSchuldenNr: '', umstaende: '' },
     antrag: { ort: st.ort || '', datum: '', rsb: true, abtretung: true, stundung: true, bevollmaechtigt: true, unterlagen: '', verzeichnis: '1A' },
@@ -32,6 +34,7 @@ function neueAkte() {
       sv: '', svRueckstand: '', svBei: '', lohn: '', lohnRueckstand: '', lohnFuer: '', raeume: '', raeumeSeit: '', raeumeArt: '', miete: '', vermieter: '',
       stbName: '', stbAnschrift: '', stbTelefon: '', krankenkasse: '' },
     glaeubiger: [],
+    plan: { art: '', netto: '', personen: '', rate: '', laufzeit: '36', beginn: '', einmal: '' },
     eingang: [],          // gelesene Schreiben, die noch geprueft und uebernommen werden muessen
     vermoegen: { vollstaendig: false, kasse: '', konten: [], gegenstaende: [], forderungen: [], grundstuecke: [], sonstiges: [], beteiligungen: '',
       betrieb: { anlagen: '', anlagenBel: '', kfz: '', kfzBel: '', ausstattung: '', ausstattungBel: '', waren: '', warenBel: '' } },
@@ -127,7 +130,7 @@ function feld(label, pfad, o = {}) {
     inp = `<select ${at}>${o.ohneLeer ? '' : '<option value=""></option>'}${o.opt.map(([k, l]) => `<option value="${esc(k)}" ${String(v) === String(k) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
   } else if (o.typ === 'area') inp = `<textarea ${at} rows="${o.zeilen || 4}">${esc(v)}</textarea>`;
   else if (o.typ === 'date') inp = `<input type="date" ${at} value="${esc(v)}">`;
-  else if (o.typ === 'num') inp = `<input type="text" inputmode="decimal" class="num" ${at} value="${esc(v)}" placeholder="0,00">`;
+  else if (o.typ === 'num') inp = `<input type="text" inputmode="decimal" class="num" ${at} value="${esc(v)}" placeholder="${esc(o.ph || '0,00')}">`;
   else inp = `<input type="text" ${at} value="${esc(v)}"${o.ph ? ` placeholder="${esc(o.ph)}"` : ''}${o.liste ? ` list="${o.liste}" autocomplete="off"` : ''}>`;
   return `<label class="${kl}"><span>${esc(label)}</span>${inp}</label>`;
 }
@@ -155,6 +158,7 @@ function pruefe(a) {
   f(p.strasse && p.plz && p.ort, 'Anschrift des Antragstellers', 'person');
   f(p.geburtsdatum, 'Geburtsdatum', 'person');
   f(p.familienstand, 'Familienstand', 'person');
+  f(a.verfahren, 'Verfahrensart (Verbraucher- oder Regelinsolvenz)', 'person');
   f(a.gericht.ort, 'Zuständiges Amtsgericht', 'person');
   f(a.antrag.datum, 'Datum des Antrags', 'person');
   if (a.antrag.rsb) f(a.rsbFrueher.gestellt, 'Erklärung zu früheren Restschuldbefreiungsanträgen', 'person');
@@ -188,6 +192,9 @@ const BILDER = {
   glaeubiger: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6M16 4.6a3.5 3.5 0 0 1 0 6.8M18.5 14.5c1.9.9 3 2.7 3 5.5"/>',
   vermoegen: '<path d="M18 8V6a1 1 0 0 0-1-1H6a2 2 0 0 0 0 4h13a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H6a2 2 0 0 1-2-2V7"/><circle cx="16" cy="14" r="1.1"/>',
   einkommen: '<rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="2.8"/><path d="M6 10v4M18 10v4"/>',
+  unterlagen: '<path d="M20.5 11.5 12 20a5 5 0 0 1-7.1-7.1l8.6-8.6a3.4 3.4 0 0 1 4.8 4.8l-8.5 8.5a1.8 1.8 0 0 1-2.5-2.5l7.7-7.7"/>',
+  anschreiben: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 7.5 8.5 6 8.5-6"/>',
+  plan: '<circle cx="12" cy="12" r="9"/><path d="M12 3v9l6.4 6.4"/>',
   formulare: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/>',
   einstellungen: '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
   ordner: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
@@ -200,6 +207,7 @@ const bild = (name, px = 18) => `<svg viewBox="0 0 24 24" width="${px}" height="
 // ---------------------------------------------------------------- Rahmen
 function rahmen(inhalt, akte, tab) {
   const h = DEMO.hash;
+  inhalt = vorfuehrHinweis() + inhalt;
   let aktenNav = '';
   if (akte) {
     const pr = pruefe(akte);
@@ -207,6 +215,8 @@ function rahmen(inhalt, akte, tab) {
       TABS.map(([k, l]) => {
         let zahl = '';
         if (k === 'glaeubiger') zahl = `<span class="zahl">${akte.glaeubiger.length}</span>` + (akte.eingang.length ? `<span class="zahl offen" title="Schreiben warten auf Prüfung">${akte.eingang.length}</span>` : '');
+        if (k === 'unterlagen') zahl = ulZahl(akte);
+        if (k === 'anschreiben') { const n = glStaende(akte).filter((x) => x.z === 'faellig').length; if (n) zahl = `<span class="zahl offen" title="Frist abgelaufen">${n}</span>`; }
         if (k === 'formulare' && pr.offen.length) zahl = `<span class="zahl offen" title="offene Punkte">${pr.offen.length}</span>`;
         return `<a href="#/akte/${akte.id}/${k}" class="${tab === k ? 'aktiv' : ''}">${bild(k)}${l}${zahl}</a>`;
       }).join('');
@@ -221,7 +231,10 @@ function rahmen(inhalt, akte, tab) {
       </nav>
       <div class="fuss"><span id="speicherstand"></span></div>
     </aside>
-    <main class="inhalt"><div class="demo-hinweis"><b>Online-Demo</b> mit frei erfundenen Beispieldaten. Eingaben bleiben nur in diesem Browserfenster und sind nach dem Neuladen weg – bitte keine echten Mandantendaten eintragen. Das Erzeugen der PDF-Dateien und das Einlesen eigener Schreiben gibt es im installierten Programm.</div>${inhalt}</main>`;
+    <main class="inhalt"><div class="demo-hinweis"><b>Online-Demo</b> mit frei erfundenen Beispieldaten. Eingaben bleiben nur in diesem Browserfenster und sind nach dem Neuladen weg – bitte keine echten Mandantendaten eintragen. Das Erzeugen der PDF-Dateien und das Einlesen eigener Schreiben und Ausweise gibt es im installierten Programm.</div>${inhalt}</main>`;
+  // schmale Fenster: die Navigation ist dort eine Leiste zum Wischen - den aktiven Reiter in die Mitte holen
+  const nav = app.querySelector('.nav'), akt = nav && nav.querySelector('a.aktiv');
+  if (akt && nav.scrollWidth > nav.clientWidth) nav.scrollLeft = akt.offsetLeft - (nav.clientWidth - akt.offsetWidth) / 2;
 }
 
 // ---------------------------------------------------------------- Uebersicht
@@ -233,9 +246,9 @@ function ansichtUebersicht() {
   const schulden = a.reduce((s, x) => s + Z.glGesamt(x), 0);
   const zeilen = a.map((x) => {
     const pr = pruefe(x);
-    return `<tr class="zeile" data-act="oeffnen" data-id="${x.id}" data-suche="${esc((aktenName(x) + ' ' + x.az + ' ' + x.person.ort).toLowerCase())}">
-      <td><div class="wer"><span class="kuerzel" aria-hidden="true">${esc(kuerzel(x))}</span><div><b>${esc(aktenName(x))}</b><div class="unter">${esc(Z.zeile(Z.plzOrt(x.person), x.az))}</div></div></div></td>
-      <td><span class="marke-status ${x.status}">${esc(Z.label(STATUS, x.status))}</span></td>
+    return `<tr class="zeile" data-act="oeffnen" data-id="${x.id}" data-suche="${esc((aktenName(x) + ' ' + x.az + ' ' + x.person.ort + ' ' + Z.label(VERFAHREN, x.verfahren)).toLowerCase())}">
+      <td><div class="wer"><span class="kuerzel" aria-hidden="true">${esc(kuerzel(x))}</span><div><b>${esc(aktenName(x))}</b><div class="unter">${esc(Z.zeile(Z.plzOrt(x.person), x.az, x.verfahren ? Z.label(VERFAHREN, x.verfahren) : ''))}</div></div></div></td>
+      <td><span class="marke-status ${x.status}">${esc(Z.label(STATUS, x.status))}</span>${briefKurz(x)}</td>
       <td class="r">${x.glaeubiger.length}</td>
       <td class="r">${Z.eur(Z.glGesamt(x)) || '0,00'} €</td>
       <td style="width:170px"><div class="balken" title="${pr.quote} % der Kernangaben erfasst"><i style="width:${pr.quote}%"></i></div>
@@ -275,7 +288,7 @@ function tabPerson(a) {
   const p = a.person;
   const verh = ['verheiratet', 'getrennt', 'lebenspartnerschaft'].includes(p.familienstand);
   const rf = a.rsbFrueher;
-  return karte('Antragsteller', raster(
+  return ausweisKarte(a) + karte('Antragsteller', raster(
     feld('Name', 'person.name'), feld('Vorname', 'person.vorname'), feld('Geburtsname', 'person.geburtsname'), feld('Früherer Name', 'person.fruehererName'),
     feld('Geburtsdatum', 'person.geburtsdatum', { typ: 'date' }), feld('Geburtsort', 'person.geburtsort'),
     feld('Familienstand', 'person.familienstand', { typ: 'select', opt: Z.FAMILIENSTAND, neu: true }), feld('Familienstand seit', 'person.familienstandSeit', { typ: 'date' }),
@@ -294,9 +307,10 @@ function tabPerson(a) {
     feld('bei „teilweise“: lfd. Nr. der Gläubigerliste', 'ehegatte.eheSchuldenNr', { b: 4 }),
     feld('Umstände, aus denen sich das ergibt', 'ehegatte.umstaende', { b: 12, typ: 'area', zeilen: 2 })), 'für die Zusatzerklärung zur Verfahrenskostenstundung') : '') +
   karte('Gericht und Antrag', raster(
+    feld('Verfahrensart', 'verfahren', { typ: 'select', opt: VERFAHREN, neu: true }),
     feld('Amtsgericht (Ort)', 'gericht.ort', { ph: 'z. B. Köln' }), feld('Straße / Postfach des Gerichts', 'gericht.strasse'), feld('PLZ und Ort des Gerichts', 'gericht.plzOrt'),
-    feld('Aktenzeichen des Gerichts', 'gericht.az', { ph: 'soweit bekannt' }),
-    feld('Ort der Unterschrift', 'antrag.ort', { ph: 'leer = Wohnort' }), feld('Datum des Antrags', 'antrag.datum', { typ: 'date' }),
+    feld('Aktenzeichen des Gerichts', 'gericht.az', { ph: 'soweit bekannt', b: 2 }),
+    feld('Ort der Unterschrift', 'antrag.ort', { ph: 'leer = Wohnort', b: 2 }), feld('Datum des Antrags', 'antrag.datum', { typ: 'date', b: 2 }),
     feld('Weitere Unterlagen werden überreicht', 'antrag.unterlagen', { b: 6 }),
     feld('Antrag auf Restschuldbefreiung', 'antrag.rsb', { typ: 'check', neu: true }), feld('Abtretungserklärung beifügen', 'antrag.abtretung', { typ: 'check' }),
     feld('Verfahrenskostenstundung beantragen', 'antrag.stundung', { typ: 'check', neu: true }), feld('Büro als Verfahrensbevollmächtigten eintragen', 'antrag.bevollmaechtigt', { typ: 'check' }))) +
@@ -351,7 +365,7 @@ function tabGlaeubiger(a) {
         ${feld('Name / Firma des Gläubigers', p + 'name', { b: 6, liste: 'glStamm' })}${feld('Aktenzeichen des Gläubigers', p + 'az', { b: 3 })}
         ${feld('Art', p + 'kategorie', { typ: 'select', opt: Z.GL_KATEGORIEN, ohneLeer: true, b: 3 })}
         ${feld('Straße / Postfach', p + 'strasse', { b: 6 })}${feld('PLZ', p + 'plz', { b: 2 })}${feld('Ort', p + 'ort', { b: 4 })}
-        ${feld('Vertreten durch (Inkasso, Kanzlei)', p + 'vertreter', { b: 12, ph: 'nur wenn ein Vertreter für den Gläubiger auftritt' })}
+        ${feld('Vertreten durch (Inkasso, Kanzlei)', p + 'vertreter', { b: 8, ph: 'nur wenn ein Vertreter für den Gläubiger auftritt' })}${feld('E-Mail für Anschreiben', p + 'email', { b: 4, ph: 'falls bekannt' })}
         ${feld('Forderungsgrund', p + 'grund', { b: 6, ph: 'z. B. Darlehen vom 01.03.2021' })}${feld('Forderung gesichert durch', p + 'sicherheit', { b: 6, ph: 'z. B. Sicherungsübereignung Pkw' })}
         ${feld('Hauptforderung', p + 'haupt', { typ: 'num', b: 2 })}${feld('Zinsen', p + 'zinsen', { typ: 'num', b: 2 })}${feld('Zinsen berechnet bis', p + 'zinsenBis', { typ: 'date', b: 2 })}
         ${feld('Kosten', p + 'kosten', { typ: 'num', b: 2 })}
@@ -450,6 +464,7 @@ function tabFormulare(a) {
   return (pr.offen.length ? `<section class="karte"><h2>Noch offen<span class="hinweis">${pr.offen.length} von ${pr.gesamt} Kernangaben fehlen</span></h2>
       <ul class="offen-liste">${pr.offen.map((o) => `<li><a href="#/akte/${a.id}/${o.tab}">${esc(o.text)}</a></li>`).join('')}</ul></section>`
     : '<div class="infobox">Alle Kernangaben sind erfasst. Die Formulare können erzeugt werden.</div>') +
+    (a.verfahren === 'verbraucher' ? '<div class="hinweisbox"><b>Verbraucherinsolvenz:</b> Für den Antrag gilt der amtliche Vordruck für das Verbraucherinsolvenzverfahren. Er ist in diesem Programm noch nicht hinterlegt – die Vordrucke unten sind die der Regelinsolvenz.</div>' : '') +
     (mehr ? `<div class="hinweisbox">Die Anlage 1A des Vordrucks hat nur 10 Zeilen. Eingetragen werden die ersten 10 von ${anzGl} Gläubigern, die vollständige Gläubigerliste wird als eigenes PDF erzeugt und sollte beigefügt werden.</div>` : '') +
     `<div class="kopf" style="margin:18px 0 12px"><h2 style="margin:0">Vordrucke</h2><span class="frei"></span>
       <button class="knopf haupt" data-act="alle">Alle Formulare erzeugen und im Aktenordner ablegen</button></div>
@@ -461,10 +476,11 @@ function tabFormulare(a) {
 
 function ansichtAkte(a, tab) {
   K = { wurzel: a, speichern: () => speichereAkte(a) };
-  const inhalt = { person: tabPerson, insolvenz: tabInsolvenz, glaeubiger: tabGlaeubiger, vermoegen: tabVermoegen, einkommen: tabEinkommen, formulare: tabFormulare }[tab](a);
+  const inhalt = { person: tabPerson, insolvenz: tabInsolvenz, glaeubiger: tabGlaeubiger, unterlagen: tabUnterlagen, anschreiben: tabAnschreiben, plan: tabPlan, vermoegen: tabVermoegen, einkommen: tabEinkommen, formulare: tabFormulare }[tab](a);
   rahmen(aktenKopf(a, tab) + inhalt +
     (tab === 'person' ? `<p style="text-align:right"><button class="knopf leer" data-act="akteWeg">Akte löschen</button></p>` : ''), a, tab);
   ausgaben();
+  if (tab === 'unterlagen') ulGesehen(a);
   if (tab === 'glaeubiger' && a.eingang.length) pruefZeige('name');
 }
 
@@ -637,6 +653,12 @@ const aktionen = {
         .map((fm, i) => ({ formular: fm.id, werte: werte(a, fm.id).alle, name: `${i + 1}_${FORM_KURZ[fm.id]}` }));
       if (a.glaeubiger.length) dokumente.push({ tabelle: Z.glaeubigerliste(a, S.einst), name: `${dokumente.length + 1}_Glaeubigerliste` });
       const ordner = dateiBasis(a);
+      if (S.status.online) {       // online gibt es keinen Ausgabeordner zum Öffnen: alles als eine ZIP-Datei
+        herunterladen(await (await api('POST', '/api/ausgabe/zip', { dokumente })).blob(), ordner + '.zip');
+        toast(`${dokumente.length} PDF-Dateien als ZIP-Datei heruntergeladen.`);
+        b.disabled = false;
+        return;
+      }
       const r = await (await api('POST', '/api/ausgabe', { ordner, dokumente })).json();
       toast(`${r.dateien.length} PDF-Dateien abgelegt in ${r.ordner}`, false, { text: 'Ordner öffnen', aktion: () => api('POST', '/api/ordner-oeffnen', { ordner }).catch((e) => toast(e.message, true)) });
     } catch (e) { toast('Erzeugen fehlgeschlagen: ' + e.message, true); }
@@ -657,7 +679,7 @@ const aktionen = {
 // ---------------------------------------------------------------- Glaeubigerschreiben einlesen und pruefen
 const PRUEF = { i: 0, seite: 1, laeuft: false };
 const LEERER_GL = { name: '', vertreter: '', strasse: '', plz: '', ort: '', az: '', grund: '', haupt: '', zinsen: '', zinsenBis: '', kosten: '',
-  tituliert: false, nahestehend: false, sicherheit: '', kategorie: 'sonstige' };
+  tituliert: false, nahestehend: false, sicherheit: '', kategorie: 'sonstige', email: '', erst: '', erinnerung: '', antwort: '', zweit: '', planAntwort: '' };
 const normName = (s) => String(s || '').toLowerCase().replace(/ß/g, 'ss').replace(/[^a-z0-9äöü]+/g, ' ').trim();
 
 // Stammdaten: alle Glaeubiger mit Anschrift aus allen Akten dieses Bueros
@@ -683,13 +705,19 @@ function einlesenKarte() {
   const n = stamm().size;
   return `<section class="karte"><h2>Gläubigerschreiben einlesen<span class="hinweis">Mahnungen, Forderungsaufstellungen, Inkasso- und Behördenschreiben</span></h2>
     <div class="einlesen">
-      <label class="abwurf" id="abwurf" tabindex="0"><input type="file" id="schreiben" multiple accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff,.bmp,.webp,.txt" hidden>
+      <label class="abwurf" id="abwurf" tabindex="0"><input type="file" id="schreiben" multiple accept="image/*,application/pdf,.pdf,.png,.jpg,.jpeg,.tif,.tiff,.bmp,.webp,.txt" hidden>
         <b>Schreiben hierher ziehen oder klicken</b>
         <span id="abwurfText">PDF, Scan oder Handyfoto, ein Schreiben je Datei. Gläubiger, Aktenzeichen und Beträge werden vorgeschlagen – Sie prüfen und übernehmen.</span></label>
-      <button type="button" class="abwurf handy" data-act="handy"><b>Mit dem Handy fotografieren</b>
-        <span>QR-Code scannen, Schreiben fotografieren – sie landen direkt hier in der Akte.</span></button>
+      ${S.status.online ? `<label class="abwurf handy" id="abwurfKamera" tabindex="0"><input type="file" id="kamera" accept="image/*" capture="environment" hidden>
+        <b>Schreiben fotografieren</b>
+        <span>Am Handy öffnet sich hier direkt die Kamera. Das Foto wird sofort gelesen.</span></label>`
+    : `<button type="button" class="abwurf handy" data-act="handy"><b>Mit dem Handy fotografieren</b>
+        <span>QR-Code scannen, Schreiben fotografieren – sie landen direkt hier in der Akte.</span></button>`}
     </div>
+    ${(S.status.schreiben || []).length ? `<p class="beispiel-schreiben"><b>Kein Schreiben zur Hand?</b> Erfundene Beispielschreiben einlesen:
+      ${S.status.schreiben.map((n) => `<button type="button" class="knopf klein" data-act="beispielSchreiben" data-name="${esc(n)}">${esc(n.replace(/_/g, ' ').replace(/\.\w+$/, ''))}</button>`).join(' ')}</p>` : ''}
     <p class="pruef-fuss">${S.ki.lesenAktiv ? '<b>KI-Lesen ist eingeschaltet:</b> Jedes Schreiben wird zusätzlich vollständig an Anthropic übertragen (Einstellungen › KI-Unterstützung).'
+    : S.status.online ? 'In dieser Online-Vorführung werden die Schreiben auf dem Vorführrechner gelesen. Im eigenen Büro läuft das Programm auf dem eigenen Rechner, dann wird nichts ins Internet übertragen.'
     : 'Die Schreiben werden auf diesem Rechner gelesen und bei der Akte abgelegt' + (S.ki.rechercheAktiv ? '. Fehlt die Anschrift eines Unternehmens oder einer Behörde, wird nur dessen Name für eine Internetsuche übertragen.' : ', nichts wird ins Internet übertragen.')}${n ? ` Aus Ihren Akten sind ${n} Gläubiger mit Anschrift bekannt; sie werden beim Eintippen des Namens vorgeschlagen.` : ''}</p></section>`;
 }
 
@@ -767,6 +795,36 @@ function pruefZeige(k, rollen) {
     if (marke.offsetTop < kasten.scrollTop || marke.offsetTop > kasten.scrollTop + kasten.clientHeight - 40) kasten.scrollTo({ top: Math.max(0, oben), behavior: 'smooth' });
   }
 }
+// Handyfotos sind oft 5 bis 12 MB gross und manchmal im Format HEIC: auf eine gut lesbare Groesse als JPG verkleinern.
+// Das laedt schneller hoch und liest sich genauso gut. Kann der Browser das Bild nicht oeffnen, geht das Original hoch.
+async function fotoVerkleinern(datei) {
+  const bildTyp = (datei.type || '').startsWith('image/') || /\.(heic|heif)$/i.test(datei.name || '');
+  if (!bildTyp || /\.(tiff?|bmp)$/i.test(datei.name || '')) return datei;
+  if (/\.(png|jpe?g|webp)$/i.test(datei.name || '') && datei.size < 2500000) return datei;      // klein genug und lesbar
+  const url = URL.createObjectURL(datei);
+  try {
+    const bild = new Image();
+    bild.src = url;
+    await bild.decode();
+    const f = Math.min(1, 2600 / Math.max(bild.naturalWidth, bild.naturalHeight));
+    const c = document.createElement('canvas');
+    c.width = Math.round(bild.naturalWidth * f);
+    c.height = Math.round(bild.naturalHeight * f);
+    const k = c.getContext('2d');
+    k.fillStyle = '#fff';
+    k.fillRect(0, 0, c.width, c.height);
+    k.drawImage(bild, 0, 0, c.width, c.height);
+    const blob = await new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.88));
+    if (!blob) return datei;
+    const z = new Date(), zwei = (n) => String(n).padStart(2, '0');
+    const stammName = String(datei.name || '').replace(/\.\w+$/, '') || `Handyfoto_${zwei(z.getHours())}${zwei(z.getMinutes())}${zwei(z.getSeconds())}`;
+    return new File([blob], stammName + '.jpg', { type: 'image/jpeg' });
+  } catch (_) {
+    return datei;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
 async function leseEin(dateien) {
   const a = aktuelleAkte(), liste = [...dateien];
   if (!a || !liste.length) return;
@@ -778,9 +836,10 @@ async function leseEin(dateien) {
   try {
     await jetztSpeichern();
     for (let k = 0; k < liste.length; k++) {
-      const d = liste[k];
-      text(`Lese ${k + 1} von ${liste.length}: ${d.name} …${S.ki.lesenAktiv ? ' (die KI liest mit, das dauert etwas länger)' : ''}`);
+      let d = liste[k];
+      text(`Lese ${k + 1} von ${liste.length}: ${d.name || 'Foto'} …${S.ki.lesenAktiv ? ' (die KI liest mit, das dauert etwas länger)' : ''}`);
       try {
+        d = await fotoVerkleinern(d);
         if (d.size > 40e6) throw new Error('Datei ist größer als 40 MB');
         const daten = await new Promise((ok, nein) => {
           const r = new FileReader();
@@ -817,6 +876,7 @@ Object.assign(aktionen, {
     const a = aktuelleAkte(), e = a.eingang[PRUEF.i], v = e.vorschlag;
     if (!String(v.name || '').trim()) return toast('Bitte zuerst den Namen des Gläubigers eintragen.', true);
     const ziel = b.dataset.ziel !== undefined ? +b.dataset.ziel : -1;
+    let antwort = false;
     if (ziel >= 0) {
       const g = a.glaeubiger[ziel];
       // Betraege gehoeren zusammen: nennt das neue Schreiben welche, ersetzen sie den alten Stand vollstaendig
@@ -826,6 +886,7 @@ Object.assign(aktionen, {
         if (betraege.includes(k) ? neuerStand : (v[k] !== '' && v[k] !== false && !(k === 'kategorie' && v[k] === 'sonstige'))) g[k] = v[k];
       });
       g.beleg = e.beleg;
+      if (g.erst && !g.antwort) { g.antwort = heute(); antwort = true; }
       offeneGl.add(ziel);
     } else {
       a.glaeubiger.push(Object.assign({}, LEERER_GL, v, { beleg: e.beleg }));
@@ -833,7 +894,7 @@ Object.assign(aktionen, {
     a.eingang.splice(PRUEF.i, 1);
     PRUEF.seite = 1;
     K.speichern(); zeichne();
-    toast(ziel >= 0 ? `Gläubiger Nr. ${ziel + 1} aktualisiert.` : `${v.name} als Gläubiger Nr. ${a.glaeubiger.length} übernommen.`);
+    toast(ziel >= 0 ? `Gläubiger Nr. ${ziel + 1} aktualisiert${antwort ? ' und als Antwort auf das Anschreiben vermerkt' : ''}.` : `${v.name} als Gläubiger Nr. ${a.glaeubiger.length} übernommen.`);
   },
 });
 app.addEventListener('focusin', (e) => {
@@ -842,14 +903,15 @@ app.addEventListener('focusin', (e) => {
 });
 app.addEventListener('keydown', (e) => {
   if ((e.key === 'Enter' || e.key === ' ') && e.target.id === 'abwurf') { e.preventDefault(); document.getElementById('schreiben').click(); }
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.id === 'abwurfKamera') { e.preventDefault(); document.getElementById('kamera').click(); }
 });
 // Dateien, die neben das Feld fallen, sollen nicht die Seite ersetzen
 ['dragover', 'drop'].forEach((typ) => window.addEventListener(typ, (e) => {
   if (!e.dataTransfer || ![...e.dataTransfer.types].includes('Files')) return;
   e.preventDefault();
-  const feldEl = e.target.closest && e.target.closest('#abwurf');
-  document.querySelectorAll('#abwurf').forEach((el) => el.classList.toggle('drueber', typ === 'dragover' && !!feldEl));
-  if (typ === 'drop' && feldEl) leseEin(e.dataTransfer.files);
+  const feldEl = e.target.closest && e.target.closest('#abwurf, #abwurfAusweis');
+  document.querySelectorAll('#abwurf, #abwurfAusweis').forEach((el) => el.classList.toggle('drueber', typ === 'dragover' && el === feldEl));
+  if (typ === 'drop' && feldEl) (feldEl.id === 'abwurf' ? leseEin : ausweisLesen)(e.dataTransfer.files);
 }));
 
 // ---------------------------------------------------------------- Handy-Upload per QR-Code
@@ -987,11 +1049,444 @@ window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && HANDY.akte
 // Schliesst jemand den Browser bei offenem QR-Code, soll der Link sofort enden
 window.addEventListener('pagehide', () => { if (HANDY.akte) fetch(`/api/handy/${HANDY.akte.id}`, { method: 'DELETE', keepalive: true }); });
 
+// ---------------------------------------------------------------- Anschreiben an Glaeubiger: Briefe, Antworten, Fristen
+// Je Glaeubiger merkt sich die Akte drei Tage: erst (Erstschreiben), erinnerung, antwort. Die Frist wird daraus berechnet.
+const BRIEF_STANDARD = {
+  fristTage: '14',
+  erstVerbraucher: {
+    betreff: 'Forderungsaufstellung – {Mandant}, geb. {Geburtsdatum} – Ihr Zeichen: {Aktenzeichen}',
+    text: 'Sehr geehrte Damen und Herren,\n\n'
+      + 'wir vertreten {Mandant}, {Mandant-Anschrift}. Eine Vollmacht ist beigefügt.\n\n'
+      + '{Mandant} ist zahlungsunfähig und beabsichtigt, in naher Zukunft einen Antrag auf Eröffnung des Insolvenzverfahrens zu stellen. Zuvor soll eine außergerichtliche Einigung mit allen Gläubigern auf der Grundlage eines Plans versucht werden (§ 305 Abs. 1 Nr. 1 InsO).\n\n'
+      + 'Zur Vorbereitung des Forderungsverzeichnisses bitten wir Sie gemäß § 305 Abs. 2 Satz 2 InsO, uns bis zum {Frist} eine schriftliche Aufstellung Ihrer Forderungen zu übersenden – aufgegliedert nach Hauptforderung, Zinsen und Kosten. Bitte teilen Sie uns dabei auch mit, ob die Forderung tituliert ist und ob Sicherheiten bestehen, und fügen Sie Kopien vorhandener Titel bei.\n\n'
+      + 'Wir bitten Sie, den Schriftverkehr in dieser Sache ausschließlich mit uns zu führen und bis zum Abschluss der Verhandlungen von Vollstreckungsmaßnahmen abzusehen.\n\n'
+      + 'Mit freundlichen Grüßen\n\n\n{Berater}\n{Büro}',
+  },
+  erstRegel: {
+    betreff: 'Forderungsaufstellung – {Mandant}, geb. {Geburtsdatum} – Ihr Zeichen: {Aktenzeichen}',
+    text: 'Sehr geehrte Damen und Herren,\n\n'
+      + 'wir vertreten {Mandant}, {Mandant-Anschrift}. Eine Vollmacht ist beigefügt.\n\n'
+      + '{Mandant} ist zahlungsunfähig und beabsichtigt, in naher Zukunft einen Antrag auf Eröffnung des Insolvenzverfahrens zu stellen.\n\n'
+      + 'Für das Verzeichnis der Gläubiger und ihrer Forderungen, das dem Antrag beizufügen ist (§ 13 Abs. 1 InsO), bitten wir Sie, uns bis zum {Frist} den aktuellen Stand Ihrer Forderungen mitzuteilen – aufgegliedert nach Hauptforderung, Zinsen und Kosten. Bitte teilen Sie uns dabei auch mit, ob die Forderung tituliert ist und ob Sicherheiten bestehen.\n\n'
+      + 'Wir bitten Sie, den Schriftverkehr in dieser Sache ausschließlich mit uns zu führen.\n\n'
+      + 'Mit freundlichen Grüßen\n\n\n{Berater}\n{Büro}',
+  },
+  erinnerung: {
+    betreff: 'Erinnerung: Forderungsaufstellung – {Mandant}, geb. {Geburtsdatum} – Ihr Zeichen: {Aktenzeichen}',
+    text: 'Sehr geehrte Damen und Herren,\n\n'
+      + 'mit Schreiben vom {Erstschreiben} hatten wir Sie um eine Aufstellung Ihrer Forderungen gegen {Mandant}, {Mandant-Anschrift}, gebeten. Eine Antwort liegt uns bisher nicht vor.\n\n'
+      + 'Wir bitten Sie nochmals, uns die Aufstellung bis zum {Frist} zu übersenden – aufgegliedert nach Hauptforderung, Zinsen und Kosten. Andernfalls nehmen wir Ihre Forderung nach dem uns bekannten Stand in das Verzeichnis auf.\n\n'
+      + 'Mit freundlichen Grüßen\n\n\n{Berater}\n{Büro}',
+  },
+  plan: {
+    betreff: 'Schuldenbereinigungsplan – {Mandant}, geb. {Geburtsdatum} – Ihr Zeichen: {Aktenzeichen}',
+    text: 'Sehr geehrte Damen und Herren,\n\n'
+      + 'in der Schuldenangelegenheit {Mandant}, {Mandant-Anschrift}, unterbreiten wir Ihnen den folgenden Vorschlag zur außergerichtlichen Schuldenbereinigung.\n\n'
+      + 'Die Verbindlichkeiten betragen insgesamt {Gesamtschulden} bei {Gläubigerzahl} Gläubigern. Ihre Forderung ist mit {Forderung} berücksichtigt.\n\n'
+      + '{Angebot}\n\n'
+      + 'Mit Erfüllung des Plans erlassen die Gläubiger die verbleibenden Forderungen. Die Einzelheiten ergeben sich aus dem beigefügten Schuldenbereinigungsplan.\n\n'
+      + 'Wir bitten Sie, uns bis zum {Frist} mitzuteilen, ob Sie dem Plan zustimmen. Der Plan kommt zustande, wenn alle Gläubiger zustimmen. Geht bis zu diesem Tag keine Antwort ein, werten wir dies als Ablehnung. Kommt keine Einigung zustande, wird {Mandant} die Eröffnung des Insolvenzverfahrens mit Restschuldbefreiung beantragen.\n\n'
+      + 'Mit freundlichen Grüßen\n\n\n{Berater}\n{Büro}',
+  },
+};
+const BRIEF_ARTEN = [['erstVerbraucher', 'Erstschreiben – Verbraucherinsolvenz'], ['erstRegel', 'Erstschreiben – Regelinsolvenz'], ['erinnerung', 'Erinnerung, wenn keine Antwort kommt'],
+  ['plan', 'Zweitschreiben – Angebot mit Schuldenbereinigungsplan']];
+const PLATZHALTER = ['Mandant', 'Geburtsdatum', 'Mandant-Anschrift', 'Gläubiger', 'Aktenzeichen', 'Forderung', 'Frist', 'Datum', 'Erstschreiben', 'Unser-Zeichen', 'Berater', 'Büro',
+  'Angebot', 'Quote', 'Ihre-Rate', 'Ihr-Betrag', 'Gesamtschulden', 'Gläubigerzahl', 'Laufzeit', 'Planbeginn'];
+const BRIEF_NAME = { erst: ['Erstschreiben', 'Erstschreiben'], erinnerung: ['Erinnerung', 'Erinnerungen'], plan: ['Zweitschreiben', 'Zweitschreiben'] };
+const BRIEF_FELD = { erst: 'erst', erinnerung: 'erinnerung', plan: 'zweit' };
+const briefe = () => ergaenze((S.einst.briefe ??= {}), BRIEF_STANDARD);
+
+// Tage als JJJJ-MM-TT in Ortszeit
+const isoTag = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const heute = () => isoTag(new Date());
+const tagVon = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || ''); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null; };
+const fristTage = () => { const n = parseInt(briefe().fristTage, 10); return n >= 1 && n <= 180 ? n : 14; };
+// Fristende: so viele Tage nach dem Schreiben; faellt es auf ein Wochenende, gilt der Montag
+function fristNach(iso) {
+  const d = tagVon(iso);
+  if (!d) return '';
+  d.setDate(d.getDate() + fristTage());
+  while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() + 1);
+  return isoTag(d);
+}
+function glStand(g) {
+  if (g.antwort) return { z: 'antwort', text: 'Antwort liegt vor' };
+  const letztes = g.erinnerung || g.erst;
+  if (!letztes) return { z: 'offen', text: 'noch nicht angeschrieben' };
+  const frist = fristNach(letztes), rest = Math.round((tagVon(frist) - tagVon(heute())) / 864e5);
+  if (rest < 0) return { z: 'faellig', frist, text: g.erinnerung ? 'trotz Erinnerung keine Antwort' : `Frist abgelaufen am ${Z.datum(frist)}` };
+  return { z: 'wartet', frist, text: `Frist bis ${Z.datum(frist)}` + (rest === 0 ? ' (heute)' : (rest <= 3 ? ` (noch ${rest} ${rest === 1 ? 'Tag' : 'Tage'})` : '')) };
+}
+const glStaende = (a) => Z.glListe(a).map((g) => Object.assign(glStand(g), { g }));
+const glMitAnschrift = (g) => !!(String(g.name || '').trim() && (briefEmpfaenger(g).length >= 3));
+// Kurzfassung fuer die Uebersicht aller Akten
+function briefKurz(a) {
+  const st = glStaende(a), n = (z) => st.filter((x) => x.z === z).length;
+  if (!st.length || n('offen') === st.length) return '';
+  const faellig = n('faellig');
+  return `<div class="klein brief-kurz${faellig ? ' faellig' : ''}">${n('antwort')} von ${st.length} Antworten${faellig ? ` · ${faellig === 1 ? '1 Frist' : faellig + ' Fristen'} abgelaufen` : ''}</div>`;
+}
+
+// Tritt ein Inkassobuero oder eine Kanzlei mit Anschrift fuer den Glaeubiger auf, geht der Brief dorthin
+function briefEmpfaenger(g) {
+  const v = String(g.vertreter || '').split(',').map((x) => x.trim()).filter(Boolean);
+  if (v.length >= 3 && /^\d{5}\s+\S/.test(v[v.length - 1])) return v;
+  return [g.name, g.strasse, Z.plzOrt(g)].map((x) => String(x || '').trim()).filter(Boolean);
+}
+function briefFuer(a, g, art) {
+  const b = briefe(), kz = S.einst.kanzlei || {};
+  const vorlage = art === 'plan' ? b.plan : (art === 'erinnerung' ? b.erinnerung : (a.verfahren === 'verbraucher' ? b.erstVerbraucher : b.erstRegel));
+  const pr = art === 'plan' ? planRechnung(a) : null;
+  const empfaenger = briefEmpfaenger(g), anVertreter = empfaenger[0] !== String(g.name || '').trim();
+  const werteP = {
+    'mandant': Z.voll(a.person), 'geburtsdatum': Z.datum(a.person.geburtsdatum), 'mandant-anschrift': Z.zeile(a.person.strasse, Z.plzOrt(a.person)),
+    'gläubiger': g.name || '', 'aktenzeichen': g.az || '', 'forderung': Z.glSumme(g) ? Z.eur(Z.glSumme(g)) + ' EUR' : '',
+    'frist': Z.datum(fristNach(heute())), 'datum': Z.datum(heute()), 'erstschreiben': Z.datum(g.erst), 'unser-zeichen': a.az || '',
+    'berater': kz.berater || '', 'büro': kz.name || '',
+  };
+  if (pr) Object.assign(werteP, planWerte(a, pr, g));
+  const setzeEin = (t) => String(t || '').replace(/\{([^{}\n]{2,30})\}/g, (alles, k) => (k.trim().toLowerCase() in werteP ? werteP[k.trim().toLowerCase()] : alles));
+  // Angaben, die in dieser Akte fehlen, sollen keine Reste hinterlassen ("geb.  –", "Ihr Zeichen: " am Ende)
+  const betreff = setzeEin(vorlage.betreff).replace(/,?\s*geb\.\s*(?=\s[–-]|$)/, '').replace(/\s*[–-]\s*Ihr Zeichen:\s*$/, '').replace(/\s{2,}/g, ' ').trim();
+  const kopf = [kz.name, kz.strasse, kz.plzOrt, kz.telefon ? 'Telefon ' + kz.telefon : '', kz.email].filter((x) => String(x || '').trim());
+  return {
+    absender: kopf,
+    ruecksende: [kz.name, kz.strasse, kz.plzOrt].filter(Boolean).join(' · '),
+    empfaenger,
+    angaben: [['Unser Zeichen', a.az], ['Ihr Zeichen', g.az], ['Datum', Z.datum(heute())], ['Ansprechpartner/in', kz.berater]],
+    betreff: betreff + (anVertreter ? ` – Gläubiger: ${g.name}` : ''),
+    text: setzeEin(vorlage.text).replace(/[ \t]+\n/g, '\n').trim(),
+    fuss: [kz.name, kz.strasse, kz.plzOrt].filter(Boolean).join(' · '),
+    anlage: pr ? planTabelle(a, pr) : undefined,
+  };
+}
+const briefDatei = (a, text) => `${dateiBasis(a)}_${text}`.replace(/[\\/:*?"<>|]/g, '-');
+
+function tabAnschreiben(a) {
+  const st = glStaende(a), n = (z) => st.filter((x) => x.z === z).length;
+  const kz = S.einst.kanzlei || {};
+  if (!st.length) return `<div class="karte leer-hinweis"><b>Noch keine Gläubiger erfasst</b>Sobald Gläubiger in der Akte stehen, lassen sich hier die Anschreiben erzeugen und die Antworten verfolgen.
+    <p><a class="knopf haupt" href="#/akte/${a.id}/glaeubiger">Zu den Gläubigern</a></p></div>`;
+  const neu = st.filter((x) => x.z === 'offen'), neuMit = neu.filter((x) => glMitAnschrift(x.g));
+  const mahnen = st.filter((x) => x.z === 'faellig' && !x.g.erinnerung && glMitAnschrift(x.g));
+  const angeschrieben = st.length - neu.length, antworten = n('antwort');
+  const tag = (g, i, k, was) => `<input type="date" class="tagfeld" data-p="glaeubiger.${i}.${k}" data-neu="1" value="${esc(g[k] || '')}" aria-label="${was} – ${esc(g.name)}">`;
+  const zeilen = st.map((x) => {
+    const g = x.g, i = a.glaeubiger.indexOf(g), emp = briefEmpfaenger(g), mit = glMitAnschrift(g);
+    const art = x.z === 'offen' || (x.z === 'wartet' && !g.erinnerung) ? 'erst' : 'erinnerung';     // solange die erste Frist laeuft: Erstschreiben erneut drucken
+    const anschrift = mit ? (emp[0] !== String(g.name || '').trim() ? 'über ' : '') + emp.slice(emp[0] === String(g.name || '').trim() ? 1 : 0).join(', ') : 'Anschrift fehlt';
+    return `<tr>
+      <td><b>${i + 1}. ${esc(g.name || 'ohne Namen')}</b><div class="klein${mit ? '' : ' fehlt'}">${esc(anschrift)}${g.email ? ' · ' + esc(g.email) : ''}</div></td>
+      <td class="r">${Z.eur(Z.glSumme(g)) || '0,00'} €</td>
+      <td>${tag(g, i, 'erst', 'Erstschreiben am')}</td><td>${tag(g, i, 'erinnerung', 'Erinnerung am')}</td><td>${tag(g, i, 'antwort', 'Antwort am')}</td>
+      <td><span class="marke-brief ${x.z}">${esc(x.text)}</span></td>
+      <td class="brief-knoepfe">${x.z === 'antwort' ? '' : `<button class="knopf klein" data-act="briefEinzel" data-i="${i}" data-art="${art}" ${mit ? '' : 'disabled'} title="${art === 'erst' ? 'Erstschreiben' : 'Erinnerung'} als PDF ansehen – ändert nichts an der Akte">${art === 'erst' ? 'Brief' : 'Erinnerung'}</button>${g.email ? `<button class="knopf klein" data-act="briefMail" data-i="${i}" data-art="${art}" ${mit ? '' : 'disabled'} title="E-Mail-Entwurf mit dem Brief als PDF im Anhang – öffnet sich im Mailprogramm, versendet wird dort">E-Mail</button>` : ''}`}</td>
+    </tr>`;
+  }).join('');
+  const hinweise = [
+    !a.verfahren ? `<div class="hinweisbox">Die <a href="#/akte/${a.id}/person">Verfahrensart</a> ist noch nicht gewählt. Bis dahin wird der Brieftext für die Regelinsolvenz verwendet.</div>` : '',
+    !(kz.name && kz.strasse && kz.plzOrt) ? '<div class="hinweisbox">Für den Briefkopf fehlen Name und Anschrift des Büros – bitte unter <a href="#/einstellungen">Einstellungen</a> eintragen.</div>' : '',
+    neu.length > neuMit.length ? `<div class="hinweisbox">${neu.length - neuMit.length} Gläubiger ohne vollständige Anschrift – für sie kann noch kein Brief erzeugt werden. <a href="#/akte/${a.id}/glaeubiger">Anschrift ergänzen</a></div>` : '',
+  ].join('');
+  return hinweise + `<div class="summenzeile">
+      <div><span>Angeschrieben</span><b>${angeschrieben} von ${st.length}</b></div>
+      <div><span>Antworten</span><b>${antworten} von ${st.length}</b></div>
+      <div><span>Frist läuft</span><b>${n('wartet')}</b></div>
+      <div class="${n('faellig') ? 'warn' : ''}"><span>Frist abgelaufen</span><b>${n('faellig')}</b></div>
+      <span style="flex:1"></span>
+      ${mahnen.length ? `<button class="knopf${neuMit.length ? '' : ' haupt'}" data-act="briefAlle" data-art="erinnerung">${mahnen.length === 1 ? '1 Erinnerung' : mahnen.length + ' Erinnerungen'} erzeugen</button>` : ''}
+      ${neuMit.length ? `<button class="knopf haupt" data-act="briefAlle" data-art="erst">${neuMit.length === 1 ? '1 Erstschreiben' : neuMit.length + ' Erstschreiben'} erzeugen</button>` : ''}
+    </div>
+    <div class="balken brief-balken" title="${antworten} von ${st.length} Gläubigern haben geantwortet"><i style="width:${Math.round(100 * antworten / st.length)}%"></i></div>
+    <section class="karte tabelle"><div class="tabelle-rahmen"><table class="liste briefliste">
+      <thead><tr><th>Gläubiger</th><th class="r">Forderung</th><th>Erstschreiben</th><th>Erinnerung</th><th>Antwort</th><th>Stand</th><th></th></tr></thead>
+      <tbody>${zeilen}</tbody></table></div></section>
+    <p class="pruef-fuss">„Erzeugen“ erstellt alle Briefe als ein PDF zum Drucken – ${esc(Z.label(VERFAHREN, a.verfahren || 'regel'))}, Antwortfrist ${fristTage()} Tage – und trägt das heutige Datum ein. Jedes Datum lässt sich in der Tabelle ändern oder löschen.
+      Wird ein Antwortschreiben unter <a href="#/akte/${a.id}/glaeubiger">Gläubiger</a> eingelesen und dem Gläubiger zugeordnet, wird die Antwort automatisch vermerkt. Brieftexte und Frist: <a href="#/einstellungen">Einstellungen</a>.</p>`;
+}
+
+Object.assign(aktionen, {
+  async briefEinzel(b) {
+    const a = aktuelleAkte(), g = a.glaeubiger[+b.dataset.i];
+    const r = await api('POST', '/api/brief/pdf', { briefe: [briefFuer(a, g, b.dataset.art)] });
+    herunterladen(await r.blob(), briefDatei(a, `${BRIEF_NAME[b.dataset.art][0]}_${g.name}`) + '.pdf');
+  },
+  async briefMail(b) {
+    const a = aktuelleAkte(), g = a.glaeubiger[+b.dataset.i], brief = briefFuer(a, g, b.dataset.art);
+    const name = `${BRIEF_NAME[b.dataset.art][0]}_${g.name}`;
+    const mailtext = 'Sehr geehrte Damen und Herren,\n\nbitte beachten Sie unser Schreiben im Anhang.\n\nMit freundlichen Grüßen\n\n'
+      + [(S.einst.kanzlei || {}).berater, (S.einst.kanzlei || {}).name].filter(Boolean).join('\n');
+    const r = await api('POST', '/api/brief/eml', { an: String(g.email || '').trim(), von: (S.einst.kanzlei || {}).email || '', brief, mailtext, anhang: name });
+    herunterladen(await r.blob(), briefDatei(a, 'E-Mail_' + g.name) + '.eml');
+    toast('E-Mail-Entwurf heruntergeladen. Datei öffnen, Vollmacht anhängen und im Mailprogramm absenden.');
+  },
+  async briefAlle(b) {
+    const a = aktuelleAkte(), art = b.dataset.art, feldName = BRIEF_FELD[art];
+    const wer = art === 'plan' ? planOffen(a)
+      : glStaende(a).filter((x) => (art === 'erst' ? x.z === 'offen' : x.z === 'faellig' && !x.g.erinnerung) && glMitAnschrift(x.g)).map((x) => x.g);
+    if (!wer.length) return;
+    if (art === 'plan') { const f = planFehler(planRechnung(a)); if (f) return toast(f, true); }
+    b.disabled = true;
+    try {
+      await jetztSpeichern();
+      const r = await api('POST', '/api/brief/pdf', { briefe: wer.map((g) => briefFuer(a, g, art)) });
+      herunterladen(await r.blob(), briefDatei(a, BRIEF_NAME[art][1] + '_' + heute()) + '.pdf');
+      const tag = heute();
+      wer.forEach((g) => { g[feldName] = tag; });
+      speichereAkte(a);
+      if (aktuelleAkte() === a) zeichne();
+      toast(`${wer.length} ${BRIEF_NAME[art][wer.length === 1 ? 0 : 1]} erzeugt und mit heutigem Datum vermerkt.`, false, { text: 'Rückgängig', aktion() {
+        wer.forEach((g) => { if (g[feldName] === tag) g[feldName] = ''; });
+        speichereAkte(a);
+        if (aktuelleAkte() === a) zeichne();
+        this.closest('div').remove();
+      } });
+    } finally { b.disabled = false; }
+  },
+  briefMuster(b) {
+    const art = b.dataset.art;
+    if (!confirm(`Den Mustertext für „${Z.label(BRIEF_ARTEN, art)}“ wiederherstellen?\n\nIhre Änderungen an Betreff und Text dieses Briefs gehen verloren.`)) return;
+    briefe()[art] = JSON.parse(JSON.stringify(BRIEF_STANDARD[art]));
+    K.speichern(); zeichne();
+  },
+});
+
+// ---------------------------------------------------------------- Plan: pfaendbarer Betrag, Angebot, Quote je Glaeubiger
+// Pfaendungsfreigrenzen nach § 850c ZPO, Monatsbetraege. Quelle: Pfaendungsfreigrenzenbekanntmachungen (BGBl. 2025 I Nr. 110, 2026 I Nr. 80).
+// Sie aendern sich jedes Jahr zum 1. Juli; das Buero kann in den Einstellungen neuere Werte eintragen.
+const PFAENDUNG = [
+  { ab: '2025-07-01', grund: 1555.00, erste: 585.23, weitere: 326.04, hoechst: 4766.99 },
+  { ab: '2026-07-01', grund: 1587.40, erste: 597.42, weitere: 332.83, hoechst: 4866.30 },
+];
+const pfEingebaut = (tag = heute()) => [...PFAENDUNG].reverse().find((x) => x.ab <= tag) || PFAENDUNG[0];
+function pfGrenzen() {
+  const e = S.einst.pfaendung || {};
+  const eigen = { grund: Z.zahl(e.grund), erste: Z.zahl(e.erste), weitere: Z.zahl(e.weitere), hoechst: Z.zahl(e.hoechst) };
+  if (eigen.grund > 0 && eigen.erste > 0 && eigen.weitere > 0 && eigen.hoechst > eigen.grund) return Object.assign(eigen, { ab: e.ab || '', eigen: true });
+  return pfEingebaut();
+}
+// Die Grenzen gelten jeweils bis zum 30. Juni des Folgejahres
+function pfVeraltet(g) {
+  const d = tagVon(g.ab);
+  return !!d && heute() >= `${d.getFullYear() + (d.getMonth() >= 6 ? 1 : 0)}-07-01`;
+}
+// Pfaendbarer Teil des Monatsnettos: Netto auf volle 10 Euro abrunden; vom Betrag ueber dem Freibetrag sind 3/10 unpfaendbar,
+// dazu 2/10 fuer die erste und je 1/10 fuer die zweite bis fuenfte unterhaltsberechtigte Person; ueber dem Hoechstbetrag alles.
+function pfaendbar(netto, personen, g = pfGrenzen()) {
+  const k = Math.min(5, Math.max(0, parseInt(personen, 10) || 0)), c = (x) => Math.round(x * 100);
+  const frei = c(g.grund) + (k ? c(g.erste) + (k - 1) * c(g.weitere) : 0);
+  const zehntel = 7 - (k ? k + 1 : 0);
+  const basis = Math.floor(Math.min(c(netto), c(g.hoechst)) / 1000) * 1000;
+  let p = Math.max(0, Math.round((basis - frei) * zehntel / 10));
+  if (c(netto) > c(g.hoechst)) p += c(netto) - c(g.hoechst);
+  return p / 100;
+}
+// Betrag (in Cent) nach Gewichten aufteilen, ohne dass durch Rundung ein Cent fehlt oder zu viel ist
+function verteile(betrag, gewichte) {
+  const summe = gewichte.reduce((s, x) => s + x, 0);
+  if (!(summe > 0) || !(betrag > 0)) return gewichte.map(() => 0);
+  const roh = gewichte.map((w) => betrag * w / summe), teile = roh.map(Math.floor);
+  const rest = betrag - teile.reduce((s, x) => s + x, 0);
+  roh.map((r, i) => [r - teile[i], i]).sort((x, y) => y[0] - x[0] || x[1] - y[1]).slice(0, rest).forEach(([, i]) => { teile[i]++; });
+  return teile;
+}
+
+const PLAN_ARTEN = [['raten', 'Ratenplan – feste monatliche Raten'], ['einmal', 'Einmalzahlung'], ['null', 'Nullplan – derzeit keine Zahlung möglich']];
+// Leistungen, die wie Arbeitseinkommen gepfaendet werden koennen; alles andere wird nicht mitgerechnet (das Buero kann den Betrag ueberschreiben)
+const PF_EINKOMMEN = ['rente', 'versorgung', 'betriebsrente', 'fortlaufend', 'privatrente', 'alg1', 'krankengeld', 'bu', 'hinterbliebene'];
+const eurC = (cent) => Z.eur(cent / 100) || '0,00';
+const prozent = (x) => (x * 100).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+function planRechnung(a) {
+  const p = a.plan, mit = [], ohne = [];
+  const arbeit = Z.zahl(a.einkommen.arbeit.netto) || 0;
+  if (arbeit) mit.push(['Arbeitseinkommen', arbeit]);
+  (a.einkommen.leistungen || []).forEach((l) => {
+    const b = Z.zahl(l.betrag) || 0;
+    if (b) (PF_EINKOMMEN.includes(l.art) ? mit : ohne).push([Z.label(Z.LEISTUNGEN, l.art), b]);
+  });
+  const nettoAuto = Math.round(mit.reduce((s, t) => s + t[1], 0) * 100) / 100;
+  const netto = Z.zahl(p.netto) ?? nettoAuto;
+  const persAuto = a.unterhaltKeine ? 0 : Math.min(5, (a.unterhalt || []).filter((u) => String(u.name || '').trim()).length);
+  const persEin = parseInt(p.personen, 10);
+  const personen = isNaN(persEin) ? persAuto : Math.min(5, Math.max(0, persEin));
+  const grenzen = pfGrenzen(), pf = pfaendbar(netto, personen, grenzen);
+  const rate = Math.max(0, Z.zahl(p.rate) ?? pf), einmal = Math.max(0, Z.zahl(p.einmal) || 0);
+  const art = p.art || (rate > 0 ? 'raten' : 'null');
+  const lz = parseInt(p.laufzeit, 10), laufzeit = lz >= 1 && lz <= 120 ? lz : 36;
+  const t = new Date(), beginn = p.beginn || isoTag(new Date(t.getFullYear(), t.getMonth() + 2, 1));
+  const gl = Z.glListe(a), forderung = gl.map((g) => Math.round(Z.glSumme(g) * 100)), summe = forderung.reduce((s, x) => s + x, 0);
+  const mtl = art === 'raten' ? verteile(Math.round(rate * 100), forderung) : forderung.map(() => 0);
+  const ges = art === 'raten' ? mtl.map((m) => m * laufzeit) : (art === 'einmal' ? verteile(Math.round(einmal * 100), forderung) : forderung.map(() => 0));
+  const gesamt = ges.reduce((s, x) => s + x, 0);
+  return { mit, ohne, nettoAuto, netto, persAuto, personen, grenzen, pf, rate, einmal, art, auto: !p.art, laufzeit, beginn, summe, gesamt,
+    quote: summe ? gesamt / summe : 0, mtlSumme: mtl.reduce((s, x) => s + x, 0),
+    zeilen: gl.map((g, i) => ({ g, forderung: forderung[i], anteil: summe ? forderung[i] / summe : 0, mtl: mtl[i], gesamt: ges[i] })) };
+}
+function planFehler(pr) {
+  if (!pr.zeilen.length || !pr.summe) return 'Für den Plan müssen Gläubiger mit Forderungsbeträgen erfasst sein.';
+  if (pr.art === 'raten' && !(pr.rate > 0)) return 'Die monatliche Rate ist 0 – bitte eine Rate eintragen oder den Nullplan wählen.';
+  if (pr.art === 'einmal' && !(pr.einmal > 0)) return 'Bitte den Betrag der Einmalzahlung eintragen.';
+  return '';
+}
+// Glaeubiger, die das Zweitschreiben noch bekommen
+const planOffen = (a) => Z.glListe(a).filter((g) => !g.zweit && !g.planAntwort && glMitAnschrift(g));
+function planSatz(a, pr) {
+  if (pr.art === 'raten') return `Ratenplan: ${pr.laufzeit} Monatsraten von insgesamt ${Z.eur(pr.rate)} EUR ab ${Z.datum(pr.beginn)}, zusammen ${eurC(pr.gesamt)} EUR (Quote ${prozent(pr.quote)} %)`;
+  if (pr.art === 'einmal') return `Einmalzahlung von insgesamt ${eurC(pr.gesamt)} EUR, fällig am ${Z.datum(pr.beginn)} (Quote ${prozent(pr.quote)} %)`;
+  return `Nullplan: derzeit keine Zahlungen; pfändbare Beträge, die innerhalb von ${pr.laufzeit} Monaten ab ${Z.datum(pr.beginn)} entstehen, werden nach Quote verteilt`;
+}
+// Werte fuer die Platzhalter des Zweitschreibens
+function planWerte(a, pr, g) {
+  const z = pr.zeilen.find((x) => x.g === g) || { forderung: 0, anteil: 0, mtl: 0, gesamt: 0 }, wer = Z.voll(a.person);
+  let angebot;
+  if (pr.art === 'raten') {
+    angebot = `${wer} bietet an, ${pr.laufzeit} Monate lang, beginnend am ${Z.datum(pr.beginn)}, monatlich insgesamt ${Z.eur(pr.rate)} EUR an alle Gläubiger zu zahlen – zusammen ${eurC(pr.gesamt)} EUR. `
+      + `Der Betrag wird im Verhältnis der Forderungen verteilt (Quote ${prozent(pr.quote)} %). Auf Ihre Forderung entfallen monatlich ${eurC(z.mtl)} EUR, insgesamt ${eurC(z.gesamt)} EUR.`;
+  } else if (pr.art === 'einmal') {
+    angebot = `${wer} bietet an, zur Abgeltung aller Forderungen einmalig insgesamt ${eurC(pr.gesamt)} EUR zu zahlen, fällig am ${Z.datum(pr.beginn)}. `
+      + `Der Betrag wird im Verhältnis der Forderungen verteilt (Quote ${prozent(pr.quote)} %). Auf Ihre Forderung entfallen ${eurC(z.gesamt)} EUR.`;
+  } else {
+    angebot = `${wer} verfügt derzeit weder über pfändbares Einkommen noch über verwertbares Vermögen. Zahlungen können deshalb zurzeit nicht angeboten werden (Nullplan). `
+      + `Entstehen innerhalb von ${pr.laufzeit} Monaten ab dem ${Z.datum(pr.beginn)} pfändbare Einkommensanteile, werden sie im Verhältnis der Forderungen an die Gläubiger verteilt.`;
+  }
+  return { 'angebot': angebot, 'quote': prozent(pr.quote), 'ihre-rate': eurC(z.mtl) + ' EUR', 'ihr-betrag': eurC(z.gesamt) + ' EUR', 'forderung': eurC(z.forderung) + ' EUR',
+    'gesamtschulden': eurC(pr.summe) + ' EUR', 'gläubigerzahl': String(pr.zeilen.length), 'laufzeit': String(pr.laufzeit), 'planbeginn': Z.datum(pr.beginn) };
+}
+// Der Plan als Tabelle (PDF): eigene Datei und Anlage zu jedem Zweitschreiben
+function planTabelle(a, pr) {
+  const kz = S.einst.kanzlei || {}, raten = pr.art === 'raten';
+  const spalte = (alle, nurRaten) => (raten ? alle : alle.filter((_, i) => i !== nurRaten));
+  return {
+    titel: 'Außergerichtlicher Schuldenbereinigungsplan',
+    unter: [Z.zeile(Z.voll(a.person), a.person.geburtsdatum ? 'geb. ' + Z.datum(a.person.geburtsdatum) : '', a.person.strasse, Z.plzOrt(a.person)),
+      Z.zeile(a.az ? 'Aktenzeichen ' + a.az : '', 'Stand ' + Z.datum(heute())), planSatz(a, pr)],
+    kopf: spalte(['Nr.', 'Gläubiger, Anschrift', 'Aktenzeichen des Gläubigers', 'Forderung EUR', 'Anteil %', 'monatlich EUR', 'Zahlung gesamt EUR'], 5),
+    breiten: spalte([3, 24, 13, 10, 7, 9, 10], 5),
+    rechts: raten ? [3, 4, 5, 6] : [3, 4, 5],
+    zeilen: pr.zeilen.map((z, i) => spalte([i + 1, Z.zeile(z.g.name, z.g.strasse, Z.plzOrt(z.g)), z.g.az || '', eurC(z.forderung), prozent(z.anteil), eurC(z.mtl), eurC(z.gesamt)], 5)),
+    summe: spalte(['', `Summe (${pr.zeilen.length} Gläubiger)`, '', eurC(pr.summe), '100,00', eurC(pr.mtlSumme), eurC(pr.gesamt)], 5),
+    fuss: Z.zeile(kz.name, kz.strasse, kz.plzOrt),
+  };
+}
+
+function tabPlan(a) {
+  const pr = planRechnung(a), g = pr.grenzen;
+  if (!pr.zeilen.length) return `<div class="karte leer-hinweis"><b>Noch keine Gläubiger erfasst</b>Der Plan verteilt das Angebot auf die Gläubiger der Akte.
+    <p><a class="knopf haupt" href="#/akte/${a.id}/glaeubiger">Zu den Gläubigern</a></p></div>`;
+  const liste = (t) => t.map(([n, b]) => `${esc(n)} ${Z.eur(b)} €`).join(', ');
+  const frei = g.grund + (pr.personen ? g.erste + (pr.personen - 1) * g.weitere : 0);
+  const fehler = planFehler(pr), offen = planOffen(a);
+  const ja = pr.zeilen.filter((z) => z.g.planAntwort === 'ja'), nein = pr.zeilen.filter((z) => z.g.planAntwort === 'nein');
+  const versandt = pr.zeilen.filter((z) => z.g.zweit), stumm = versandt.filter((z) => !z.g.planAntwort);
+  const ueber = stumm.filter((z) => fristNach(z.g.zweit) < heute());
+  const jaSumme = ja.reduce((s, z) => s + z.forderung, 0);
+  const raten = pr.art === 'raten';
+  const zeilen = pr.zeilen.map((z) => {
+    const i = a.glaeubiger.indexOf(z.g), mit = glMitAnschrift(z.g);
+    const frist = z.g.zweit && !z.g.planAntwort ? fristNach(z.g.zweit) : '';
+    return `<tr>
+      <td><b>${i + 1}. ${esc(z.g.name || 'ohne Namen')}</b>${mit ? '' : '<div class="klein fehlt">Anschrift fehlt</div>'}</td>
+      <td class="r">${eurC(z.forderung)} €</td><td class="r">${prozent(z.anteil)} %</td>
+      ${raten ? `<td class="r">${eurC(z.mtl)} €</td>` : ''}<td class="r"><b>${eurC(z.gesamt)} €</b></td>
+      <td><input type="date" class="tagfeld" data-p="glaeubiger.${i}.zweit" data-neu="1" value="${esc(z.g.zweit || '')}" aria-label="Plan versandt am – ${esc(z.g.name)}">${frist ? `<div class="klein${frist < heute() ? ' fehlt' : ''}">Frist ${esc(Z.datum(frist))}</div>` : ''}</td>
+      <td><select class="tagfeld antwort-${esc(z.g.planAntwort || 'offen')}" data-p="glaeubiger.${i}.planAntwort" data-neu="1" aria-label="Antwort auf den Plan – ${esc(z.g.name)}">
+        ${[['', '–'], ['ja', 'stimmt zu'], ['nein', 'lehnt ab']].map(([k, l]) => `<option value="${k}" ${(z.g.planAntwort || '') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></td>
+      <td class="brief-knoepfe"><button class="knopf klein" data-act="briefEinzel" data-i="${i}" data-art="plan" ${mit && !fehler ? '' : 'disabled'} title="Zweitschreiben mit Plan als PDF ansehen – ändert nichts an der Akte">Brief</button>${z.g.email ? `<button class="knopf klein" data-act="briefMail" data-i="${i}" data-art="plan" ${mit && !fehler ? '' : 'disabled'} title="E-Mail-Entwurf mit Schreiben und Plan im Anhang">E-Mail</button>` : ''}</td>
+    </tr>`;
+  }).join('');
+  let ergebnis = '';
+  if (nein.length) ergebnis = `<div class="hinweisbox">${nein.length === 1 ? 'Ein Gläubiger hat' : nein.length + ' Gläubiger haben'} den Plan abgelehnt. Die außergerichtliche Einigung kommt nur zustande, wenn alle Gläubiger zustimmen.</div>`;
+  else if (ja.length === pr.zeilen.length) ergebnis = '<div class="infobox">Alle Gläubiger haben dem Plan zugestimmt.</div>';
+  else if (ueber.length) ergebnis = `<div class="hinweisbox">Bei ${ueber.length === 1 ? 'einem Gläubiger' : ueber.length + ' Gläubigern'} ist die Frist ohne Antwort abgelaufen.</div>`;
+  return (pfVeraltet(g) ? `<div class="hinweisbox">Die hinterlegten Pfändungsfreigrenzen gelten seit ${esc(Z.datum(g.ab))} und sind inzwischen wahrscheinlich überholt (Anpassung jedes Jahr zum 1. Juli). Bitte die neuen Werte unter <a href="#/einstellungen">Einstellungen</a> eintragen.</div>` : '') +
+    `<section class="karte"><h2>Pfändbarer Betrag<span class="hinweis">§ 850c ZPO · Freigrenzen ${g.eigen ? 'aus den Einstellungen' : 'gültig seit ' + esc(Z.datum(g.ab))}</span></h2>
+      <div class="raster">
+        ${feld('Nettoeinkommen monatlich', 'plan.netto', { typ: 'num', b: 3, neu: true, ph: Z.eur(pr.nettoAuto) || '0,00' })}
+        ${feld('Unterhaltsberechtigte Personen', 'plan.personen', { b: 3, neu: true, ph: String(pr.persAuto) })}
+        <div class="f b6 plan-ergebnis"><span>Pfändbar monatlich</span><b>${Z.eur(pr.pf) || '0,00'} €</b></div>
+      </div>
+      <p class="pruef-fuss">Leere Felder rechnen mit den Angaben der Akte: ${pr.mit.length ? liste(pr.mit) : 'kein pfändbares Einkommen erfasst'}${pr.ohne.length ? `. Nicht mitgerechnet: ${liste(pr.ohne)}` : ''}; ${pr.persAuto} unterhaltsberechtigte ${pr.persAuto === 1 ? 'Person' : 'Personen'}.
+        Gerechnet mit ${Z.eur(pr.netto) || '0,00'} € netto und ${pr.personen} ${pr.personen === 1 ? 'Person' : 'Personen'}: unpfändbar sind ${Z.eur(frei)} € und ${10 - 7 + (pr.personen ? pr.personen + 1 : 0)}/10 des Mehrbetrags.</p></section>
+    <section class="karte"><h2>Angebot an die Gläubiger</h2>
+      <div class="raster">
+        ${feld('Art des Plans', 'plan.art', { typ: 'select', ohneLeer: true, neu: true, b: 4, opt: [['', `automatisch – derzeit ${raten ? 'Ratenplan' : (pr.art === 'einmal' ? 'Einmalzahlung' : 'Nullplan')}`], ...PLAN_ARTEN] })}
+        ${raten ? feld('Monatliche Rate für alle Gläubiger', 'plan.rate', { typ: 'num', b: 3, neu: true, ph: Z.eur(pr.pf) || '0,00' }) : ''}
+        ${pr.art === 'einmal' ? feld('Einmalzahlung für alle Gläubiger', 'plan.einmal', { typ: 'num', b: 3, neu: true }) : ''}
+        ${pr.art !== 'einmal' ? feld('Laufzeit in Monaten', 'plan.laufzeit', { b: 2, neu: true, ph: '36' }) : ''}
+        ${feld(pr.art === 'einmal' ? 'Fällig am' : 'Beginn', 'plan.beginn', { typ: 'date', b: 3, neu: true })}
+      </div>
+      <p class="pruef-fuss">${esc(planSatz(a, pr))}.${a.plan.beginn ? '' : ' Ohne Eintrag gilt als Beginn der Erste des übernächsten Monats.'}</p></section>
+    ${fehler ? `<div class="hinweisbox">${esc(fehler)}</div>` : ''}${ergebnis}
+    <div class="summenzeile">
+      <div><span>Forderungen</span><b>${eurC(pr.summe)} €</b></div>
+      <div><span>Angebot gesamt</span><b>${eurC(pr.gesamt)} €</b></div>
+      <div><span>Quote</span><b>${prozent(pr.quote)} %</b></div>
+      <div><span>Zustimmung</span><b>${ja.length} von ${pr.zeilen.length}</b></div>
+      <span style="flex:1"></span>
+      <button class="knopf" data-act="planPdf" ${fehler ? 'disabled' : ''}>Plan als PDF</button>
+      ${offen.length ? `<button class="knopf haupt" data-act="briefAlle" data-art="plan" ${fehler ? 'disabled' : ''}>${offen.length} Zweitschreiben erzeugen</button>` : ''}
+    </div>
+    <section class="karte tabelle"><div class="tabelle-rahmen"><table class="liste briefliste">
+      <thead><tr><th>Gläubiger</th><th class="r">Forderung</th><th class="r">Anteil</th>${raten ? '<th class="r">monatlich</th>' : ''}<th class="r">Zahlung gesamt</th><th>Plan versandt</th><th>Antwort</th><th></th></tr></thead>
+      <tbody>${zeilen}</tbody></table></div></section>
+    <p class="pruef-fuss">Zugestimmt haben ${ja.length} von ${pr.zeilen.length} Gläubigern mit ${prozent(pr.summe ? jaSumme / pr.summe : 0)} % der Forderungssumme, abgelehnt ${nein.length}, ohne Antwort ${stumm.length} von ${versandt.length} angeschriebenen.
+      „Erzeugen“ erstellt für jeden Gläubiger das Zweitschreiben mit dem Plan als Anlage in einem PDF und trägt das heutige Datum ein; Antwortfrist ${fristTage()} Tage. Brieftext: <a href="#/einstellungen">Einstellungen</a>.</p>`;
+}
+aktionen.planPdf = async () => {
+  const a = aktuelleAkte(), pr = planRechnung(a), f = planFehler(pr);
+  if (f) return toast(f, true);
+  const r = await api('POST', '/api/tabelle/pdf', planTabelle(a, pr));
+  herunterladen(await r.blob(), briefDatei(a, 'Schuldenbereinigungsplan') + '.pdf');
+};
+
+function pfKarte() {
+  ergaenze(S.einst, { pfaendung: { ab: '', grund: '', erste: '', weitere: '', hoechst: '' } });
+  const e = pfEingebaut(), g = pfGrenzen(), p = S.einst.pfaendung;
+  const teilweise = !g.eigen && Object.values(p).some((v) => String(v || '').trim());
+  return `<section class="karte" id="pfKarte"><h2>Pfändungsfreigrenzen<span class="hinweis">§ 850c ZPO · Monatsbeträge für den Plan-Rechner</span></h2>
+    <p class="ki-text">Eingebaut sind die Werte der Bekanntmachung, gültig seit ${esc(Z.datum(e.ab))}. Die Grenzen werden jedes Jahr zum 1. Juli angepasst.
+      Tragen Sie dann hier die neuen Werte ein – leere Felder bedeuten: eingebaute Werte verwenden.</p>
+    ${pfVeraltet(g) ? '<div class="hinweisbox">Die verwendeten Werte sind inzwischen wahrscheinlich überholt. Bitte die aktuelle Pfändungsfreigrenzenbekanntmachung eintragen.</div>' : ''}
+    ${teilweise ? '<div class="hinweisbox">Eigene Werte gelten erst, wenn alle vier Beträge eingetragen sind. Bis dahin wird mit den eingebauten Werten gerechnet.</div>' : ''}
+    <div class="raster">
+      ${feld('Eigene Werte gültig ab', 'pfaendung.ab', { typ: 'date', b: 2, neu: true })}
+      ${feld('Unpfändbarer Grundbetrag', 'pfaendung.grund', { typ: 'num', b: 2, neu: true, ph: Z.eur(e.grund) })}
+      ${feld('Erhöhung 1. Person', 'pfaendung.erste', { typ: 'num', b: 2, neu: true, ph: Z.eur(e.erste) })}
+      ${feld('Erhöhung 2. bis 5. Person', 'pfaendung.weitere', { typ: 'num', b: 3, neu: true, ph: Z.eur(e.weitere) })}
+      ${feld('Höchstbetrag', 'pfaendung.hoechst', { typ: 'num', b: 3, neu: true, ph: Z.eur(e.hoechst) })}
+    </div></section>`;
+}
+
+// Gespeichert wird nur, was vom Muster abweicht - so kommen verbesserte Mustertexte spaeterer Programmfassungen an
+function einstZumSpeichern() {
+  const e = JSON.parse(JSON.stringify(S.einst)), b = e.briefe;
+  if (b) {
+    Object.keys(BRIEF_STANDARD).forEach((k) => { if (JSON.stringify(b[k]) === JSON.stringify(BRIEF_STANDARD[k])) delete b[k]; });
+    if (!Object.keys(b).length) delete e.briefe;
+  }
+  if (e.pfaendung && !Object.values(e.pfaendung).some((v) => String(v || '').trim())) delete e.pfaendung;
+  return e;
+}
+
+function briefKarte() {
+  const b = briefe();
+  return `<section class="karte" id="briefKarte"><h2>Anschreiben an Gläubiger<span class="hinweis">Brieftexte und Antwortfrist</span></h2>
+    <div class="hinweisbox" style="margin-bottom:14px">Die Texte sind Muster. Bitte vor dem ersten Versand prüfen und an die Arbeitsweise Ihres Büros anpassen.</div>
+    <div class="raster">${feld('Antwortfrist in Tagen', 'briefe.fristTage', { b: 2 })}
+      <div class="f b8 brief-platzhalter"><span>Platzhalter – werden beim Erzeugen aus der Akte ersetzt</span><div>${PLATZHALTER.map((p) => `<code>{${esc(p)}}</code>`).join(' ')}</div></div></div>
+    ${BRIEF_ARTEN.map(([k, titel]) => `<details class="brief-vorlage"><summary>${esc(titel)}${JSON.stringify(b[k]) === JSON.stringify(BRIEF_STANDARD[k]) ? '' : '<span class="hinweis">angepasst</span>'}</summary>
+      <div class="raster">${feld('Betreff', `briefe.${k}.betreff`, { b: 12 })}${feld('Text', `briefe.${k}.text`, { typ: 'area', b: 12, zeilen: 14 })}</div>
+      <p style="margin:10px 0 0"><button class="knopf klein" data-act="briefMuster" data-art="${k}">Mustertext wiederherstellen</button></p></details>`).join('')}
+  </section>`;
+}
+
 // ---------------------------------------------------------------- Einstellungen
 function ansichtEinstellungen() {
   ergaenze(S.einst, { kanzlei: { name: '', berater: '', strasse: '', plzOrt: '', telefon: '', email: '' }, standard: { gerichtOrt: '', gerichtStrasse: '', gerichtPlzOrt: '', ort: '' } });
   let timer;
-  K = { wurzel: S.einst, speichern: () => { stand('Speichert …'); clearTimeout(timer); timer = setTimeout(() => api('PUT', '/api/einstellungen', S.einst).then(() => stand('Alle Änderungen gespeichert'), (e) => toast(e.message, true)), 400); } };
+  K = { wurzel: S.einst, speichern: () => { stand('Speichert …'); clearTimeout(timer); timer = setTimeout(() => api('PUT', '/api/einstellungen', einstZumSpeichern()).then(() => stand('Alle Änderungen gespeichert'), (e) => toast(e.message, true)), 400); } };
   rahmen(`<div class="kopf"><div><h1>Einstellungen</h1><div class="unter">Angaben des Büros, die in die Formulare übernommen werden</div></div></div>` +
     karte('Büro / Verfahrensbevollmächtigter', raster(
       feld('Name des Büros / der Kanzlei', 'kanzlei.name', { b: 6 }), feld('Berater/in', 'kanzlei.berater', { b: 6 }),
@@ -1001,11 +1496,16 @@ function ansichtEinstellungen() {
       feld('Amtsgericht (Ort)', 'standard.gerichtOrt'), feld('Straße / Postfach des Gerichts', 'standard.gerichtStrasse'),
       feld('PLZ und Ort des Gerichts', 'standard.gerichtPlzOrt'), feld('Ort der Unterschrift', 'standard.ort'))) +
     `<section class="karte"><h2>Ablage</h2><p style="margin:0;color:var(--leise)">Akten liegen als einzelne Dateien im Programmordner unter <b>daten/akten</b>, erzeugte PDFs unter <b>ausgabe</b>.
-      Für eine Datensicherung genügt es, den Ordner <b>daten</b> zu kopieren. Das Programm läuft nur auf diesem Rechner und überträgt nichts ins Internet, solange die KI-Unterstützung ausgeschaltet ist.</p></section>` + kiKarte());
+      Für eine Datensicherung genügt es, den Ordner <b>daten</b> zu kopieren. ${S.status.online
+        ? 'Im eigenen Büro läuft das Programm nur auf dem eigenen Rechner und überträgt nichts ins Internet, solange die KI-Unterstützung ausgeschaltet ist. Nur diese Vorführung ist online erreichbar.'
+        : 'Das Programm läuft nur auf diesem Rechner und überträgt nichts ins Internet, solange die KI-Unterstützung ausgeschaltet ist.'}</p></section>` + briefKarte() + pfKarte() + kiKarte());
 }
 
 // ---------------------------------------------------------------- KI-Unterstuetzung (freiwillig, eigener Schluessel des Bueros)
 function kiKarte() {
+  if (S.status.vorfuehrung) return `<section class="karte" id="kiKarte"><h2>KI-Unterstützung<span class="hinweis">in der Vorführung abgeschaltet</span></h2>
+    <p class="ki-text" style="margin:0">Im installierten Programm kann das Büro einen eigenen API-Schlüssel hinterlegen. Dann schlägt das Programm fehlende Anschriften im Internet nach
+      und lässt Schreiben zusätzlich von der KI lesen. In der Vorführung wird kein Schlüssel angenommen und nichts an eine KI übertragen.</p></section>`;
   const k = S.ki || {}, v = k.verbrauch || {};
   let zustand;
   if (!k.bibliothek) zustand = '<b>Die KI-Bibliothek ist noch nicht eingerichtet.</b> Bitte das Programm einmal mit Internetverbindung über start.bat starten.';
@@ -1103,7 +1603,7 @@ Object.assign(aktionen, {
 function beispielAkte() {
   const a = neueAkte();
   const g = (name, strasse, plz, ort, grund, haupt, zinsen, kosten, extra = {}) => Object.assign({ name, strasse, plz, ort, az: '', grund, haupt, zinsen, zinsenBis: '2026-11-30', kosten, tituliert: false, nahestehend: false, sicherheit: '', kategorie: 'sonstige' }, extra);
-  Object.assign(a, { az: 'BEISPIEL-001', status: 'bearbeitung', notiz: 'Frei erfundene Beispielakte zum Ausprobieren.' });
+  Object.assign(a, { az: 'BEISPIEL-001', status: 'bearbeitung', verfahren: 'regel', notiz: 'Frei erfundene Beispielakte zum Ausprobieren.' });
   Object.assign(a.gericht, { ort: 'Musterstadt', strasse: 'Gerichtsstraße 1', plzOrt: '12345 Musterstadt' });
   Object.assign(a.person, { name: 'Mustermann', vorname: 'Erika', geburtsname: 'Beispiel', geburtsdatum: '1984-05-17', geburtsort: 'Musterstadt', strasse: 'Lindenweg 12',
     plz: '12345', ort: 'Musterstadt', mobil: '0170 0000000', email: 'erika.mustermann@example.org', familienstand: 'geschieden', familienstandSeit: '2022-09-01',
@@ -1137,6 +1637,395 @@ function beispielAkte() {
   return a;
 }
 
+// ---------------------------------------------------------------- Unterlagen vom Mandanten (Upload-Link)
+// Das Buero erzeugt einen Link, der Mandant laedt am Handy hoch (Seite web/mandant.html), die Dateien erscheinen hier.
+const UL_PUNKTE = ['Kontoauszüge der letzten 3 Monate', 'Gehaltsabrechnungen der letzten 3 Monate', 'Schreiben von Gläubigern, Inkasso und Gerichtsvollzieher',
+  'Bescheide (Jobcenter, Rente, Kindergeld)', 'Mietvertrag', 'Personalausweis (Vorder- und Rückseite)'];
+const UL = { gewaehlt: new Set([UL_PUNKTE[0]]), hinweis: '', stand: '' };
+const ulVon = (a) => S.unterlagen[a.id] || { anforderungen: [], dateien: [] };
+const ulLink = (t) => new URL('mandant.html#' + t, location.href).href;
+const ulTag = (iso) => (iso ? new Date(iso.length > 10 ? iso : iso + 'T00:00:00').toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '');
+const ulZeit = (iso) => (iso ? new Date(iso).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) + ' Uhr' : '');
+const ulGroesse = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(n / 1000)) + ' kB');
+function ulZahl(a) {
+  const d = ulVon(a).dateien, neu = d.filter((x) => !x.gesehen).length;
+  return (d.length ? `<span class="zahl">${d.length}</span>` : '') + (neu ? `<span class="zahl offen" title="neu eingegangen">${neu} neu</span>` : '');
+}
+function ulText(a, anf) {
+  const kz = S.einst.kanzlei || {};
+  return ['Guten Tag,', '', 'für Ihr Verfahren benötigen wir noch Unterlagen von Ihnen' + (anf.punkte.length ? ':' : '.'),
+    ...anf.punkte.map((p) => '– ' + p), ...(anf.hinweis ? ['', anf.hinweis] : []), '',
+    'Sie können alles bequem mit dem Handy fotografieren und über diesen Link hochladen:', ulLink(anf.token), '',
+    `Der Link gilt bis zum ${ulTag(anf.bis)}.`, '', 'Mit freundlichen Grüßen', kz.name || ''].join('\n').trim();
+}
+async function ulHolen(still) {
+  let neu;
+  try { neu = await (await api('GET', '/api/unterlagen')).json(); } catch (_) { return; }
+  const text = JSON.stringify(neu);
+  if (text === UL.stand) return;
+  // neu eingegangene Dateien melden (nicht beim ersten Laden)
+  if (!still && UL.stand) {
+    for (const a of S.akten) {
+      const alt = new Set(ulVon(a).dateien.map((d) => d.datei));
+      const frisch = ((neu[a.id] || {}).dateien || []).filter((d) => !alt.has(d.datei));
+      if (frisch.length) toast(`${aktenName(a)}: ${frisch.length === 1 ? 'eine neue Unterlage' : frisch.length + ' neue Unterlagen'} vom Mandanten eingegangen.`,
+        false, { text: 'Ansehen', aktion: () => { DEMO.hash = `#/akte/${a.id}/unterlagen`; } });
+    }
+  }
+  UL.stand = text;
+  S.unterlagen = neu;
+  const t = DEMO.hash.replace(/^#\/?/, '').split('/');
+  const a = t[0] === 'akte' && S.akten.find((x) => x.id === t[1]);
+  if (!a) return;
+  if (t[2] === 'unterlagen') {
+    const f = document.activeElement;
+    if (!(f && f.id === 'ulHinweis')) zeichne();
+  } else {                    // auf anderen Reitern nur die Zahl in der Navigation nachziehen, ohne Eingaben zu stoeren
+    const link = app.querySelector(`.nav a[href="#/akte/${a.id}/unterlagen"]`);
+    if (link) { link.querySelectorAll('.zahl').forEach((z) => z.remove()); link.insertAdjacentHTML('beforeend', ulZahl(a)); }
+  }
+}
+function ulGesehen(a) {
+  if (!ulVon(a).dateien.some((d) => !d.gesehen)) return;
+  api('POST', `/api/unterlagen/${a.id}/gesehen`, {}).then(() => {
+    ulVon(a).dateien.forEach((d) => { d.gesehenJetzt = !d.gesehen; d.gesehen = true; });     // in dieser Ansicht bleibt "neu" stehen
+    UL.stand = '';
+    const link = app.querySelector(`.nav a[href="#/akte/${a.id}/unterlagen"]`);
+    if (link) { link.querySelectorAll('.zahl').forEach((z) => z.remove()); link.insertAdjacentHTML('beforeend', ulZahl(a)); }
+  }).catch(() => {});
+}
+function tabUnterlagen(a) {
+  const u = ulVon(a), offen = u.anforderungen.filter((x) => !x.gesperrt && !x.abgelaufen), alt = u.anforderungen.filter((x) => x.gesperrt || x.abgelaufen);
+  const mail = String(a.person.email || '').trim();
+  const anfordern = `<section class="karte"><h2>Unterlagen vom Mandanten anfordern<span class="hinweis">per Link – der Mandant fotografiert und lädt am Handy hoch</span></h2>
+    <div class="ul-wahl">${UL_PUNKTE.map((p) => `<button type="button" class="ul-chip${UL.gewaehlt.has(p) ? ' an' : ''}" data-act="ulWahl" data-punkt="${esc(p)}" aria-pressed="${UL.gewaehlt.has(p)}">${esc(p)}</button>`).join('')}</div>
+    <label class="f ul-hinweis"><span>Weitere Unterlagen oder Hinweis für den Mandanten</span><input type="text" id="ulHinweis" maxlength="300" value="${esc(UL.hinweis)}" placeholder="z. B. bitte auch den letzten Rentenbescheid"></label>
+    <div class="ul-fuss"><button class="knopf haupt" data-act="ulNeu">Upload-Link erzeugen</button>
+      <span>Der Link gilt 14 Tage und nur für diese Akte. Der Mandant kann darüber ausschließlich hochladen, nichts einsehen.</span></div></section>`;
+  const lokal = S.status.online ? '' : `<div class="hinweisbox">Online-Demo: Der Link öffnet die Upload-Seite so, wie der Mandant sie sieht. Was Sie dort in diesem Browser auswählen, erscheint hier in der Akte – übertragen wird dabei nur der Dateiname. Im Programm lädt der Mandant vom eigenen Handy hoch.</div>`;
+  const links = offen.map((x) => `<div class="ul-link">
+      <div class="ul-kopf"><b>${x.punkte.map(esc).join(' · ') || esc(x.hinweis)}</b>
+        <span class="marke-brief ${x.anzahl ? 'antwort' : 'wartet'}">${x.anzahl ? (x.anzahl === 1 ? '1 Datei eingegangen' : x.anzahl + ' Dateien eingegangen') : 'wartet auf Upload'}</span></div>
+      ${x.punkte.length && x.hinweis ? `<div class="klein">${esc(x.hinweis)}</div>` : ''}
+      <div class="klein">erzeugt am ${ulTag(x.erstellt)} · gültig bis ${ulTag(x.bis)}</div>
+      <div class="ul-adresse"><input type="text" readonly value="${esc(ulLink(x.token))}" aria-label="Upload-Link" onfocus="this.select()">
+        <button class="knopf haupt" data-act="ulKopieren" data-token="${x.token}">Link kopieren</button></div>
+      <div class="ul-knoepfe">
+        <a class="knopf klein" href="mailto:${encodeURIComponent(mail)}?subject=${encodeURIComponent('Bitte Unterlagen hochladen')}&body=${encodeURIComponent(ulText(a, x))}">Per E-Mail senden</a>
+        <a class="knopf klein" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(ulText(a, x))}">Per WhatsApp senden</a>
+        <button class="knopf klein" data-act="ulTextKopieren" data-token="${x.token}">Nachricht kopieren</button>
+        <a class="knopf klein" target="_blank" rel="noopener" href="mandant.html#${x.token}">Upload-Seite ansehen</a>
+        <button class="knopf klein leer" data-act="ulSperren" data-token="${x.token}">Link sperren</button>
+      </div></div>`).join('');
+  const linkKarte = offen.length ? `<section class="karte"><h2>Offene Upload-Links<span class="hinweis">${offen.length === 1 ? 'ein Link' : offen.length + ' Links'} unterwegs</span></h2>${lokal}${links}
+    ${alt.length ? `<p class="klein ul-alt">${alt.length === 1 ? 'Ein früherer Link ist' : alt.length + ' frühere Links sind'} gesperrt oder abgelaufen.</p>` : ''}</section>` : '';
+  const zeilen = u.dateien.slice().reverse().map((d) => {
+    const anf = u.anforderungen.find((x) => x.token === d.token), bildDatei = /\.(png|jpe?g|webp)$/i.test(d.datei), ziel = `unterlagen/${encodeURIComponent(d.datei)}`;
+    // nur anbieten, wenn Schreiben von Glaeubigern angefordert waren (oder nichts Bestimmtes): ein Kontoauszug ergibt keinen Glaeubiger
+    const glMoeglich = !anf || !anf.punkte.length || anf.punkte.some((p) => /gl[äa]ubiger/i.test(p));
+    return `<tr>
+      <td><a class="ul-datei" href="${ziel}" target="_blank" rel="noopener"><span class="ul-art ${bildDatei ? 'bild' : 'pdf'}">${bildDatei ? 'Foto' : 'PDF'}</span><b>${esc(d.name)}</b></a>
+        ${!d.gesehen || d.gesehenJetzt ? '<span class="marke-brief faellig">neu</span>' : ''}
+        <div class="klein">${anf && anf.punkte.length ? esc(anf.punkte.join(' · ')) : 'vom Mandanten hochgeladen'}</div></td>
+      <td class="klein">${ulZeit(d.zeit)}</td><td class="r klein">${ulGroesse(d.groesse)}</td>
+      <td class="brief-knoepfe"><a class="knopf klein" href="${ziel}" target="_blank" rel="noopener">Öffnen</a>
+        ${glMoeglich ? `<button class="knopf klein" data-act="ulLesen" data-datei="${esc(d.datei)}" data-name="${esc(d.name)}" title="Als Gläubigerschreiben lesen und einen Gläubiger vorschlagen">Als Gläubigerschreiben lesen</button>` : ''}
+        <button class="knopf klein leer" data-act="ulWeg" data-datei="${esc(d.datei)}" data-name="${esc(d.name)}">Löschen</button></td></tr>`;
+  }).join('');
+  const eingang = u.dateien.length
+    ? `<section class="karte tabelle"><h2 style="padding:16px 18px 0">Eingegangene Unterlagen<span class="hinweis">${u.dateien.length === 1 ? 'eine Datei' : u.dateien.length + ' Dateien'}</span></h2>
+        <div class="tabelle-rahmen"><table class="liste briefliste ul-tab"><thead><tr><th>Datei</th><th>Eingegangen</th><th class="r">Größe</th><th></th></tr></thead><tbody>${zeilen}</tbody></table></div></section>`
+    : `<div class="karte leer-hinweis"><b>Noch nichts eingegangen</b>Sobald der Mandant etwas hochlädt, erscheint es hier – diese Seite aktualisiert sich von selbst.</div>`;
+  return anfordern + linkKarte + eingang;
+}
+async function ulKopiere(text, meldung) {
+  try { await navigator.clipboard.writeText(text); toast(meldung); } catch (_) { prompt('Bitte von Hand kopieren:', text); }
+}
+Object.assign(aktionen, {
+  ulWahl(b) {
+    const p = b.dataset.punkt;
+    if (UL.gewaehlt.has(p)) UL.gewaehlt.delete(p); else UL.gewaehlt.add(p);
+    b.classList.toggle('an', UL.gewaehlt.has(p));
+    b.setAttribute('aria-pressed', UL.gewaehlt.has(p));
+  },
+  async ulNeu(b) {
+    const a = aktuelleAkte();
+    UL.hinweis = document.getElementById('ulHinweis').value.trim();
+    b.disabled = true;
+    try {
+      const anf = await (await api('POST', '/api/unterlagen', { akte: a.id, punkte: UL_PUNKTE.filter((p) => UL.gewaehlt.has(p)), hinweis: UL.hinweis })).json();
+      UL.hinweis = '';
+      await ulHolen(true);
+      zeichne();
+      ulKopiere(ulLink(anf.token), 'Der Upload-Link ist erzeugt und liegt in der Zwischenablage.');
+    } finally { b.disabled = false; }
+  },
+  ulKopieren(b) { return ulKopiere(ulLink(b.dataset.token), 'Link kopiert.'); },
+  ulTextKopieren(b) {
+    const a = aktuelleAkte(), anf = ulVon(a).anforderungen.find((x) => x.token === b.dataset.token);
+    return ulKopiere(ulText(a, anf), 'Nachricht mit Link kopiert.');
+  },
+  async ulSperren(b) {
+    if (!confirm('Diesen Upload-Link sperren?\n\nDer Mandant kann darüber dann nichts mehr hochladen. Bereits eingegangene Dateien bleiben in der Akte.')) return;
+    await api('DELETE', '/api/unterlagen/link/' + b.dataset.token);
+    await ulHolen(true); zeichne();
+    toast('Der Link ist gesperrt.');
+  },
+  async ulWeg(b) {
+    const a = aktuelleAkte();
+    if (!confirm(`„${b.dataset.name}“ endgültig löschen?`)) return;
+    await api('DELETE', `/api/unterlagen/${a.id}/${encodeURIComponent(b.dataset.datei)}`);
+    await ulHolen(true); zeichne();
+  },
+  async ulLesen(b) {
+    const a = aktuelleAkte();
+    b.disabled = true;
+    try {
+      const r = await api('GET', `/api/unterlagen/${a.id}/${encodeURIComponent(b.dataset.datei)}`);
+      toast('Das Schreiben wird gelesen …');
+      DEMO.hash = `#/akte/${a.id}/glaeubiger`;
+      await leseEin([new File([await r.blob()], b.dataset.name)]);
+    } finally { b.disabled = false; }
+  },
+});
+app.addEventListener('input', (e) => { if (e.target.id === 'ulHinweis') UL.hinweis = e.target.value; });
+setInterval(() => { if (!document.hidden && S.akten.length) ulHolen(); }, 6000);
+
+// ---------------------------------------------------------------- Vorfuehrung (vorfuehrung.bat): nur erfundene Beispielakten
+function vorfuehrHinweis() {
+  if (!S.status.vorfuehrung) return '';
+  return `<div class="vorfuehr-hinweis"><span>Die drei Beispielakten lassen sich jederzeit auf den Anfangsstand setzen.</span>
+    <button class="knopf klein" data-act="vorfuehrNeu" title="Alle Beispielakten auf den Anfangsstand setzen">Beispieldaten zurücksetzen</button></div>`;
+}
+function vorfuehrAkten() {
+  const vor = (n) => isoTag(new Date(Date.now() - n * 864e5));
+  const gl = (name, strasse, plz, ort, grund, haupt, zinsen, kosten, extra = {}) => Object.assign({}, LEERER_GL,
+    { name, strasse, plz, ort, grund, haupt, zinsen, kosten, zinsenBis: vor(30) }, extra);
+  const post = (name) => 'forderung@' + normName(name).split(' ')[0].replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue') + '.example';
+
+  // 1) Regelinsolvenz: Erstschreiben sind raus, Antworten kommen nach und nach
+  const a1 = beispielAkte();
+  Object.assign(a1, { az: '2026-014', notiz: 'Erfundene Beispielakte: ehemals Selbstständige, Erstschreiben versandt.' });
+  const stand1 = [{ antwort: vor(12) }, { antwort: vor(9) }, { erinnerung: vor(5) }, { antwort: vor(15) }, {}, { antwort: vor(6) }, { erinnerung: vor(5) }];
+  a1.glaeubiger = a1.glaeubiger.map((g, i) => Object.assign({}, LEERER_GL, g, { erst: vor(21), email: post(g.name), zinsenBis: vor(30) }, stand1[i]));
+  a1.glaeubiger[1].az = 'St.-Nr. 000/000/00000';
+  a1.glaeubiger[4].az = 'KD-48213';
+  // die Beispielschreiben sind an Erika Mustermann gerichtet - der Name gehört deshalb der frisch aufgenommenen Akte (3)
+  Object.assign(a1.person, { name: 'Musterfrau', vorname: 'Petra', geburtsname: 'Beispiel', email: 'petra.musterfrau@example.org', strasse: 'Rosenweg 8', selbstAls: 'Inhaberin Friseursalon' });
+  a1.betrieb.name = 'Salon Haarmonie, Inh. Petra Musterfrau';
+  a1.vermoegen.gegenstaende[0].bez = 'VW Polo, MU-PM 123, Baujahr 2012, 186.000 km, Brief bei Halterin';
+  a1.einkommen.leistungen[1].stelle = 'Kindesvater';
+  a1.unterhalt[0].name = 'Musterfrau, Lena';
+
+  // 2) Verbraucherinsolvenz: Forderungen stehen fest, der Schuldenbereinigungsplan ist bei den Gläubigern
+  const a2 = neueAkte();
+  Object.assign(a2, { az: '2026-021', status: 'bearbeitung', verfahren: 'verbraucher', notiz: 'Erfundene Beispielakte: Schuldenbereinigungsplan versandt, Antworten laufen ein.' });
+  Object.assign(a2.gericht, { ort: 'Musterstadt', strasse: 'Gerichtsstraße 1', plzOrt: '12345 Musterstadt' });
+  Object.assign(a2.person, { name: 'Beispiel', vorname: 'Thomas', geburtsdatum: '1979-11-02', geburtsort: 'Beispielstadt', strasse: 'Hafenstraße 27', plz: '12345', ort: 'Musterstadt',
+    mobil: '0171 0000000', email: 'thomas.beispiel@example.org', familienstand: 'ledig', berufErlernt: 'Fachkraft für Lagerlogistik', taetigAls: 'Lagerist' });
+  a2.antrag.datum = heute();
+  a2.rsbFrueher.gestellt = 'nein';
+  Object.assign(a2.insolvenz, { grund: 'zahlungsunfaehig',
+    ursachen: 'Nach längerer Krankheit 2023 und anschließender Kurzarbeit konnten Ratenkredit, Dispositionskredit und mehrere Ratenkäufe nicht mehr bedient werden. Seit 2024 laufen Mahn- und Vollstreckungsverfahren.' });
+  const plan2 = ['ja', 'ja', 'nein', 'ja', '', 'ja', '', 'ja', ''];
+  a2.glaeubiger = [
+    gl('Musterbank AG', 'Bankplatz 1', '10000', 'Beispielstadt', 'Ratenkredit vom 02.05.2021', '14.800,00', '1.236,40', '', { tituliert: true, az: 'KR-2021-55871' }),
+    gl('Direktkredit Nord GmbH', 'Kaistraße 9', '20000', 'Beispielhafen', 'Dispositionskredit Girokonto', '4.950,00', '612,15', '45,00', { az: '700-118-442' }),
+    gl('Inkasso Beispiel GmbH', 'Postfach 10 00', '30000', 'Musterhausen', 'Forderung Versandhandel, abgetreten', '2.310,90', '188,20', '214,60', { tituliert: true, az: 'IK-2024-090133' }),
+    gl('Mobilfunk Muster GmbH', 'Funkallee 3', '40000', 'Musterburg', 'Mobilfunkvertrag, Schlussrechnung', '1.142,35', '', '62,50', { az: 'V-88120045' }),
+    gl('Stadtwerke Musterstadt', 'Energieallee 9', '12345', 'Musterstadt', 'Strom- und Gasabrechnung 2023/2024', '1.876,12', '54,00', '40,00', { az: '300551207' }),
+    gl('Möbelhaus Beispiel KG', 'Gewerbepark 14', '12340', 'Musterburg', 'Ratenkauf Küche', '3.480,00', '201,70', ''),
+    gl('Finanzamt Musterstadt', 'Amtsweg 5', '12345', 'Musterstadt', 'Einkommensteuer 2022, Nachzahlung', '1.920,00', '96,00', '', { kategorie: 'finanz', az: 'St.-Nr. 000/000/00001' }),
+    gl('Krankenkasse Musterland', 'Gesundheitsplatz 2', '12340', 'Musterburg', 'Beitragsrückstand freiwillige Versicherung', '2.265,48', '142,00', '', { kategorie: 'sozial' }),
+    gl('Autohaus Beispiel GmbH', 'Ringstraße 80', '12345', 'Musterstadt', 'Restforderung Fahrzeugfinanzierung', '6.200,00', '310,00', '', { az: 'F-2022-0417' }),
+  ].map((g, i) => Object.assign(g, { email: post(g.name), erst: vor(48), antwort: vor(40 - i * 2), zweit: vor(11), planAntwort: plan2[i] }));
+  a2.vermoegen.konten = [{ art: 'giro', bank: 'Musterbank AG', nr: 'DE00 0000 0000 0000 0000 01', stichtag: heute(), stand: '87,12' }];
+  a2.vermoegen.kasse = '40,00';
+  a2.vermoegen.vollstaendig = true;
+  Object.assign(a2.einkommen.arbeit, { taetigkeit: 'Lagerist (Vollzeit)', firma: 'Logistik Beispiel GmbH', strasse: 'Speicherweg', hausnr: '4', plz: '12345', ort: 'Musterstadt', netto: '2.350,00', brutto: '3.380,00' });
+  a2.einkommen.vollstaendig = true;
+  a2.unterhaltKeine = true;
+  Object.assign(a2.wohnen, { qm: '48', zimmer: '2', personen: '1', kalt: '520,00', heizung: '80,00', neben: '95,00', selbst: '695,00' });
+
+  // 3) frisch aufgenommen: zum Vorführen von Einlesen und Erstschreiben
+  const a3 = neueAkte();
+  Object.assign(a3, { az: '2026-027', status: 'aufnahme', verfahren: 'verbraucher', notiz: 'Erfundene Beispielakte: gerade aufgenommen. Hier lassen sich Schreiben einlesen und Erstschreiben erzeugen.' });
+  Object.assign(a3.gericht, { ort: 'Musterstadt', strasse: 'Gerichtsstraße 1', plzOrt: '12345 Musterstadt' });
+  Object.assign(a3.person, { name: 'Mustermann', vorname: 'Erika', geburtsdatum: '1991-03-24', geburtsort: 'Musterstadt', strasse: 'Lindenweg 12', plz: '12345', ort: 'Musterstadt',
+    mobil: '0172 0000000', email: 'erika.mustermann@example.org', familienstand: 'geschieden', berufErlernt: 'Einzelhandelskauffrau', taetigAls: 'Verkäuferin (Teilzeit)' });
+  a3.glaeubiger = [
+    gl('Versandhaus Beispiel GmbH', 'Paketstraße 12', '50000', 'Beispielstadt', 'Warenbestellungen 2024', '1.284,70', '', '35,00', { email: 'forderung@versandhaus.example' }),
+    gl('Stadtwerke Musterstadt', 'Energieallee 9', '12345', 'Musterstadt', 'Stromabrechnung 2024', '742,18', '', '25,00', { email: 'forderung@stadtwerke.example' }),
+  ];
+  Object.assign(a3.einkommen.arbeit, { taetigkeit: 'Verkäuferin (Teilzeit 25 Std.)', firma: 'Kaufhaus Beispiel GmbH', ort: 'Musterstadt', netto: '1.380,00', brutto: '1.760,00' });
+  return [a1, a2, a3];
+}
+async function vorfuehrFuellen() {
+  for (const a of vorfuehrAkten()) S.akten.push(await (await api('POST', '/api/akten', a)).json());
+  // der (erfundene) Mandant der zweiten Akte hat seine Kontoauszuege schon ueber den Upload-Link geschickt
+  const zweite = S.akten.find((a) => a.az === '2026-021');
+  if (zweite) await api('POST', '/api/vorfuehrung/unterlagen', { akte: zweite.id }).catch(() => {});
+  await ulHolen(true);
+}
+Object.assign(aktionen, {
+  async vorfuehrNeu(b) {
+    b.disabled = true;
+    try {
+      clearTimeout(speicherTimer); ungespeichert = null;
+      await api('POST', '/api/vorfuehrung/zuruecksetzen', {});
+      S.akten = [];
+      S.einst = await (await api('GET', '/api/einstellungen')).json();
+      await vorfuehrFuellen();
+      if (DEMO.hash && DEMO.hash !== '#/') DEMO.hash = '#/'; else zeichne();
+      toast('Die Beispielakten sind wieder auf dem Anfangsstand.');
+    } finally { b.disabled = false; }
+  },
+  async beispielSchreiben(b) {
+    b.disabled = true;
+    try {
+      const r = await api('GET', '/api/vorfuehrung/schreiben/' + encodeURIComponent(b.dataset.name));
+      await leseEin([new File([await r.blob()], b.dataset.name)]);
+    } finally { b.disabled = false; }
+  },
+});
+
+// ---------------------------------------------------------------- Ausweis einlesen
+// Das Foto wird nur gelesen (ausweis.py) und nirgends abgelegt. Das Ergebnis bleibt als Vorschlag stehen, bis der
+// Berater die Angaben uebernimmt oder verwirft. Wird die zweite Seite nachgereicht, gehen beide Bilder noch einmal
+// gemeinsam zum Lesen - nur so lassen sich Aufdruck und maschinenlesbare Zeile gegeneinander pruefen.
+const AUSWEIS = { akte: null, erg: null, wahl: new Set(), pakete: [], laeuft: false };
+const AW_FELDER = [
+  ['name', 'Name', 'person.name'], ['vorname', 'Vorname', 'person.vorname'], ['geburtsname', 'Geburtsname', 'person.geburtsname'],
+  ['geburtsdatum', 'Geburtsdatum', 'person.geburtsdatum'], ['geburtsort', 'Geburtsort', 'person.geburtsort'],
+  ['strasse', 'Straße und Hausnummer', 'person.strasse'], ['plz', 'PLZ', 'person.plz'], ['ort', 'Ort', 'person.ort'],
+  ['staat', 'Staatsangehörigkeit', 'person.ausweis.staat'], ['art', 'Ausweisart', 'person.ausweis.art'],
+  ['nummer', 'Ausweisnummer', 'person.ausweis.nummer'], ['gueltigBis', 'Gültig bis', 'person.ausweis.gueltigBis'],
+  ['ausgestellt', 'Ausgestellt am', 'person.ausweis.ausgestellt'], ['behoerde', 'Ausstellende Behörde', 'person.ausweis.behoerde'],
+];
+const AW_TAGE = ['geburtsdatum', 'gueltigBis', 'ausgestellt'];
+const awZeige = (k, v) => (AW_TAGE.includes(k) ? Z.datum(v) : v);
+function ausweisLeeren() { Object.assign(AUSWEIS, { akte: null, erg: null, pakete: [] }); AUSWEIS.wahl.clear(); }
+
+function ausweisKarte(a) {
+  const aw = a.person.ausweis || {};
+  const erg = AUSWEIS.akte === a.id ? AUSWEIS.erg : null;
+  const mitKamera = S.status.online || (window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+  let vorschlag = '';
+  if (erg) {
+    const zeilen = AW_FELDER.filter(([k]) => erg.felder[k]).map(([k, label, pfad]) => {
+      const neu = erg.felder[k], alt = hole(a, pfad) || '';
+      const gleich = String(alt) === String(neu);
+      return `<tr class="${gleich ? 'gleich' : ''}">
+        <td class="aw-wahl"><input type="checkbox" data-aw="${k}" ${AUSWEIS.wahl.has(k) ? 'checked' : ''} ${gleich ? 'disabled' : ''} aria-label="${esc(label)} übernehmen"></td>
+        <th scope="row">${esc(label)}</th>
+        <td><b>${esc(awZeige(k, neu))}</b>${erg.geprueft.includes(k) ? ' <span class="aw-ok" title="Stimmt mit der maschinenlesbaren Zeile des Ausweises überein (Prüfziffer)">geprüft</span>' : ''}</td>
+        <td class="aw-alt">${gleich ? 'steht schon so in der Akte' : (alt ? 'bisher: ' + esc(awZeige(k, alt)) : 'bisher leer')}</td></tr>`;
+    }).join('');
+    const seiten = erg.seiten.vorn && erg.seiten.hinten ? 'Vorder- und Rückseite gelesen' : (erg.seiten.vorn ? 'nur die Vorderseite gelesen' : 'nur die Rückseite gelesen');
+    vorschlag = `<div class="aw-ergebnis" id="ausweisErgebnis">
+      <h3>Im Ausweis erkannt<span class="hinweis">${seiten}</span></h3>
+      ${erg.hinweise.map((h) => `<div class="hinweisbox">${esc(h)}</div>`).join('')}
+      <table class="liste aw-tab"><thead><tr><th></th><th>Angabe</th><th>Im Ausweis</th><th>In der Akte</th></tr></thead><tbody>${zeilen}</tbody></table>
+      <p class="aw-knoepfe"><button type="button" class="knopf haupt" data-act="ausweisNimm">Ausgewählte Angaben übernehmen</button>
+        <button type="button" class="knopf" data-act="ausweisWeg">Verwerfen</button>
+        <span class="klein">Bitte die Angaben mit dem Ausweis vergleichen – übernommen wird nur, was angehakt ist.</span></p></div>`;
+  }
+  const gespeichert = ['art', 'nummer', 'gueltigBis', 'ausgestellt', 'behoerde', 'staat'].some((k) => aw[k]);
+  const abgelaufen = aw.gueltigBis && aw.gueltigBis < heute();
+  const daten = gespeichert ? `<div class="aw-daten"><h3>Ausweisdaten in der Akte${aw.gelesen ? `<span class="hinweis">eingelesen am ${esc(Z.datum(aw.gelesen))}</span>` : ''}</h3>
+      ${abgelaufen ? `<div class="hinweisbox">Der Ausweis ist seit dem ${esc(Z.datum(aw.gueltigBis))} abgelaufen.</div>` : ''}
+      ${raster(feld('Ausweisart', 'person.ausweis.art', { b: 3 }), feld('Ausweisnummer', 'person.ausweis.nummer', { b: 3 }),
+    feld('Gültig bis', 'person.ausweis.gueltigBis', { typ: 'date', b: 3, neu: true }), feld('Ausgestellt am', 'person.ausweis.ausgestellt', { typ: 'date', b: 3 }),
+    feld('Ausstellende Behörde', 'person.ausweis.behoerde', { b: 6 }), feld('Staatsangehörigkeit', 'person.ausweis.staat', { b: 6 }))}</div>` : '';
+  return `<section class="karte ausweis" id="ausweisKarte"><h2>Ausweis einlesen<span class="hinweis">Personalausweis, Reisepass oder Aufenthaltstitel</span></h2>
+    <div class="einlesen${mitKamera ? '' : ' allein'}">
+      <label class="abwurf ausweisfeld" id="abwurfAusweis" tabindex="0"><input type="file" id="ausweisDatei" multiple accept="image/*,application/pdf,.pdf" hidden>
+        <b>${erg && !(erg.seiten.vorn && erg.seiten.hinten) ? (erg.seiten.vorn ? 'Jetzt die Rückseite einlesen' : 'Jetzt die Vorderseite einlesen') : 'Ausweisfoto hierher ziehen oder klicken'}</b>
+        <span id="ausweisText">Foto oder Scan der Vorder- und Rückseite, am besten beide zusammen auswählen. Name, Geburtsdaten und Anschrift werden erkannt und zum Übernehmen vorgeschlagen.</span></label>
+      ${mitKamera ? `<label class="abwurf handy" id="abwurfAusweisKamera" tabindex="0"><input type="file" id="ausweisKamera" accept="image/*" capture="environment" hidden>
+        <b>Ausweis fotografieren</b>
+        <span>Erst die Vorderseite aufnehmen, danach die Rückseite. Ausweis gerade halten, ohne Spiegelung.</span></label>` : ''}
+    </div>
+    ${(S.status.ausweis || []).length ? `<p class="beispiel-schreiben"><b>Kein Ausweis zur Hand?</b>
+      <button type="button" class="knopf klein" data-act="beispielAusweis">Erfundenen Musterausweis einlesen</button></p>` : ''}
+    ${vorschlag}${daten}
+    <p class="pruef-fuss">${S.status.online ? 'Das Foto wird nur gelesen und nicht gespeichert. In dieser Online-Vorführung geschieht das auf dem Vorführrechner, im eigenen Büro auf dem eigenen Rechner.'
+    : 'Das Foto wird auf diesem Rechner gelesen und nicht gespeichert, nichts wird ins Internet übertragen.'} Ein Ausweis darf nur mit Einwilligung des Inhabers abgelichtet werden.</p></section>`;
+}
+
+async function ausweisLesen(dateien) {
+  const a = aktuelleAkte(), liste = [...dateien].slice(0, 4);
+  if (!a || !liste.length) return;
+  if (AUSWEIS.laeuft) return toast('Der Ausweis wird gerade gelesen – bitte einen Moment warten.');
+  AUSWEIS.laeuft = true;
+  const text = (t) => { const el = document.getElementById('ausweisText'); if (el) el.textContent = t; };
+  text(liste.length === 1 ? 'Das Bild wird gelesen …' : `${liste.length} Bilder werden gelesen …`);
+  let gelesen = false;
+  try {
+    const neue = [];
+    for (let d of liste) {
+      d = await fotoVerkleinern(d);
+      if (d.size > 25e6) throw new Error('Das Bild ist größer als 25 MB');
+      const daten = await new Promise((ok, nein) => {
+        const r = new FileReader();
+        r.onload = () => ok(String(r.result).split(',')[1] || '');
+        r.onerror = () => nein(new Error('Datei nicht lesbar'));
+        r.readAsDataURL(d);
+      });
+      neue.push({ name: d.name || 'Ausweis.jpg', daten });
+    }
+    // das neueste Bild zuerst: wird eine Seite noch einmal fotografiert, zaehlt die neue Aufnahme
+    const pakete = [...neue, ...(AUSWEIS.akte === a.id ? AUSWEIS.pakete : [])].slice(0, 4);
+    const erg = await (await api('POST', '/api/ausweis', { dateien: pakete })).json();
+    Object.assign(AUSWEIS, { akte: a.id, erg, pakete });
+    AUSWEIS.wahl = new Set(AW_FELDER.filter(([k, , pfad]) => erg.felder[k] && String(hole(a, pfad) || '') !== String(erg.felder[k])).map(([k]) => k));
+    gelesen = true;
+  } catch (err) {
+    toast(err.message, true);
+  } finally { AUSWEIS.laeuft = false; }
+  if (aktuelleAkte() === a && document.getElementById('ausweisKarte')) zeichne();
+  if (gelesen) {
+    const n = AW_FELDER.filter(([k]) => AUSWEIS.erg.felder[k]).length;
+    toast(`${n} Angaben im Ausweis erkannt – bitte prüfen und übernehmen.`);
+    const el = document.getElementById('ausweisErgebnis');
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+}
+Object.assign(aktionen, {
+  ausweisNimm() {
+    const a = aktuelleAkte(), erg = AUSWEIS.erg;
+    if (!a || !erg || AUSWEIS.akte !== a.id) return;
+    const gewaehlt = AW_FELDER.filter(([k]) => AUSWEIS.wahl.has(k) && erg.felder[k]);
+    if (!gewaehlt.length) return toast('Es ist keine Angabe angehakt.', true);
+    a.person.ausweis ??= {};
+    gewaehlt.forEach(([k, , pfad]) => setze(a, pfad, erg.felder[k]));
+    a.person.ausweis.gelesen = heute();
+    ausweisLeeren();
+    K.speichern(); zeichne();
+    toast(`${gewaehlt.length} Angaben aus dem Ausweis übernommen.`);
+  },
+  ausweisWeg() { ausweisLeeren(); zeichne(); },
+  async beispielAusweis(b) {
+    b.disabled = true;
+    try {
+      ausweisLeeren();
+      const dateien = [];
+      for (const n of S.status.ausweis) dateien.push(new File([await (await api('GET', '/api/vorfuehrung/ausweis/' + encodeURIComponent(n))).blob()], n, { type: 'image/png' }));
+      await ausweisLesen(dateien);
+    } finally { b.disabled = false; }
+  },
+});
+app.addEventListener('change', (e) => {
+  const t = e.target;
+  if (t.dataset.aw) { if (t.checked) AUSWEIS.wahl.add(t.dataset.aw); else AUSWEIS.wahl.delete(t.dataset.aw); return; }
+  if (t.id === 'ausweisDatei' || t.id === 'ausweisKamera') { const dateien = [...t.files]; t.value = ''; ausweisLesen(dateien); }
+});
+app.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  const ziel = { abwurfAusweis: 'ausweisDatei', abwurfAusweisKamera: 'ausweisKamera' }[e.target.id];
+  if (ziel) { e.preventDefault(); document.getElementById(ziel).click(); }
+});
+
 // ---------------------------------------------------------------- Ereignisse und Start
 app.addEventListener('input', (e) => {
   const t = e.target;
@@ -1160,7 +2049,7 @@ app.addEventListener('input', (e) => {
 app.addEventListener('change', (e) => {
   const t = e.target;
   if (t.id === 'seitenwahl') { DEMO.hash = DEMO.hash.replace(/\/\d+$/, '/' + t.value); return; }
-  if (t.id === 'schreiben') { const dateien = [...t.files]; t.value = ''; leseEin(dateien); return; }
+  if (t.id === 'schreiben' || t.id === 'kamera') { const dateien = [...t.files]; t.value = ''; leseEin(dateien); return; }
   if (t.id === 'kiRecherche' || t.id === 'kiLesen') return kiSchalter(t);
   if (t.dataset.p === undefined) return;
   if (t.classList.contains('num')) {
@@ -1211,7 +2100,11 @@ DEMO.beiWechsel = () => { offeneGl.clear(); zeichne(); };
   try {
     const [akten, einst, formulare, kiStand] = await Promise.all(['/api/akten', '/api/einstellungen', '/api/formulare', '/api/ki'].map((u) => api('GET', u).then((r) => r.json())));
     S.einst = einst; S.formulare = formulare; S.ki = kiStand;
-    S.akten = akten.map((a) => ergaenze(a, neueAkte()));
+    S.status = await api('GET', '/api/status').then((r) => r.json()).catch(() => ({}));
+    // Akten aus der Zeit vor der Auswahl der Verfahrensart wurden mit den Vordrucken der Regelinsolvenz angelegt
+    S.akten = akten.map((a) => ergaenze(Object.assign({ verfahren: 'regel' }, a), neueAkte()));
+    if (S.status.vorfuehrung && !S.akten.length) await vorfuehrFuellen();
+    await ulHolen(true);
     zeichne();
     // Schreiben, die vom Handy kamen, waehrend das Dashboard geschlossen war
     api('GET', '/api/handy').then((r) => r.json()).then(async (r) => {

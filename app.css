@@ -288,6 +288,132 @@ label.fc:hover, label.fc:focus-within { border-color: #2a6fc4; box-shadow: 0 0 0
 .ki-schalter span { color: var(--leise); max-width: 900px; } .ki-schalter span b { color: var(--text); }
 .ki-schalter em { font-style: normal; color: var(--warn); }
 
+/* ---------- Anschreiben an Glaeubiger ---------- */
+.summenzeile div.warn b { color: var(--rot); }
+.brief-balken { margin: -4px 2px 14px; }
+table.briefliste td { padding: 9px 7px; }
+table.briefliste th { padding: 10px 7px; }
+table.briefliste td:first-child, table.briefliste th:first-child { padding-left: 16px; }
+table.briefliste td:last-child { padding-right: 14px; }
+table.briefliste .fehlt { color: var(--warn); font-weight: 600; }
+.tagfeld { border: 1px solid var(--rand2); border-radius: var(--radius-k); padding: 3px 6px; min-height: 30px; width: 118px; background: #fff; font-size: 13px; font-variant-numeric: tabular-nums; }
+.tagfeld:hover { border-color: var(--rand3); }
+.tagfeld:focus { outline: none; border-color: var(--akzent); box-shadow: var(--ring); }
+.tagfeld[value=""] { color: #98a3b3; }
+.marke-brief { display: inline-block; white-space: nowrap; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: #eceff4; color: #3c4a5d; }
+.marke-brief.wartet { background: #e6eefb; color: #2457b3; }
+.marke-brief.faellig { background: #fdecea; color: var(--rot); }
+.marke-brief.antwort { background: #e4f4e6; color: #22753a; }
+.brief-knoepfe { white-space: nowrap; text-align: right; }
+.brief-knoepfe .knopf + .knopf { margin-left: 6px; }
+.brief-kurz { margin-top: 5px; }
+.brief-kurz.faellig { color: var(--rot); font-weight: 600; }
+.brief-platzhalter div { display: flex; flex-wrap: wrap; gap: 5px; padding-top: 4px; }
+.brief-platzhalter code { background: #eef1f5; border-radius: 5px; padding: 2px 6px; font-size: 12px; white-space: nowrap; }
+details.brief-vorlage { border: 1px solid var(--rand); border-radius: 10px; margin-top: 10px; background: #fafbfd; }
+details.brief-vorlage summary { padding: 10px 14px; cursor: pointer; font-weight: 600; border-radius: 10px; }
+details.brief-vorlage summary:focus-visible { outline: none; box-shadow: var(--ring); }
+details.brief-vorlage summary .hinweis { font-weight: 400; color: var(--warn); font-size: 12.5px; margin-left: 10px; }
+details.brief-vorlage[open] { background: #fff; padding-bottom: 14px; }
+details.brief-vorlage > .raster, details.brief-vorlage > p { padding: 0 14px; }
+details.brief-vorlage textarea { font-size: 13.5px; }
+
+/* ---------- Plan ---------- */
+.plan-ergebnis { background: var(--akzent-hell); border: 1px solid #bfe0dc; border-radius: 10px; padding: 8px 16px; justify-content: center; }
+.plan-ergebnis > span { color: #0a4b47; }
+.plan-ergebnis b { font-size: 24px; line-height: 1.2; font-weight: 650; font-variant-numeric: tabular-nums; color: var(--akzent-dunkel); }
+select.tagfeld { width: 112px; padding: 3px 4px; }
+select.tagfeld.antwort-ja { background: #e4f4e6; border-color: #a9d8b3; color: #1c6331; font-weight: 600; }
+select.tagfeld.antwort-nein { background: #fdecea; border-color: #f0b8b1; color: var(--rot); font-weight: 600; }
+table.briefliste td .klein { margin-top: 2px; }
+
+/* ---- Vorfuehrung */
+.vorfuehr-hinweis { display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap; background: #fff8e6; border: 1px solid #f1d9a8;
+  border-left: 4px solid #dd9a2b; color: #6b4a08; border-radius: 10px; padding: 9px 14px; margin: -8px 0 20px; font-size: 13px; }
+.abwurf.handy.ruhig { cursor: default; }
+.beispiel-schreiben { margin: 14px 0 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; color: var(--leise); }
+.beispiel-schreiben b { color: var(--text, inherit); }
+
+/* ---- Handy und schmale Fenster: Navigation als Leiste oben statt als Spalte */
+@media (max-width: 800px) {
+  .seitenleiste { padding: 10px 12px 8px; gap: 0; position: sticky; top: 0; z-index: 30; }
+  .seitenleiste .marke { padding: 2px 4px 8px; margin-bottom: 0; }
+  .seitenleiste .marke small { display: none; }
+  .nav { flex-direction: row; align-items: center; gap: 6px; padding-top: 0; overflow-x: auto; scrollbar-width: none; margin: 0 -12px; padding: 0 12px 2px; }
+  .nav::-webkit-scrollbar { display: none; }
+  .nav a { flex: none; padding: 7px 11px; white-space: nowrap; background: rgba(255, 255, 255, .05); }
+  .nav a.aktiv::before { display: none; }
+  .nav .gruppe, .nav .akte-name { display: none; }
+  .nav .zahl { margin-left: 2px; }
+  .fuss { display: none; }
+  .kennzahlen { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .kz { padding: 12px; gap: 10px; }
+  .kz-bild { width: 36px; height: 36px; border-radius: 10px; }
+  .kz-text b { font-size: 16px; }
+  .kz-text span { font-size: 12px; }
+}
+
+/* ---------- Unterlagen vom Mandanten (Upload-Link) ---------- */
+.ul-wahl { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.ul-chip { font: inherit; font-size: 13.5px; padding: 7px 13px 7px 11px; border-radius: 999px; border: 1px solid var(--rand2); background: #fff; color: var(--text); cursor: pointer;
+  display: inline-flex; align-items: center; gap: 7px; transition: background .12s, border-color .12s; }
+.ul-chip::before { content: ""; width: 15px; height: 15px; border-radius: 4px; border: 1.5px solid var(--rand3); background: #fff; flex: none; }
+.ul-chip:hover { border-color: var(--rand3); background: #f6f8fb; }
+.ul-chip:focus-visible { outline: none; box-shadow: var(--ring); border-color: var(--akzent); }
+.ul-chip.an { background: var(--akzent-hell); border-color: var(--akzent); color: var(--akzent-dunkel); font-weight: 600; }
+.ul-chip.an::before { border-color: var(--akzent); background: var(--akzent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7.5'/%3E%3C/svg%3E") center / 11px no-repeat; }
+.ul-hinweis { max-width: 640px; }
+.ul-fuss { display: flex; align-items: center; gap: 12px 16px; flex-wrap: wrap; margin-top: 16px; }
+.ul-fuss span { color: var(--leise); font-size: 13px; flex: 1 1 260px; }
+.ul-link { border: 1px solid var(--rand); border-radius: var(--radius); padding: 14px 16px; display: grid; gap: 6px; }
+.ul-link + .ul-link { margin-top: 12px; }
+.ul-link div.klein, .ul-alt { color: var(--leise); font-size: 12.5px; }
+.ul-alt { margin: 12px 0 0; }
+.ul-kopf { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; justify-content: space-between; }
+.ul-adresse { display: flex; gap: 8px; margin-top: 6px; }
+.ul-adresse input { flex: 1; min-width: 0; font: 13px/1.4 ui-monospace, Consolas, monospace; padding: 8px 10px; border: 1px solid var(--rand2); border-radius: var(--radius-k); background: #f6f8fb; color: var(--text); }
+.ul-adresse input:focus { outline: none; border-color: var(--akzent); box-shadow: var(--ring); }
+.ul-knoepfe { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.ul-knoepfe a.knopf { text-decoration: none; color: inherit; }
+.ul-datei { display: inline-flex; align-items: center; gap: 9px; color: inherit; text-decoration: none; margin-right: 8px; }
+.ul-datei:hover b { text-decoration: underline; }
+.ul-art { font-size: 10.5px; font-weight: 700; letter-spacing: .04em; padding: 3px 6px; border-radius: 5px; background: #fdecea; color: var(--rot); }
+.ul-art.bild { background: #e6eefb; color: #2457b3; }
+.nav .zahl.offen { white-space: nowrap; }
+@media (max-width: 800px) {
+  .ul-adresse { flex-direction: column; }
+  .ul-knoepfe .knopf { flex: 1 1 46%; }
+  table.ul-tab th:nth-child(3), table.ul-tab td:nth-child(3) { display: none; }
+  table.ul-tab .ul-datei b { overflow-wrap: anywhere; }
+  table.ul-tab td { padding: 10px 8px; }
+  .karte.tabelle .brief-knoepfe { white-space: normal; text-align: left; }
+  .karte.tabelle .brief-knoepfe .knopf { margin: 2px 4px 2px 0; }
+}
+
+/* ---- Ausweis einlesen */
+.einlesen.allein { grid-template-columns: minmax(0, 1fr); }
+.abwurf.ausweisfeld::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230b6e69' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='5' width='18' height='14' rx='2'/%3E%3Ccircle cx='9' cy='11' r='2'/%3E%3Cpath d='M5.5 16c.6-1.6 2-2.3 3.5-2.3s2.9.7 3.5 2.3M15 10h3.5M15 13.5h3.5'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: center; background-size: 24px; }
+.aw-ergebnis, .aw-daten { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--rand); }
+.aw-ergebnis h3, .aw-daten h3 { margin: 0 0 10px; font-size: 15px; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.aw-ergebnis h3 .hinweis, .aw-daten h3 .hinweis { font-weight: 400; font-size: 12.5px; color: var(--leise); }
+table.aw-tab th[scope=row] { font-weight: 500; font-size: 13.5px; text-transform: none; letter-spacing: 0; color: var(--leise); white-space: nowrap; text-align: left; border-bottom: 1px solid #edf0f4; }
+table.aw-tab td.aw-wahl { width: 34px; }
+table.aw-tab td.aw-wahl input { width: 18px; height: 18px; accent-color: var(--akzent); }
+table.aw-tab td.aw-alt { color: var(--leise); font-size: 13px; }
+table.aw-tab tr.gleich td b { font-weight: 500; }
+.aw-ok { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 999px; background: var(--akzent-hell); color: var(--akzent-dunkel); font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+.aw-knoepfe { margin: 14px 0 0; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.aw-knoepfe .klein { color: var(--leise); font-size: 12.5px; }
+@media (max-width: 700px) {
+  table.aw-tab thead { display: none; }
+  table.aw-tab tr { display: grid; grid-template-columns: 34px minmax(0, 1fr); padding: 8px 0; border-bottom: 1px solid var(--rand); }
+  table.aw-tab td, table.aw-tab th[scope=row] { border: 0; padding: 1px 6px; }
+  table.aw-tab td.aw-wahl { grid-row: 1 / span 3; align-self: center; }
+  table.aw-tab th[scope=row] { font-size: 12.5px; background: none; }
+}
+table.aw-tab td, table.aw-tab th[scope=row] { padding-top: 7px; padding-bottom: 7px; }
+table.aw-tab thead th { padding-top: 7px; padding-bottom: 7px; }
+
 /* ---- nur Online-Demo */
 .demo-hinweis { background: #fff8e6; border: 1px solid #f1d9a8; border-left: 4px solid #dd9a2b; color: #6b4a08; border-radius: 10px;
   padding: 9px 14px; margin: -8px 0 20px; font-size: 13px; }
