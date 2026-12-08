@@ -1,0 +1,26 @@
+Insolvenzakten im Browser - mitgelieferte Bausteine und ihre Lizenzen
+=====================================================================
+
+Damit das Programm ohne Server im Browser laeuft, liegen in diesem Ordner fremde, frei verfuegbare Bausteine.
+Sie wurden unveraendert uebernommen.
+
+pyodide/  Pyodide 0.29.3 (Python 3.13 fuer den Browser)
+          Mozilla Public License 2.0 - https://github.com/pyodide/pyodide
+          enthaelt CPython (Python Software Foundation License) - https://www.python.org
+
+pyodide/pymupdf-1.26.3-...whl  PyMuPDF 1.26.3 mit MuPDF
+          GNU Affero General Public License 3.0 - https://github.com/pymupdf/PyMuPDF
+          Quelltext: https://github.com/pymupdf/PyMuPDF und https://github.com/ArtifexSoftware/mupdf
+          Der Python-Quelltext des Programms, das diese Bibliothek benutzt, liegt in programm.zip neben dieser Seite.
+
+tesseract/  tesseract.js 7.0.0 und tesseract.js-core 7.0.0 (Texterkennung)
+          Apache License 2.0 - https://github.com/naptha/tesseract.js
+          Tesseract OCR: Apache License 2.0 - https://github.com/tesseract-ocr/tesseract
+
+tesseract/deu.traineddata.gz  Sprachdaten Deutsch (tessdata_best, ganzzahlig)
+          Apache License 2.0 - https://github.com/tesseract-ocr/tessdata_best
+
+Lizenztexte:
+  MPL 2.0     https://www.mozilla.org/MPL/2.0/
+  AGPL 3.0    https://www.gnu.org/licenses/agpl-3.0.txt
+  Apache 2.0  https://www.apache.org/licenses/LICENSE-2.0.txt

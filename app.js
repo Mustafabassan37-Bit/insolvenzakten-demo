@@ -207,7 +207,7 @@ const bild = (name, px = 18) => `<svg viewBox="0 0 24 24" width="${px}" height="
 
 // ---------------------------------------------------------------- Rahmen
 function rahmen(inhalt, akte, tab) {
-  const h = DEMO.hash;
+  const h = location.hash;
   inhalt = vorfuehrHinweis() + inhalt;
   let aktenNav = '';
   if (akte) {
@@ -232,7 +232,7 @@ function rahmen(inhalt, akte, tab) {
       </nav>
       <div class="fuss"><span id="speicherstand"></span></div>
     </aside>
-    <main class="inhalt"><div class="demo-hinweis"><b>Online-Fassung zum Ausprobieren</b> mit frei erfundenen Beispieldaten. ${DEMO.merkt ? 'Was Sie anlegen und eintragen, wird automatisch in diesem Browser auf Ihrem Gerät gespeichert und ist beim nächsten Öffnen wieder da – auf einem anderen Gerät oder in einem anderen Browser nicht.' : 'Dieser Browser lässt das Speichern nicht zu (privates Fenster?): Eingaben sind nach dem Neuladen weg.'} Das Erzeugen der PDF-Dateien und das Einlesen eigener Schreiben, Ausweise und Unterlagen gibt es nur im installierten Programm.</div>${inhalt}</main>`;
+    <main class="inhalt">${inhalt}</main>`;
   // schmale Fenster: die Navigation ist dort eine Leiste zum Wischen - den aktiven Reiter in die Mitte holen
   const nav = app.querySelector('.nav'), akt = nav && nav.querySelector('a.aktiv');
   if (akt && nav.scrollWidth > nav.clientWidth) nav.scrollLeft = akt.offsetLeft - (nav.clientWidth - akt.offsetWidth) / 2;
@@ -502,7 +502,7 @@ function ausgaben() {
 function ansichtFormular(a, fid, nr) {
   K = { wurzel: a, speichern: () => speichereAkte(a) };
   const fm = S.formulare.find((f) => f.id === fid);
-  if (!fm || fm.fehlt) { DEMO.hash = `#/akte/${a.id}/formulare`; return; }
+  if (!fm || fm.fehlt) { location.hash = `#/akte/${a.id}/formulare`; return; }
   nr = Math.min(Math.max(1, nr || 1), fm.seiten.length);
   const seite = fm.seiten[nr - 1], s = FA.zoom;
   const W = werte(a, fid);
@@ -536,7 +536,7 @@ function ansichtFormular(a, fid, nr) {
       <button class="knopf haupt" data-act="pdf" data-fid="${fid}">PDF herunterladen</button>
     </div>
     <div class="fa-buehne"><div class="fa-seite" style="width:${(seite.w * s).toFixed(0)}px;height:${(seite.h * s).toFixed(0)}px">
-      <img src="seiten/${fid}-${nr}.png" alt="Formularseite ${nr}" draggable="false">${felder}</div></div>`, a, 'formulare');
+      <img data-api="/api/formulare/${fid}/seite/${nr}" alt="Formularseite ${nr}" draggable="false">${felder}</div></div>`, a, 'formulare');
 }
 function formularEingabe(t) {
   const a = K.wurzel, n = t.dataset.f;
@@ -580,14 +580,14 @@ const aktionen = {
   async neueAkte() {
     const a = await (await api('POST', '/api/akten', neueAkte())).json();
     S.akten.unshift(a);
-    DEMO.hash = `#/akte/${a.id}/person`;
+    location.hash = `#/akte/${a.id}/person`;
   },
   async beispiel() {
     const a = await (await api('POST', '/api/akten', beispielAkte())).json();
     S.akten.unshift(a);
-    DEMO.hash = `#/akte/${a.id}/formulare`;
+    location.hash = `#/akte/${a.id}/formulare`;
   },
-  oeffnen(b) { DEMO.hash = `#/akte/${b.dataset.id}/person`; },
+  oeffnen(b) { location.hash = `#/akte/${b.dataset.id}/person`; },
   neu(b) {
     const arr = hole(K.wurzel, b.dataset.pfad);
     arr.push(JSON.parse(b.dataset.vorlage));
@@ -635,7 +635,7 @@ const aktionen = {
     clearTimeout(speicherTimer); ungespeichert = null;
     await api('DELETE', '/api/akten/' + a.id);
     S.akten = S.akten.filter((x) => x.id !== a.id);
-    DEMO.hash = '#/';
+    location.hash = '#/';
   },
   pdf(b) { pdfLaden(aktuelleAkte(), b.dataset.fid); },
   async glListe() {
@@ -718,7 +718,7 @@ function einlesenKarte() {
     ${(S.status.schreiben || []).length ? `<p class="beispiel-schreiben"><b>Kein Schreiben zur Hand?</b> Erfundene Beispielschreiben einlesen:
       ${S.status.schreiben.map((n) => `<button type="button" class="knopf klein" data-act="beispielSchreiben" data-name="${esc(n)}">${esc(n.replace(/_/g, ' ').replace(/\.\w+$/, ''))}</button>`).join(' ')}</p>` : ''}
     <p class="pruef-fuss">${S.ki.lesenAktiv ? '<b>KI-Lesen ist eingeschaltet:</b> Jedes Schreiben wird zusätzlich vollständig an Anthropic übertragen (Einstellungen › KI-Unterstützung).'
-    : S.status.test ? 'In diesem Online-Zugang werden die Schreiben auf dem Rechner des Anbieters gelesen und abgelegt. Im eigenen Büro läuft das Programm auf dem eigenen Rechner, dann wird nichts ins Internet übertragen.'
+    : S.status.test ? 'Die Schreiben werden in diesem Browser auf Ihrem eigenen Gerät gelesen und bei der Akte abgelegt, nichts wird ins Internet übertragen.'
     : S.status.online ? 'In dieser Online-Vorführung werden die Schreiben auf dem Vorführrechner gelesen. Im eigenen Büro läuft das Programm auf dem eigenen Rechner, dann wird nichts ins Internet übertragen.'
     : 'Die Schreiben werden auf diesem Rechner gelesen und bei der Akte abgelegt' + (S.ki.rechercheAktiv ? '. Fehlt die Anschrift eines Unternehmens oder einer Behörde, wird nur dessen Name für eine Internetsuche übertragen.' : ', nichts wird ins Internet übertragen.')}${n ? ` Aus Ihren Akten sind ${n} Gläubiger mit Anschrift bekannt; sie werden beim Eintippen des Namens vorgeschlagen.` : ''}</p></section>`;
 }
@@ -735,7 +735,7 @@ function pruefAnsicht(a) {
   const dub = findeDublette(a, v);
   const hinweise = [...(e.hinweise || [])];
   if (dub >= 0) hinweise.unshift(`Sieht nach Gläubiger Nr. ${dub + 1} aus (${a.glaeubiger[dub].name}). Sie können ihn mit diesen Angaben aktualisieren oder einen weiteren Gläubiger anlegen.`);
-  const url = `belege/${e.beleg}`;
+  const url = `/api/belege/${a.id}/${encodeURIComponent(e.beleg)}`;
   return `<section class="karte pruef" id="pruef">
     <h2>Schreiben prüfen<span class="hinweis">${i + 1} von ${n} · ${esc(e.datei)}${e.handy ? ' · vom Handy' : ''}${e.ocr ? ' · per Texterkennung gelesen' : ''}${e.ki ? ' · von der KI mitgelesen' : ''}</span></h2>
     <div class="pruef-raster">
@@ -746,7 +746,7 @@ function pruefAnsicht(a) {
           <button class="knopf klein" data-act="pruefSeite" data-d="1" aria-label="Nächste Seite">›</button>
           <span style="flex:1"></span><a class="knopf klein" href="${url}" target="_blank" rel="noopener">Original öffnen</a>
         </div>
-        <div class="pruef-bild"><div class="pruef-seite"><img id="pruefBild" src="${url}-${PRUEF.seite}.png" alt="Seite ${PRUEF.seite} des Schreibens"><div class="marke" id="pruefMarke" hidden></div></div></div>
+        <div class="pruef-bild"><div class="pruef-seite"><img id="pruefBild" data-api="${url}/seite/${PRUEF.seite}" alt="Seite ${PRUEF.seite} des Schreibens"><div class="marke" id="pruefMarke" hidden></div></div></div>
       </div>
       <div class="pruef-felder">
         ${hinweise.length ? `<ul class="pruef-hinweise">${hinweise.map((h) => `<li>${esc(h)}</li>`).join('')}</ul>` : ''}
@@ -777,7 +777,7 @@ function pruefSeiteSetzen(nr) {
   if (!e || !bild) return;
   const n = (e.seiten || []).length || 1;
   PRUEF.seite = Math.min(Math.max(1, nr), n);
-  bild.src = `belege/${e.beleg}-${PRUEF.seite}.png`;
+  bild.dataset.api = `/api/belege/${a.id}/${encodeURIComponent(e.beleg)}/seite/${PRUEF.seite}`;
   document.getElementById('pruefSeite').textContent = `Seite ${PRUEF.seite} von ${n}`;
   document.getElementById('pruefMarke').hidden = true;
 }
@@ -857,7 +857,7 @@ async function leseEin(dateien) {
     }
   } finally { PRUEF.laeuft = false; }
   if (gut) { PRUEF.i = erste; PRUEF.seite = 1; speichereAkte(a); }
-  if (aktuelleAkte() === a && DEMO.hash.includes('/glaeubiger')) zeichne();
+  if (aktuelleAkte() === a && location.hash.includes('/glaeubiger')) zeichne();
   if (gut) {
     toast(`${gut} Schreiben gelesen – bitte prüfen und übernehmen.`);
     const el = document.getElementById('pruef');
@@ -1497,19 +1497,18 @@ function ansichtEinstellungen() {
     karte('Vorgaben für neue Akten', raster(
       feld('Amtsgericht (Ort)', 'standard.gerichtOrt'), feld('Straße / Postfach des Gerichts', 'standard.gerichtStrasse'),
       feld('PLZ und Ort des Gerichts', 'standard.gerichtPlzOrt'), feld('Ort der Unterschrift', 'standard.ort'))) +
-    `<section class="karte"><h2>Ablage</h2><p style="margin:0;color:var(--leise)">Akten liegen als einzelne Dateien im Programmordner unter <b>daten/akten</b>, erzeugte PDFs unter <b>ausgabe</b>.
-      Für eine Datensicherung genügt es, den Ordner <b>daten</b> zu kopieren. ${S.status.test
-        ? 'In diesem Online-Zugang liegen die Akten dauerhaft gespeichert auf dem Rechner des Anbieters. Im eigenen Büro läuft das Programm nur auf dem eigenen Rechner und überträgt nichts ins Internet, solange die KI-Unterstützung ausgeschaltet ist.'
+    `<section class="karte"><h2>Ablage</h2><p style="margin:0;color:var(--leise)">${S.status.test
+        ? 'Das Programm läuft vollständig in diesem Browser auf Ihrem eigenen Gerät. Dort liegen auch die Akten, Schreiben und Unterlagen: Sie bleiben gespeichert, bis die Browserdaten gelöscht werden, und sind auf anderen Geräten nicht zu sehen. Ins Internet wird nichts übertragen. Erzeugte PDF-Dateien landen im Download-Ordner.'
         : S.status.online
         ? 'Im eigenen Büro läuft das Programm nur auf dem eigenen Rechner und überträgt nichts ins Internet, solange die KI-Unterstützung ausgeschaltet ist. Nur diese Vorführung ist online erreichbar.'
-        : 'Das Programm läuft nur auf diesem Rechner und überträgt nichts ins Internet, solange die KI-Unterstützung ausgeschaltet ist.'}</p></section>` + briefKarte() + pfKarte() + kiKarte());
+        : 'Das Programm läuft nur auf diesem Rechner und überträgt nichts ins Internet, solange die KI-Unterstützung ausgeschaltet ist.'}</p></section>` + (typeof portalKarte === 'function' ? portalKarte() : '') + briefKarte() + pfKarte() + kiKarte());
 }
 
 // ---------------------------------------------------------------- KI-Unterstuetzung (freiwillig, eigener Schluessel des Bueros)
 function kiKarte() {
-  if (S.status.test) return `<section class="karte" id="kiKarte"><h2>KI-Unterstützung<span class="hinweis">im Online-Zugang abgeschaltet</span></h2>
+  if (S.status.test) return `<section class="karte" id="kiKarte"><h2>KI-Unterstützung<span class="hinweis">im Portal abgeschaltet</span></h2>
     <p class="ki-text" style="margin:0">Im installierten Programm kann das Büro einen eigenen API-Schlüssel hinterlegen. Dann schlägt das Programm fehlende Anschriften im Internet nach
-      und lässt Schreiben zusätzlich von der KI lesen. Im Online-Zugang wird kein Schlüssel angenommen und nichts an eine KI übertragen.</p></section>`;
+      und lässt Schreiben zusätzlich von der KI lesen. Im Portal wird kein Schlüssel angenommen und nichts an eine KI übertragen.</p></section>`;
   if (S.status.vorfuehrung) return `<section class="karte" id="kiKarte"><h2>KI-Unterstützung<span class="hinweis">in der Vorführung abgeschaltet</span></h2>
     <p class="ki-text" style="margin:0">Im installierten Programm kann das Büro einen eigenen API-Schlüssel hinterlegen. Dann schlägt das Programm fehlende Anschriften im Internet nach
       und lässt Schreiben zusätzlich von der KI lesen. In der Vorführung wird kein Schlüssel angenommen und nichts an eine KI übertragen.</p></section>`;
@@ -1651,7 +1650,7 @@ const UL_PUNKTE = ['Kontoauszüge der letzten 3 Monate', 'Gehaltsabrechnungen de
   'Bescheide (Jobcenter, Rente, Kindergeld)', 'Mietvertrag', 'Personalausweis (Vorder- und Rückseite)'];
 const UL = { gewaehlt: new Set([UL_PUNKTE[0]]), hinweis: '', stand: '' };
 const ulVon = (a) => S.unterlagen[a.id] || { anforderungen: [], dateien: [] };
-const ulLink = (t) => new URL('mandant.html#' + t, location.href).href;
+const ulLink = (t) => `${location.origin}/u/${t}`;
 const ulTag = (iso) => (iso ? new Date(iso.length > 10 ? iso : iso + 'T00:00:00').toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '');
 const ulZeit = (iso) => (iso ? new Date(iso).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) + ' Uhr' : '');
 const ulGroesse = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(n / 1000)) + ' kB');
@@ -1677,12 +1676,12 @@ async function ulHolen(still) {
       const alt = new Set(ulVon(a).dateien.map((d) => d.datei));
       const frisch = ((neu[a.id] || {}).dateien || []).filter((d) => !alt.has(d.datei) && !d.buero);
       if (frisch.length) toast(`${aktenName(a)}: ${frisch.length === 1 ? 'eine neue Unterlage' : frisch.length + ' neue Unterlagen'} vom Mandanten eingegangen.`,
-        false, { text: 'Ansehen', aktion: () => { DEMO.hash = `#/akte/${a.id}/unterlagen`; } });
+        false, { text: 'Ansehen', aktion: () => { location.hash = `#/akte/${a.id}/unterlagen`; } });
     }
   }
   UL.stand = text;
   S.unterlagen = neu;
-  const t = DEMO.hash.replace(/^#\/?/, '').split('/');
+  const t = location.hash.replace(/^#\/?/, '').split('/');
   const a = t[0] === 'akte' && S.akten.find((x) => x.id === t[1]);
   if (!a) return;
   if (t[2] === 'unterlagen') {
@@ -1705,12 +1704,14 @@ function ulGesehen(a) {
 function tabUnterlagen(a) {
   const u = ulVon(a), offen = u.anforderungen.filter((x) => !x.gesperrt && !x.abgelaufen), alt = u.anforderungen.filter((x) => x.gesperrt || x.abgelaufen);
   const mail = String(a.person.email || '').trim();
-  const anfordern = `<section class="karte"><h2>Unterlagen vom Mandanten anfordern<span class="hinweis">per Link – der Mandant fotografiert und lädt am Handy hoch</span></h2>
+  const anfordern = `<section class="karte"><h2>Unterlagen vom Mandanten anfordern<span class="hinweis">per Link – im installierten Programm</span></h2>
+    <p style="margin:0;color:var(--leise)">Im installierten Programm erzeugen Sie hier einen Link, über den der Mandant seine Unterlagen am Handy fotografiert und hochlädt. Dafür muss ein Rechner des Büros die Dateien annehmen. Im Portal läuft alles in Ihrem Browser, deshalb gibt es den Link hier nicht – Unterlagen lesen Sie oben selbst ein.</p></section>`;
+  const anfordernImProgramm = `<section class="karte"><h2>Unterlagen vom Mandanten anfordern</h2>
     <div class="ul-wahl">${UL_PUNKTE.map((p) => `<button type="button" class="ul-chip${UL.gewaehlt.has(p) ? ' an' : ''}" data-act="ulWahl" data-punkt="${esc(p)}" aria-pressed="${UL.gewaehlt.has(p)}">${esc(p)}</button>`).join('')}</div>
     <label class="f ul-hinweis"><span>Weitere Unterlagen oder Hinweis für den Mandanten</span><input type="text" id="ulHinweis" maxlength="300" value="${esc(UL.hinweis)}" placeholder="z. B. bitte auch den letzten Rentenbescheid"></label>
     <div class="ul-fuss"><button class="knopf haupt" data-act="ulNeu">Upload-Link erzeugen</button>
       <span>Der Link gilt 14 Tage und nur für diese Akte. Der Mandant kann darüber ausschließlich hochladen, nichts einsehen.</span></div></section>`;
-  const lokal = S.status.online ? '' : `<div class="hinweisbox">Online-Demo: Der Link öffnet die Upload-Seite so, wie der Mandant sie sieht. Was Sie dort in diesem Browser auswählen, erscheint hier in der Akte – übertragen wird dabei nur der Dateiname. Im Programm lädt der Mandant vom eigenen Handy hoch.</div>`;
+  const lokal = S.status.online ? '' : `<div class="hinweisbox">Dieser Rechner ist von außen nicht erreichbar: Der Link funktioniert im Moment nur hier am Rechner. Damit Mandanten ihn von zu Hause öffnen können, braucht das Büro einen Online-Zugang.</div>`;
   const links = offen.map((x) => `<div class="ul-link">
       <div class="ul-kopf"><b>${x.punkte.map(esc).join(' · ') || esc(x.hinweis)}</b>
         <span class="marke-brief ${x.anzahl ? 'antwort' : 'wartet'}">${x.anzahl ? (x.anzahl === 1 ? '1 Datei eingegangen' : x.anzahl + ' Dateien eingegangen') : 'wartet auf Upload'}</span></div>
@@ -1722,13 +1723,13 @@ function tabUnterlagen(a) {
         <a class="knopf klein" href="mailto:${encodeURIComponent(mail)}?subject=${encodeURIComponent('Bitte Unterlagen hochladen')}&body=${encodeURIComponent(ulText(a, x))}">Per E-Mail senden</a>
         <a class="knopf klein" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(ulText(a, x))}">Per WhatsApp senden</a>
         <button class="knopf klein" data-act="ulTextKopieren" data-token="${x.token}">Nachricht kopieren</button>
-        <a class="knopf klein" target="_blank" rel="noopener" href="mandant.html#${x.token}">Upload-Seite ansehen</a>
+        <a class="knopf klein" target="_blank" rel="noopener" href="/u/${x.token}">Upload-Seite ansehen</a>
         <button class="knopf klein leer" data-act="ulSperren" data-token="${x.token}">Link sperren</button>
       </div></div>`).join('');
   const linkKarte = offen.length ? `<section class="karte"><h2>Offene Upload-Links<span class="hinweis">${offen.length === 1 ? 'ein Link' : offen.length + ' Links'} unterwegs</span></h2>${lokal}${links}
     ${alt.length ? `<p class="klein ul-alt">${alt.length === 1 ? 'Ein früherer Link ist' : alt.length + ' frühere Links sind'} gesperrt oder abgelaufen.</p>` : ''}</section>` : '';
   const zeilen = u.dateien.slice().reverse().map((d) => {
-    const anf = u.anforderungen.find((x) => x.token === d.token), bildDatei = /\.(png|jpe?g|webp)$/i.test(d.datei), ziel = `unterlagen/${encodeURIComponent(d.datei)}`;
+    const anf = u.anforderungen.find((x) => x.token === d.token), bildDatei = /\.(png|jpe?g|webp)$/i.test(d.datei), ziel = `/api/unterlagen/${a.id}/${encodeURIComponent(d.datei)}`;
     // nur anbieten, wenn Schreiben von Glaeubigern angefordert waren (oder nichts Bestimmtes): ein Kontoauszug ergibt keinen Glaeubiger
     const glMoeglich = !d.buero && (!anf || !anf.punkte.length || anf.punkte.some((p) => /gl[äa]ubiger/i.test(p)));
     const herkunft = d.buero ? `im Büro eingelesen${d.seiten ? ' · ' + dokSeitenText(d.seiten) : ''}` : (anf && anf.punkte.length ? esc(anf.punkte.join(' · ')) : 'vom Mandanten hochgeladen');
@@ -1744,7 +1745,7 @@ function tabUnterlagen(a) {
   const eingang = u.dateien.length
     ? `<section class="karte tabelle"><h2 style="padding:16px 18px 0">Unterlagen in der Akte<span class="hinweis">${u.dateien.length === 1 ? 'eine Datei' : u.dateien.length + ' Dateien'}</span></h2>
         <div class="tabelle-rahmen"><table class="liste briefliste ul-tab"><thead><tr><th>Datei</th><th>Eingegangen</th><th class="r">Größe</th><th></th></tr></thead><tbody>${zeilen}</tbody></table></div></section>`
-    : `<div class="karte leer-hinweis"><b>Noch keine Unterlagen in der Akte</b>Was hier eingelesen wird oder der Mandant über einen Link hochlädt, erscheint an dieser Stelle – die Seite aktualisiert sich von selbst.</div>`;
+    : `<div class="karte leer-hinweis"><b>Noch keine Unterlagen in der Akte</b>Was hier eingelesen wird, erscheint an dieser Stelle.</div>`;
   return dokKarte(a) + anfordern + linkKarte + eingang;
 }
 async function ulKopiere(text, meldung) {
@@ -1792,7 +1793,7 @@ Object.assign(aktionen, {
     try {
       const r = await api('GET', `/api/unterlagen/${a.id}/${encodeURIComponent(b.dataset.datei)}`);
       toast('Das Schreiben wird gelesen …');
-      DEMO.hash = `#/akte/${a.id}/glaeubiger`;
+      location.hash = `#/akte/${a.id}/glaeubiger`;
       await leseEin([new File([await r.blob()], b.dataset.name)]);
     } finally { b.disabled = false; }
   },
@@ -1803,7 +1804,7 @@ setInterval(() => { if (!document.hidden && S.akten.length) ulHolen(); }, 6000);
 // ---------------------------------------------------------------- Vorfuehrung (vorfuehrung.bat): nur erfundene Beispielakten
 function vorfuehrHinweis() {
   if (!S.status.vorfuehrung) return '';
-  return `<div class="vorfuehr-hinweis"><span>Zurücksetzen löscht alles, was in diesem Browser gespeichert ist, und stellt die drei Beispielakten wieder her.</span>
+  return `<div class="vorfuehr-hinweis"><span><b>Vorführung${S.status.online ? ' online' : ''}</b> mit frei erfundenen Beispielakten. Bitte keine echten Mandantendaten eintragen oder hochladen.</span>
     <button class="knopf klein" data-act="vorfuehrNeu" title="Alle Beispielakten auf den Anfangsstand setzen">Beispieldaten zurücksetzen</button></div>`;
 }
 function vorfuehrAkten() {
@@ -1886,7 +1887,7 @@ Object.assign(aktionen, {
       S.akten = [];
       S.einst = await (await api('GET', '/api/einstellungen')).json();
       await vorfuehrFuellen();
-      if (DEMO.hash && DEMO.hash !== '#/') DEMO.hash = '#/'; else zeichne();
+      if (location.hash && location.hash !== '#/') location.hash = '#/'; else zeichne();
       toast('Die Beispielakten sind wieder auf dem Anfangsstand.');
     } finally { b.disabled = false; }
   },
@@ -1959,7 +1960,7 @@ function ausweisKarte(a) {
     ${(S.status.ausweis || []).length ? `<p class="beispiel-schreiben"><b>Kein Ausweis zur Hand?</b>
       <button type="button" class="knopf klein" data-act="beispielAusweis">Erfundenen Musterausweis einlesen</button></p>` : ''}
     ${vorschlag}${daten}
-    <p class="pruef-fuss">${S.status.test ? 'Das Foto wird nur gelesen und nicht gespeichert. In diesem Online-Zugang geschieht das auf dem Rechner des Anbieters, im eigenen Büro auf dem eigenen Rechner.'
+    <p class="pruef-fuss">${S.status.test ? 'Das Foto wird in diesem Browser auf Ihrem eigenen Gerät gelesen und nicht gespeichert, nichts wird ins Internet übertragen.'
     : S.status.online ? 'Das Foto wird nur gelesen und nicht gespeichert. In dieser Online-Vorführung geschieht das auf dem Vorführrechner, im eigenen Büro auf dem eigenen Rechner.'
     : 'Das Foto wird auf diesem Rechner gelesen und nicht gespeichert, nichts wird ins Internet übertragen.'} Ein Ausweis darf nur mit Einwilligung des Inhabers abgelichtet werden.</p></section>`;
 }
@@ -2086,7 +2087,7 @@ function dokKarte(a) {
         <td><b>${esc(dokWert(f, f.wert))}</b>${f.geprueft ? ' <span class="aw-ok" title="Kaltmiete, Nebenkosten und Heizkosten ergeben zusammen die Gesamtmiete">geprüft</span>' : ''}</td>
         <td class="aw-alt">${esc(st.text)}</td></tr>`;
     }).join('');
-    const ziel = `unterlagen/${encodeURIComponent(erg.datei)}`;
+    const ziel = `/api/unterlagen/${a.id}/${encodeURIComponent(erg.datei)}`;
     unten = `<div class="aw-ergebnis" id="dokErgebnis">
       <h3>${esc(erg.titel)}${erg.felder.length ? ' – erkannte Angaben' : ''}<span class="hinweis">${dokSeitenText(erg.seiten)} gelesen</span></h3>
       <p class="dok-abgelegt"><span class="ul-art pdf">PDF</span> Die Unterlage liegt bei der Akte: <a href="${ziel}" target="_blank" rel="noopener"><b>${esc(erg.name)}</b></a> (${dokSeitenText(erg.seiten)})</p>
@@ -2122,10 +2123,9 @@ function dokKarte(a) {
   }
   return `<section class="karte dok" id="dokKarte"><h2>Unterlagen fotografieren und einlesen<span class="hinweis">die Angaben werden erkannt, das PDF liegt danach in der Akte</span></h2>
     <div class="dok-arten">${kacheln}</div>${unten}
-    <p class="pruef-fuss">${S.status.test ? 'In diesem Online-Zugang werden die Seiten auf dem Rechner des Anbieters gelesen und abgelegt, im eigenen Büro auf dem eigenen Rechner.'
+    <p class="pruef-fuss">${S.status.test ? 'Die Seiten werden in diesem Browser auf Ihrem eigenen Gerät gelesen und bei der Akte abgelegt, nichts wird ins Internet übertragen.'
     : S.status.online ? 'In dieser Online-Vorführung werden die Seiten auf dem Vorführrechner gelesen und abgelegt, im eigenen Büro auf dem eigenen Rechner.'
-    : 'Online-Demo: Gezeigt wird das Ergebnis der erfundenen Musterunterlagen – eigene Fotos werden hier weder übertragen noch gelesen. '
-    + 'Im Programm werden die Seiten auf dem eigenen Rechner gelesen und als PDF bei der Akte abgelegt.'}</p></section>`;
+    : 'Die Seiten werden auf diesem Rechner gelesen und bei der Akte abgelegt, nichts wird ins Internet übertragen.'}</p></section>`;
 }
 
 async function dokSeitenDazu(dateien) {
@@ -2263,7 +2263,7 @@ app.addEventListener('input', (e) => {
 });
 app.addEventListener('change', (e) => {
   const t = e.target;
-  if (t.id === 'seitenwahl') { DEMO.hash = DEMO.hash.replace(/\/\d+$/, '/' + t.value); return; }
+  if (t.id === 'seitenwahl') { location.hash = location.hash.replace(/\/\d+$/, '/' + t.value); return; }
   if (t.id === 'schreiben' || t.id === 'kamera') { const dateien = [...t.files]; t.value = ''; leseEin(dateien); return; }
   if (t.id === 'kiRecherche' || t.id === 'kiLesen') return kiSchalter(t);
   if (t.dataset.p === undefined) return;
@@ -2298,18 +2298,18 @@ app.addEventListener('toggle', (e) => {
 
 function zeichne() {
   const y = window.scrollY;
-  const t = DEMO.hash.replace(/^#\/?/, '').split('/');
+  const t = location.hash.replace(/^#\/?/, '').split('/');
   if (t[0] === 'akte') {
     const a = S.akten.find((x) => x.id === t[1]);
-    if (!a) { DEMO.hash = '#/'; return; }
+    if (!a) { location.hash = '#/'; return; }
     if (t[2] === 'formular') ansichtFormular(a, t[3], parseInt(t[4], 10));
     else ansichtAkte(a, TABS.some(([k]) => k === t[2]) ? t[2] : 'person');
   } else if (t[0] === 'einstellungen') ansichtEinstellungen();
   else ansichtUebersicht();
-  window.scrollTo(0, zeichne.letzter === DEMO.hash ? y : 0);
-  zeichne.letzter = DEMO.hash;
+  window.scrollTo(0, zeichne.letzter === location.hash ? y : 0);
+  zeichne.letzter = location.hash;
 }
-DEMO.beiWechsel = () => { offeneGl.clear(); zeichne(); };
+window.addEventListener('hashchange', () => { offeneGl.clear(); zeichne(); });
 
 (async function start() {
   try {

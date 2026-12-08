@@ -4,15 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<title>Insolvenzakten – Online-Demo</title>
+<title>Insolvenzakten</title>
 <link rel="stylesheet" href="app.css">
 <style>
-/* Zugang zur Demo: haelt zufaellige Besucher fern. Kein echter Schutz - die Seite enthaelt nur erfundene Beispieldaten. */
-html.gesperrt #app, html.gesperrt #toast { display: none; }
+/* Zugang: haelt zufaellige Besucher fern. Kein echter Schutz - die Seite selbst enthaelt keine Akten, die liegen im Browser des Nutzers. */
+html.gesperrt #app, html.gesperrt #toast, html.gesperrt #lade { display: none; }
 #sperre { display: none; min-height: 100vh; align-items: center; justify-content: center; padding: 24px; background: var(--seite); }
 html.gesperrt #sperre { display: flex; }
 #sperre form { width: 100%; max-width: 380px; background: #fff; border-radius: 16px; padding: 30px 28px 26px; box-shadow: 0 20px 60px rgba(0, 0, 0, .35); }
-#sperre .logo { width: 46px; height: 46px; border-radius: 12px; background: var(--akzent); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 24px; font-weight: 700; margin-bottom: 16px; }
+#sperre .logo, #lade .logo { width: 46px; height: 46px; border-radius: 12px; background: var(--akzent); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 24px; font-weight: 700; margin-bottom: 16px; }
 #sperre h1 { margin: 0 0 4px; font-size: 21px; }
 #sperre p { margin: 0 0 18px; color: var(--leise); font-size: 14px; }
 #sperre label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
@@ -20,6 +20,17 @@ html.gesperrt #sperre { display: flex; }
 #sperre input:focus { outline: none; border-color: var(--akzent); box-shadow: 0 0 0 3px var(--akzent-hell); }
 #sperre button { width: 100%; margin-top: 14px; min-height: 44px; font-size: 15px; }
 #sperre .falsch { min-height: 20px; margin: 10px 0 0; color: #b42318; font-size: 13.5px; }
+/* Ladeanzeige, solange das Programm im Browser startet */
+#lade { position: fixed; inset: 0; z-index: 90; display: flex; align-items: center; justify-content: center; padding: 24px; background: var(--seite); }
+#lade .kasten { width: 100%; max-width: 420px; background: #fff; border-radius: 16px; padding: 30px 28px 26px; box-shadow: 0 20px 60px rgba(0, 0, 0, .35); }
+#lade h1 { margin: 0 0 14px; font-size: 21px; }
+#lade .zeile { display: flex; align-items: center; gap: 12px; font-size: 15px; font-weight: 600; }
+#lade .kreis { flex: none; width: 20px; height: 20px; border-radius: 50%; border: 3px solid var(--akzent-hell); border-top-color: var(--akzent); animation: ladeDreh 0.9s linear infinite; }
+#lade.fehler .kreis { display: none; }
+#lade.fehler .lade-text { color: #b42318; }
+#lade p { margin: 14px 0 0; color: var(--leise); font-size: 13.5px; }
+@keyframes ladeDreh { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { #lade .kreis { animation-duration: 3s; } }
 </style>
 <script>
 if (sessionStorage.getItem('insoDemoOffen') !== '1') document.documentElement.classList.add('gesperrt');
@@ -30,12 +41,21 @@ if (sessionStorage.getItem('insoDemoOffen') !== '1') document.documentElement.cl
   <form id="sperrForm" autocomplete="off">
     <div class="logo">§</div>
     <h1>Insolvenzakten</h1>
-    <p>Online-Demo mit erfundenen Beispieldaten. Bitte das Passwort eingeben, das Sie erhalten haben.</p>
+    <p>Bitte das Passwort eingeben, das Sie erhalten haben.</p>
     <label for="sperrPw">Passwort</label>
     <input type="password" id="sperrPw" autofocus>
     <button type="submit" class="knopf haupt">Öffnen</button>
     <div class="falsch" id="sperrFalsch" role="alert"></div>
   </form>
+</div>
+<div id="lade" role="status" aria-live="polite">
+  <div class="kasten">
+    <div class="logo">§</div>
+    <h1>Insolvenzakten</h1>
+    <div class="zeile"><span class="kreis"></span><span class="lade-text">Programm wird geladen …</span></div>
+    <p>Das Programm läuft vollständig in diesem Browser. Beim ersten Öffnen dauert der Start etwa eine halbe Minute, danach geht es schneller.
+      Ihre Akten werden auf diesem Gerät gespeichert und nicht ins Internet übertragen.</p>
+  </div>
 </div>
 <div id="app"></div>
 <div id="toast" role="status" aria-live="polite"></div>
@@ -57,9 +77,9 @@ if (sessionStorage.getItem('insoDemoOffen') !== '1') document.documentElement.cl
   });
 })();
 </script>
-<script src="zuordnung.js"></script>
-<script src="demo.js"></script>
-<script src="app.js"></script>
-<script src="demo-nach.js"></script>
+<script src="zuordnung.js?v=202612082126"></script>
+<script src="portal.js?v=202612082126"></script>
+<script src="app.js?v=202612082126"></script>
+<script src="portal-nach.js?v=202612082126"></script>
 </body>
 </html>
