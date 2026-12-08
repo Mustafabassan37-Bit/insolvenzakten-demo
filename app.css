@@ -414,6 +414,33 @@ table.aw-tab tr.gleich td b { font-weight: 500; }
 table.aw-tab td, table.aw-tab th[scope=row] { padding-top: 7px; padding-bottom: 7px; }
 table.aw-tab thead th { padding-top: 7px; padding-bottom: 7px; }
 
+/* ---- Unterlagen fotografieren und einlesen (Mietvertrag, Kfz-Schein, Gewerbe, Lohnnachweis) */
+.dok-arten { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.dok-art { font: inherit; display: flex; flex-direction: column; gap: 3px; text-align: left; padding: 12px 14px; border: 1.5px solid var(--rand2); border-radius: 10px;
+  background: #fff; color: var(--leise); cursor: pointer; min-height: 64px; }
+.dok-art b { color: var(--text); font-size: 14.5px; }
+.dok-art span { font-size: 12.5px; }
+.dok-art:hover, .dok-art:focus-visible { border-color: var(--akzent); outline: none; }
+.dok-art.an { border-color: var(--akzent); background: var(--akzent-hell); box-shadow: inset 0 0 0 1px var(--akzent); }
+.dok-art.an span { color: var(--akzent-dunkel); }
+.dok-sammeln { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--rand); }
+.dok-sammeln h3 { margin: 0 0 10px; font-size: 15px; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.dok-sammeln h3 .hinweis { font-weight: 400; font-size: 12.5px; color: var(--leise); }
+.abwurf.dokfeld::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230b6e69' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 3h7l4 4v11a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z'/%3E%3Cpath d='M15 3v4h4M9.5 12h6M9.5 15.5h6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: center; background-size: 24px; }
+.dok-seiten { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 6px; }
+.dok-seiten li { display: flex; align-items: center; gap: 12px; padding: 6px 10px 6px 6px; border: 1px solid var(--rand); border-radius: 8px; background: #fff; }
+.dok-seiten li > div { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.dok-seiten li .klein { color: var(--leise); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dok-bild { width: 44px; height: 58px; flex: none; object-fit: cover; border-radius: 4px; border: 1px solid var(--rand2); background: #f4f6f9; }
+.dok-bild.pdf { display: flex; align-items: center; justify-content: center; font-size: 10.5px; font-weight: 700; letter-spacing: .04em; color: var(--rot); background: #fdecea; border-color: #f6d3cf; }
+.dok-abgelegt { margin: 0 0 10px; font-size: 13.5px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+@media (max-width: 1100px) { .dok-arten { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 700px) {
+  .dok-arten { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dok-seiten li { flex-wrap: wrap; }
+  .dok-seiten li > div { flex-basis: calc(100% - 60px); }
+}
+
 /* ---- nur Online-Demo */
 .demo-hinweis { background: #fff8e6; border: 1px solid #f1d9a8; border-left: 4px solid #dd9a2b; color: #6b4a08; border-radius: 10px;
   padding: 9px 14px; margin: -8px 0 20px; font-size: 13px; }

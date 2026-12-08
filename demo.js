@@ -98,7 +98,8 @@ window.confirm = () => true;
 
     if (teile[0] === 'status') {
       if (!DB.muster) DB.muster = await laden('muster.json');
-      return json({ vorfuehrung: true, online: false, demo: true, schreiben: DB.muster.schreiben, ausweis: DB.muster.ausweis });
+      return json({ vorfuehrung: true, online: false, demo: true, schreiben: DB.muster.schreiben, ausweis: DB.muster.ausweis,
+        dokumente: Object.fromEntries(Object.entries(DB.muster.dokumente).map(([k, v]) => [k, v.datei])) });
     }
     if (teile[0] === 'akten') {
       const alle = DB.akten;
@@ -148,6 +149,10 @@ window.confirm = () => true;
       }
       if (teile[1] === 'schreiben') return echt('daten/muster.json');            // Inhalt egal: gelesen wird das vorbereitete Ergebnis
       if (teile[1] === 'ausweis') return echt('ausweis/' + teile[2]);
+      if (teile[1] === 'dokument') {
+        if (!DB.muster) DB.muster = await laden('muster.json');
+        return echt('unterlagen/' + encodeURIComponent(DB.muster.dokumente[teile[2]].datei));
+      }
     }
     if (teile[0] === 'unterlagen') {
       if (art === 'GET' && teile.length === 1) { holeUploads(); return json(DB.unterlagen); }
@@ -182,6 +187,24 @@ window.confirm = () => true;
       const erg = JSON.parse(JSON.stringify(muster && vorn !== hinten ? (vorn ? DB.ausweis.vorn : DB.ausweis.hinten) : DB.ausweis.beide));
       if (!muster) erg.hinweise.unshift('Online-Demo: Ihr Bild wurde nicht gelesen und nicht übertragen – gezeigt wird das Ergebnis des erfundenen Musterausweises. '
         + 'Im installierten Programm wird Ihr Foto auf dem eigenen Rechner gelesen.');
+      return json(erg);
+    }
+    if (teile[0] === 'dokument' && art === 'POST') {
+      // Ergebnis so, wie es die Erkennung des Programms fuer die erfundene Musterunterlage geliefert hat
+      if (!DB.muster) DB.muster = await laden('muster.json');
+      if (!DB.dokumente) DB.dokumente = await laden('dokumente.json');
+      const erg = JSON.parse(JSON.stringify(DB.dokumente[koerper.art] || null)), muster = DB.muster.dokumente[koerper.art];
+      if (!erg) return nein('Unbekannte Unterlage');
+      await warte(1200);
+      const seiten = koerper.dateien || [], b64 = String((seiten[0] || {}).daten || '');
+      const groesse = b64.length * 3 / 4 - (b64.endsWith('==') ? 2 : (b64.endsWith('=') ? 1 : 0));
+      if (!(seiten.length === 1 && groesse === muster.groesse)) {
+        erg.hinweise.unshift('Online-Demo: Ihre Seiten wurden nicht gelesen und nicht übertragen – gezeigt und abgelegt wird die erfundene Musterunterlage. '
+          + 'Im installierten Programm werden Ihre Seiten auf dem eigenen Rechner gelesen und als ein PDF bei der Akte abgelegt.');
+      }
+      const u = ul(koerper.akte);
+      u.dateien = u.dateien.filter((d) => d.datei !== erg.datei);
+      u.dateien.push({ datei: erg.datei, name: erg.name, groesse: muster.groesse, zeit: jetzt(), token: '', gesehen: true, buero: true, art: koerper.art, seiten: erg.seiten });
       return json(erg);
     }
     return nein('Online-Demo: Diese Datei entsteht nur im installierten Programm.');

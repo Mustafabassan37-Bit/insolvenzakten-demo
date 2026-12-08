@@ -231,7 +231,7 @@ function rahmen(inhalt, akte, tab) {
       </nav>
       <div class="fuss"><span id="speicherstand"></span></div>
     </aside>
-    <main class="inhalt"><div class="demo-hinweis"><b>Online-Demo</b> mit frei erfundenen Beispieldaten. Eingaben bleiben nur in diesem Browserfenster und sind nach dem Neuladen weg – bitte keine echten Mandantendaten eintragen. Das Erzeugen der PDF-Dateien und das Einlesen eigener Schreiben und Ausweise gibt es im installierten Programm.</div>${inhalt}</main>`;
+    <main class="inhalt"><div class="demo-hinweis"><b>Online-Demo</b> mit frei erfundenen Beispieldaten. Eingaben bleiben nur in diesem Browserfenster und sind nach dem Neuladen weg – bitte keine echten Mandantendaten eintragen. Das Erzeugen der PDF-Dateien und das Einlesen eigener Schreiben, Ausweise und Unterlagen gibt es im installierten Programm.</div>${inhalt}</main>`;
   // schmale Fenster: die Navigation ist dort eine Leiste zum Wischen - den aktiven Reiter in die Mitte holen
   const nav = app.querySelector('.nav'), akt = nav && nav.querySelector('a.aktiv');
   if (akt && nav.scrollWidth > nav.clientWidth) nav.scrollLeft = akt.offsetLeft - (nav.clientWidth - akt.offsetWidth) / 2;
@@ -909,9 +909,9 @@ app.addEventListener('keydown', (e) => {
 ['dragover', 'drop'].forEach((typ) => window.addEventListener(typ, (e) => {
   if (!e.dataTransfer || ![...e.dataTransfer.types].includes('Files')) return;
   e.preventDefault();
-  const feldEl = e.target.closest && e.target.closest('#abwurf, #abwurfAusweis');
-  document.querySelectorAll('#abwurf, #abwurfAusweis').forEach((el) => el.classList.toggle('drueber', typ === 'dragover' && el === feldEl));
-  if (typ === 'drop' && feldEl) (feldEl.id === 'abwurf' ? leseEin : ausweisLesen)(e.dataTransfer.files);
+  const feldEl = e.target.closest && e.target.closest('#abwurf, #abwurfAusweis, #abwurfDok');
+  document.querySelectorAll('#abwurf, #abwurfAusweis, #abwurfDok').forEach((el) => el.classList.toggle('drueber', typ === 'dragover' && el === feldEl));
+  if (typ === 'drop' && feldEl) ({ abwurf: leseEin, abwurfAusweis: ausweisLesen, abwurfDok: dokSeitenDazu })[feldEl.id](e.dataTransfer.files);
 }));
 
 // ---------------------------------------------------------------- Handy-Upload per QR-Code
@@ -1667,7 +1667,7 @@ async function ulHolen(still) {
   if (!still && UL.stand) {
     for (const a of S.akten) {
       const alt = new Set(ulVon(a).dateien.map((d) => d.datei));
-      const frisch = ((neu[a.id] || {}).dateien || []).filter((d) => !alt.has(d.datei));
+      const frisch = ((neu[a.id] || {}).dateien || []).filter((d) => !alt.has(d.datei) && !d.buero);
       if (frisch.length) toast(`${aktenName(a)}: ${frisch.length === 1 ? 'eine neue Unterlage' : frisch.length + ' neue Unterlagen'} vom Mandanten eingegangen.`,
         false, { text: 'Ansehen', aktion: () => { DEMO.hash = `#/akte/${a.id}/unterlagen`; } });
     }
@@ -1722,21 +1722,22 @@ function tabUnterlagen(a) {
   const zeilen = u.dateien.slice().reverse().map((d) => {
     const anf = u.anforderungen.find((x) => x.token === d.token), bildDatei = /\.(png|jpe?g|webp)$/i.test(d.datei), ziel = `unterlagen/${encodeURIComponent(d.datei)}`;
     // nur anbieten, wenn Schreiben von Glaeubigern angefordert waren (oder nichts Bestimmtes): ein Kontoauszug ergibt keinen Glaeubiger
-    const glMoeglich = !anf || !anf.punkte.length || anf.punkte.some((p) => /gl[äa]ubiger/i.test(p));
+    const glMoeglich = !d.buero && (!anf || !anf.punkte.length || anf.punkte.some((p) => /gl[äa]ubiger/i.test(p)));
+    const herkunft = d.buero ? `im Büro eingelesen${d.seiten ? ' · ' + dokSeitenText(d.seiten) : ''}` : (anf && anf.punkte.length ? esc(anf.punkte.join(' · ')) : 'vom Mandanten hochgeladen');
     return `<tr>
       <td><a class="ul-datei" href="${ziel}" target="_blank" rel="noopener"><span class="ul-art ${bildDatei ? 'bild' : 'pdf'}">${bildDatei ? 'Foto' : 'PDF'}</span><b>${esc(d.name)}</b></a>
         ${!d.gesehen || d.gesehenJetzt ? '<span class="marke-brief faellig">neu</span>' : ''}
-        <div class="klein">${anf && anf.punkte.length ? esc(anf.punkte.join(' · ')) : 'vom Mandanten hochgeladen'}</div></td>
+        <div class="klein">${herkunft}</div></td>
       <td class="klein">${ulZeit(d.zeit)}</td><td class="r klein">${ulGroesse(d.groesse)}</td>
       <td class="brief-knoepfe"><a class="knopf klein" href="${ziel}" target="_blank" rel="noopener">Öffnen</a>
         ${glMoeglich ? `<button class="knopf klein" data-act="ulLesen" data-datei="${esc(d.datei)}" data-name="${esc(d.name)}" title="Als Gläubigerschreiben lesen und einen Gläubiger vorschlagen">Als Gläubigerschreiben lesen</button>` : ''}
         <button class="knopf klein leer" data-act="ulWeg" data-datei="${esc(d.datei)}" data-name="${esc(d.name)}">Löschen</button></td></tr>`;
   }).join('');
   const eingang = u.dateien.length
-    ? `<section class="karte tabelle"><h2 style="padding:16px 18px 0">Eingegangene Unterlagen<span class="hinweis">${u.dateien.length === 1 ? 'eine Datei' : u.dateien.length + ' Dateien'}</span></h2>
+    ? `<section class="karte tabelle"><h2 style="padding:16px 18px 0">Unterlagen in der Akte<span class="hinweis">${u.dateien.length === 1 ? 'eine Datei' : u.dateien.length + ' Dateien'}</span></h2>
         <div class="tabelle-rahmen"><table class="liste briefliste ul-tab"><thead><tr><th>Datei</th><th>Eingegangen</th><th class="r">Größe</th><th></th></tr></thead><tbody>${zeilen}</tbody></table></div></section>`
-    : `<div class="karte leer-hinweis"><b>Noch nichts eingegangen</b>Sobald der Mandant etwas hochlädt, erscheint es hier – diese Seite aktualisiert sich von selbst.</div>`;
-  return anfordern + linkKarte + eingang;
+    : `<div class="karte leer-hinweis"><b>Noch keine Unterlagen in der Akte</b>Was hier eingelesen wird oder der Mandant über einen Link hochlädt, erscheint an dieser Stelle – die Seite aktualisiert sich von selbst.</div>`;
+  return dokKarte(a) + anfordern + linkKarte + eingang;
 }
 async function ulKopiere(text, meldung) {
   try { await navigator.clipboard.writeText(text); toast(meldung); } catch (_) { prompt('Bitte von Hand kopieren:', text); }
@@ -2023,6 +2024,209 @@ app.addEventListener('change', (e) => {
 app.addEventListener('keydown', (e) => {
   if (e.key !== 'Enter' && e.key !== ' ') return;
   const ziel = { abwurfAusweis: 'ausweisDatei', abwurfAusweisKamera: 'ausweisKamera' }[e.target.id];
+  if (ziel) { e.preventDefault(); document.getElementById(ziel).click(); }
+});
+
+// ---------------------------------------------------------------- Unterlagen fotografieren und einlesen
+// Mietvertrag, Kfz-Schein, Gewerbean- und -abmeldung, Lohnnachweis (dokumente.py). Die Seiten werden hier gesammelt,
+// dann zusammen gelesen und als ein PDF bei der Akte abgelegt. Die erkannten Angaben bleiben als Vorschlag stehen,
+// bis der Berater sie uebernimmt oder schliesst.
+const DOK_ARTEN = [
+  ['mietvertrag', 'Mietvertrag', 'mehrere Seiten', 'Alle Seiten des Vertrags der Reihe nach aufnehmen. Erkannt werden Kaltmiete, Nebenkosten, Heizkosten, Wohnfläche und Mietbeginn.'],
+  ['kfzschein', 'Kfz-Schein', 'Zulassungsbescheinigung Teil I', 'Die aufgeklappte Innenseite aufnehmen. Erkannt werden Kennzeichen, Marke, Erstzulassung und Fahrzeug-Identnummer.'],
+  ['gewerbeanmeldung', 'Gewerbeanmeldung', '2 Seiten', 'Beide Seiten der Anmeldung aufnehmen. Erkannt werden Betrieb, Betriebsstätte, Tätigkeit und Beginn.'],
+  ['gewerbeabmeldung', 'Gewerbeabmeldung', '2 Seiten', 'Beide Seiten der Abmeldung aufnehmen. Erkannt werden Betrieb, Betriebsstätte, Tätigkeit und das Datum der Aufgabe.'],
+  ['lohnnachweis', 'Lohnnachweis', 'Lohn- oder Gehaltsabrechnung', 'Die letzte Abrechnung aufnehmen. Erkannt werden Arbeitgeber, Brutto, Netto und Auszahlungsbetrag.'],
+];
+const DOK_SOLL = { gewerbeanmeldung: 2, gewerbeabmeldung: 2 };
+const DOK_MAX = 40;
+const DOK_KLAR = { unter8: 'weniger als 8 Jahre', ab8: '8 Jahre und mehr' };
+const DOK_REITER = { person: 'Person & Gericht', betrieb: 'Insolvenz & Betrieb', vermoegen: 'Vermögen', einkommen: 'Einkommen', wohnen: 'Einkommen' };
+const DOK = { akte: null, art: '', seiten: [], erg: null, wahl: new Set(), laeuft: false };
+const dokArt = (k) => DOK_ARTEN.find((x) => x[0] === k);
+const dokSeitenText = (n) => (n === 1 ? 'eine Seite' : n + ' Seiten');
+function dokLeeren() {
+  DOK.seiten.forEach((s) => s.url && URL.revokeObjectURL(s.url));
+  Object.assign(DOK, { akte: null, art: '', seiten: [], erg: null });
+  DOK.wahl.clear();
+}
+const dokWert = (f, wert) => (f.typ === 'datum' ? Z.datum(wert) : (f.typ === 'betrag' ? wert + ' €' : (DOK_KLAR[wert] || wert)));
+function dokStand(a, f) {          // was steht dazu bisher in der Akte?
+  const reiter = DOK_REITER[(f.liste || f.pfad).split('.')[0]];
+  if (f.liste) {
+    const da = (hole(a, f.liste) || []).some((e) => e.bez === f.eintrag.bez);
+    return { gleich: da, text: da ? 'steht schon so in der Akte' : `wird neu eingetragen · Reiter „${reiter}“` };
+  }
+  const alt = hole(a, f.pfad) || '';
+  const gleich = f.typ === 'betrag' ? (alt !== '' && Z.zahl(alt) === Z.zahl(f.wert)) : String(alt) === String(f.wert);
+  return { gleich, text: gleich ? 'steht schon so in der Akte' : `${alt ? 'bisher: ' + dokWert(f, alt) : 'bisher leer'} · Reiter „${reiter}“` };
+}
+
+function dokKarte(a) {
+  const meine = DOK.akte === a.id, art = meine ? DOK.art : '', erg = meine ? DOK.erg : null, n = meine ? DOK.seiten.length : 0;
+  const mitKamera = S.status.online || (window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+  const kacheln = DOK_ARTEN.map(([k, titel, unter]) => `<button type="button" class="dok-art${art === k ? ' an' : ''}" data-act="dokArt" data-art="${k}" aria-pressed="${art === k}"><b>${titel}</b><span>${unter}</span></button>`).join('');
+  let unten = '';
+  if (erg) {
+    const zeilen = erg.felder.map((f) => {
+      const ziel = f.pfad || f.liste, st = ziel ? dokStand(a, f) : { gleich: false, text: 'nur zur Kenntnis' };
+      return `<tr class="${st.gleich || !ziel ? 'gleich' : ''}">
+        <td class="aw-wahl">${ziel ? `<input type="checkbox" data-dok="${f.k}" ${DOK.wahl.has(f.k) ? 'checked' : ''} ${st.gleich ? 'disabled' : ''} aria-label="${esc(f.label)} übernehmen">` : ''}</td>
+        <th scope="row">${esc(f.label)}</th>
+        <td><b>${esc(dokWert(f, f.wert))}</b>${f.geprueft ? ' <span class="aw-ok" title="Kaltmiete, Nebenkosten und Heizkosten ergeben zusammen die Gesamtmiete">geprüft</span>' : ''}</td>
+        <td class="aw-alt">${esc(st.text)}</td></tr>`;
+    }).join('');
+    const ziel = `unterlagen/${encodeURIComponent(erg.datei)}`;
+    unten = `<div class="aw-ergebnis" id="dokErgebnis">
+      <h3>${esc(erg.titel)}${erg.felder.length ? ' – erkannte Angaben' : ''}<span class="hinweis">${dokSeitenText(erg.seiten)} gelesen</span></h3>
+      <p class="dok-abgelegt"><span class="ul-art pdf">PDF</span> Die Unterlage liegt bei der Akte: <a href="${ziel}" target="_blank" rel="noopener"><b>${esc(erg.name)}</b></a> (${dokSeitenText(erg.seiten)})</p>
+      ${erg.hinweise.map((h) => `<div class="hinweisbox">${esc(h)}</div>`).join('')}
+      ${erg.felder.length ? `<table class="liste aw-tab"><thead><tr><th></th><th>Angabe</th><th>In der Unterlage</th><th>In der Akte</th></tr></thead><tbody>${zeilen}</tbody></table>` : ''}
+      <p class="aw-knoepfe">${erg.felder.some((f) => f.pfad || f.liste) ? '<button type="button" class="knopf haupt" data-act="dokNimm">Ausgewählte Angaben übernehmen</button>' : ''}
+        <button type="button" class="knopf" data-act="dokWeg">${erg.felder.length ? 'Nichts übernehmen' : 'Schließen'}</button>
+        ${erg.felder.length ? '<span class="klein">Bitte die Angaben mit der Unterlage vergleichen – übernommen wird nur, was angehakt ist.</span>' : ''}</p></div>`;
+  } else if (art) {
+    const [, titel, , erklaerung] = dokArt(art), soll = DOK_SOLL[art];
+    const grob = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+    const kameraFeld = mitKamera ? `<label class="abwurf handy" id="abwurfDokKamera" tabindex="0"><input type="file" id="dokKamera" accept="image/*" capture="environment" hidden>
+          <b>${n ? 'Nächste Seite fotografieren' : 'Seite fotografieren'}</b>
+          <span>Jede Aufnahme wird eine Seite. Das Blatt gerade und vollständig aufnehmen, hell und ohne Schatten.</span></label>` : '';
+    const seiten = DOK.seiten.map((s, i) => `<li>${s.pdf ? '<span class="dok-bild pdf">PDF</span>' : `<img class="dok-bild" src="${s.url}" alt="">`}
+        <div><b>${s.pdf ? 'PDF-Datei' : 'Seite ' + (i + 1)}</b><span class="klein">${esc(s.anzeige)}</span></div>
+        ${i ? `<button type="button" class="knopf klein" data-act="dokSeiteHoch" data-i="${i}" title="Eine Stelle nach vorn">Nach vorn</button>` : ''}
+        <button type="button" class="knopf klein leer" data-act="dokSeiteWeg" data-i="${i}">Entfernen</button></li>`).join('');
+    unten = `<div class="dok-sammeln" id="dokSammeln">
+      <h3>${titel}<span class="hinweis">${n ? dokSeitenText(n) + ' aufgenommen' : 'noch keine Seite aufgenommen'}</span></h3>
+      <div class="einlesen${mitKamera ? '' : ' allein'}">
+        ${grob ? kameraFeld : ''}
+        <label class="abwurf dokfeld" id="abwurfDok" tabindex="0"><input type="file" id="dokDatei" multiple accept="image/*,application/pdf,.pdf" hidden>
+          <b>${n ? 'Weitere Seiten hierher ziehen oder klicken' : 'Seiten hierher ziehen oder klicken'}</b>
+          <span id="dokText">${erklaerung} Möglich sind Fotos, Scans oder ein PDF – mehrere Seiten lassen sich auf einmal auswählen.</span></label>
+        ${grob ? '' : kameraFeld}
+      </div>
+      ${n ? `<ol class="dok-seiten">${seiten}</ol>` : ''}
+      ${soll && n && n < soll ? `<div class="hinweisbox">Bisher ${n === 1 ? 'eine' : n} von ${soll} Seiten – die ${titel} hat in der Regel ${soll} Seiten. Bitte auch die zweite Seite aufnehmen.</div>` : ''}
+      <p class="aw-knoepfe"><button type="button" class="knopf haupt" data-act="dokLesen" ${n ? '' : 'disabled'}>Einlesen und zur Akte legen</button>
+        <button type="button" class="knopf" data-act="dokWeg">Abbrechen</button>
+        ${(S.status.dokumente || {})[art] && !n ? `<button type="button" class="knopf klein" data-act="dokBeispiel">Erfundenes Muster einlesen</button>` : ''}</p></div>`;
+  }
+  return `<section class="karte dok" id="dokKarte"><h2>Unterlagen fotografieren und einlesen<span class="hinweis">die Angaben werden erkannt, das PDF liegt danach in der Akte</span></h2>
+    <div class="dok-arten">${kacheln}</div>${unten}
+    <p class="pruef-fuss">${S.status.online ? 'In dieser Online-Vorführung werden die Seiten auf dem Vorführrechner gelesen und abgelegt, im eigenen Büro auf dem eigenen Rechner.'
+    : 'Online-Demo: Gezeigt wird das Ergebnis der erfundenen Musterunterlagen – eigene Fotos werden hier weder übertragen noch gelesen. '
+    + 'Im Programm werden die Seiten auf dem eigenen Rechner gelesen und als PDF bei der Akte abgelegt.'}</p></section>`;
+}
+
+async function dokSeitenDazu(dateien) {
+  const a = aktuelleAkte(), liste = [...dateien];
+  if (!a || DOK.akte !== a.id || !DOK.art || DOK.erg || !liste.length) return;
+  if (DOK.laeuft) return toast('Die Unterlage wird gerade gelesen – bitte einen Moment warten.');
+  const el = document.getElementById('dokText');
+  if (el) el.textContent = liste.length === 1 ? 'Die Seite wird vorbereitet …' : `${liste.length} Seiten werden vorbereitet …`;
+  const endungen = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'application/pdf': 'pdf' };
+  try {
+    for (let d of liste) {
+      if (DOK.seiten.length >= DOK_MAX) { toast(`Mehr als ${DOK_MAX} Seiten je Unterlage sind nicht möglich.`, true); break; }
+      d = await fotoVerkleinern(d);
+      const endung = endungen[d.type] || (/\.(jpe?g|png|webp|pdf)$/i.exec(d.name || '') || [])[1];
+      if (!endung) throw new Error('Bitte Fotos (JPG, PNG) oder PDF-Dateien verwenden.');
+      if (d.size > 25e6) throw new Error('Die Datei ist größer als 25 MB');
+      const daten = await new Promise((ok, nein) => {
+        const r = new FileReader();
+        r.onload = () => ok(String(r.result).split(',')[1] || '');
+        r.onerror = () => nein(new Error('Datei nicht lesbar'));
+        r.readAsDataURL(d);
+      });
+      const pdf = endung.toLowerCase() === 'pdf';
+      DOK.seiten.push({ name: 'Seite.' + endung.toLowerCase().replace('jpeg', 'jpg'), anzeige: `${d.name || 'Foto'} · ${ulGroesse(d.size)}`, daten, pdf, url: pdf ? '' : URL.createObjectURL(d) });
+    }
+  } catch (err) {
+    toast(err.message, true);
+  }
+  if (aktuelleAkte() === a && document.getElementById('dokKarte')) {
+    zeichne();
+    const knopf = app.querySelector('[data-act="dokLesen"]');
+    if (knopf) knopf.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+}
+Object.assign(aktionen, {
+  dokArt(b) {
+    const a = aktuelleAkte();
+    if (!a || DOK.laeuft) return;
+    if (DOK.akte === a.id && DOK.art === b.dataset.art && !DOK.erg) return;
+    if (DOK.akte === a.id && DOK.seiten.length && !confirm('Die schon aufgenommenen Seiten verwerfen und eine andere Unterlage einlesen?')) return;
+    dokLeeren();
+    Object.assign(DOK, { akte: a.id, art: b.dataset.art });
+    zeichne();
+    const el = document.getElementById('dokSammeln');
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  },
+  dokWeg() { if (!DOK.laeuft) { dokLeeren(); zeichne(); } },
+  dokSeiteWeg(b) {
+    const [s] = DOK.seiten.splice(Number(b.dataset.i), 1);
+    if (s && s.url) URL.revokeObjectURL(s.url);
+    zeichne();
+  },
+  dokSeiteHoch(b) {
+    const i = Number(b.dataset.i);
+    if (i > 0 && DOK.seiten[i]) { [DOK.seiten[i - 1], DOK.seiten[i]] = [DOK.seiten[i], DOK.seiten[i - 1]]; zeichne(); }
+  },
+  async dokLesen(b) {
+    const a = aktuelleAkte(), n = DOK.seiten.length;
+    if (!a || DOK.akte !== a.id || !n || DOK.laeuft) return;
+    DOK.laeuft = true;
+    b.disabled = true;
+    b.textContent = n === 1 ? 'Die Seite wird gelesen …' : `${n} Seiten werden gelesen …`;
+    let erg = null;
+    try {
+      erg = await (await api('POST', '/api/dokument', { akte: a.id, art: DOK.art, dateien: DOK.seiten.map((s) => ({ name: s.name, daten: s.daten })) })).json();
+      DOK.seiten.forEach((s) => s.url && URL.revokeObjectURL(s.url));
+      Object.assign(DOK, { seiten: [], erg });
+      DOK.wahl = new Set(erg.felder.filter((f) => (f.pfad || f.liste) && f.vorwahl !== false && !dokStand(a, f).gleich).map((f) => f.k));
+      await ulHolen(true);
+    } catch (err) {
+      toast(err.message, true);
+    } finally { DOK.laeuft = false; }
+    if (aktuelleAkte() === a && document.getElementById('dokKarte')) zeichne();
+    if (erg) {
+      toast(erg.felder.length ? `${erg.titel} abgelegt, ${erg.felder.length} Angaben erkannt – bitte prüfen und übernehmen.` : `${erg.titel} abgelegt. Angaben wurden nicht erkannt.`);
+      const el = document.getElementById('dokErgebnis');
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  },
+  dokNimm() {
+    const a = aktuelleAkte(), erg = DOK.erg;
+    if (!a || !erg || DOK.akte !== a.id) return;
+    const gewaehlt = erg.felder.filter((f) => DOK.wahl.has(f.k) && (f.pfad || f.liste));
+    if (!gewaehlt.length) return toast('Es ist keine Angabe angehakt.', true);
+    gewaehlt.forEach((f) => {
+      if (!f.liste) return setze(a, f.pfad, f.wert);
+      const l = hole(a, f.liste);
+      if (Array.isArray(l)) l.push({ ...f.eintrag });
+    });
+    dokLeeren();
+    K.speichern(); zeichne();
+    toast(`${gewaehlt.length === 1 ? 'Eine Angabe' : gewaehlt.length + ' Angaben'} aus „${erg.titel}“ in die Akte übernommen.`);
+  },
+  async dokBeispiel(b) {
+    const art = DOK.art;
+    b.disabled = true;
+    try {
+      const blob = await (await api('GET', '/api/vorfuehrung/dokument/' + art)).blob();
+      await dokSeitenDazu([new File([blob], S.status.dokumente[art], { type: 'application/pdf' })]);
+      const knopf = app.querySelector('[data-act="dokLesen"]');
+      if (knopf && DOK.seiten.length) await aktionen.dokLesen(knopf);
+    } catch (err) { toast(err.message, true); b.disabled = false; }
+  },
+});
+app.addEventListener('change', (e) => {
+  const t = e.target;
+  if (t.dataset.dok) { if (t.checked) DOK.wahl.add(t.dataset.dok); else DOK.wahl.delete(t.dataset.dok); return; }
+  if (t.id === 'dokDatei' || t.id === 'dokKamera') { const dateien = [...t.files]; t.value = ''; dokSeitenDazu(dateien); }
+});
+app.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  const ziel = { abwurfDok: 'dokDatei', abwurfDokKamera: 'dokKamera' }[e.target.id];
   if (ziel) { e.preventDefault(); document.getElementById(ziel).click(); }
 });
 
