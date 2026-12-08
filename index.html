@@ -29,11 +29,19 @@ html.gesperrt #sperre { display: flex; }
 #lade.fehler .kreis { display: none; }
 #lade.fehler .lade-text { color: #b42318; }
 #lade p { margin: 14px 0 0; color: var(--leise); font-size: 13.5px; }
+#lade .aus { display: none; }
+#lade.aus .zeile { display: none; }
+#lade.aus .aus { display: block; }
+#lade .aus b { display: block; font-size: 16px; margin-bottom: 6px; }
+#lade .aus .knoepfe { display: flex; flex-direction: column; gap: 10px; margin-top: 16px; }
+#lade .aus .knopf { min-height: 44px; justify-content: center; }
+#lade .aus small { display: block; margin-top: 8px; color: var(--leise); font-size: 12.5px; }
 @keyframes ladeDreh { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { #lade .kreis { animation-duration: 3s; } }
 </style>
 <script>
-if (sessionStorage.getItem('insoDemoOffen') !== '1') document.documentElement.classList.add('gesperrt');
+// Die Passwort-Abfrage dieser Seite gilt nur fuer das Arbeiten im Browser. Der Online-Zugang hat seine eigene Anmeldung.
+if (sessionStorage.getItem('insoPortalLokal') === '1' && sessionStorage.getItem('insoDemoOffen') !== '1') document.documentElement.classList.add('gesperrt');
 </script>
 </head>
 <body>
@@ -52,9 +60,18 @@ if (sessionStorage.getItem('insoDemoOffen') !== '1') document.documentElement.cl
   <div class="kasten">
     <div class="logo">§</div>
     <h1>Insolvenzakten</h1>
-    <div class="zeile"><span class="kreis"></span><span class="lade-text">Programm wird geladen …</span></div>
-    <p>Das Programm läuft vollständig in diesem Browser. Beim ersten Öffnen dauert der Start etwa eine halbe Minute, danach geht es schneller.
+    <div class="zeile"><span class="kreis"></span><span class="lade-text">Verbindung wird hergestellt …</span></div>
+    <p id="ladeHinweis" hidden>Das Programm läuft vollständig in diesem Browser. Beim ersten Öffnen dauert der Start etwa eine halbe Minute, danach geht es schneller.
       Ihre Akten werden auf diesem Gerät gespeichert und nicht ins Internet übertragen.</p>
+    <div class="aus">
+      <b>Der Online-Zugang ist gerade nicht erreichbar.</b>
+      Ihre Akten sind dort gespeichert und wieder da, sobald er läuft. Bitte versuchen Sie es in ein paar Minuten noch einmal.
+      <div class="knoepfe">
+        <button type="button" class="knopf haupt" id="ausNochmal">Erneut versuchen</button>
+        <button type="button" class="knopf" id="ausLokal">Ohne Online-Zugang im Browser arbeiten</button>
+      </div>
+      <small>Im Browser angelegte Akten liegen nur auf diesem Gerät und erscheinen nicht im Online-Zugang.</small>
+    </div>
   </div>
 </div>
 <div id="app"></div>
@@ -77,9 +94,38 @@ if (sessionStorage.getItem('insoDemoOffen') !== '1') document.documentElement.cl
   });
 })();
 </script>
-<script src="zuordnung.js?v=202612082126"></script>
-<script src="portal.js?v=202612082126"></script>
-<script src="app.js?v=202612082126"></script>
-<script src="portal-nach.js?v=202612082126"></script>
+<script>
+// Start: Laeuft der Online-Zugang (Akten liegen dort auf dem Server), geht es direkt dorthin - seine aktuelle Adresse steht in zugang.json.
+// Gibt es keinen, laeuft das Programm in diesem Browser.
+(async () => {
+  const lade = document.getElementById('lade');
+  function imBrowser() {
+    if (sessionStorage.getItem('insoDemoOffen') !== '1') document.documentElement.classList.add('gesperrt');
+    lade.classList.remove('aus');
+    lade.querySelector('.lade-text').textContent = 'Programm wird geladen …';
+    document.getElementById('ladeHinweis').hidden = false;
+    for (const name of ['zuordnung.js?v=202612082133', 'portal.js?v=202612082133', 'app.js?v=202612082133', 'portal-nach.js?v=202612082133']) {
+      const s = document.createElement('script');
+      s.src = name;
+      s.async = false;          // der Reihe nach ausfuehren
+      document.body.appendChild(s);
+    }
+  }
+  document.getElementById('ausNochmal').addEventListener('click', () => location.reload());
+  document.getElementById('ausLokal').addEventListener('click', () => { sessionStorage.setItem('insoPortalLokal', '1'); imBrowser(); });
+  if (sessionStorage.getItem('insoPortalLokal') === '1') return imBrowser();
+  let ziel = '';
+  try {
+    const z = await (await fetch('zugang.json?t=' + Date.now(), { cache: 'no-store' })).json();
+    if (/^https:\/\/[a-z0-9.-]+$/.test(z.url || '')) ziel = z.url;
+  } catch (_) { /* kein Online-Zugang eingetragen */ }
+  if (!ziel) return imBrowser();
+  try {
+    const r = await fetch(ziel + '/api/erreichbar', { cache: 'no-store', signal: AbortSignal.timeout(12000) });
+    if (r.ok && (await r.json()).ok) { location.replace(ziel + '/' + location.hash); return; }
+  } catch (_) { /* Rechner aus oder Adresse veraltet */ }
+  lade.classList.add('aus');
+})();
+</script>
 </body>
 </html>
