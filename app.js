@@ -162,6 +162,7 @@ function pruefe(a) {
   f(a.gericht.ort, 'Zuständiges Amtsgericht', 'person');
   f(a.antrag.datum, 'Datum des Antrags', 'person');
   if (a.antrag.rsb) f(a.rsbFrueher.gestellt, 'Erklärung zu früheren Restschuldbefreiungsanträgen', 'person');
+  if (a.antrag.stundung) f(a.stundung.dritte, 'Verfahrenskostenstundung: Übernahme der Kosten durch Dritte (nein oder ja)', 'person');
   f(a.insolvenz.grund, 'Insolvenzgrund', 'insolvenz');
   f(a.insolvenz.ursachen, 'Ursachen der Insolvenz', 'insolvenz');
   f(gl.length, 'Mindestens ein Gläubiger', 'glaeubiger');
@@ -231,7 +232,7 @@ function rahmen(inhalt, akte, tab) {
       </nav>
       <div class="fuss"><span id="speicherstand"></span></div>
     </aside>
-    <main class="inhalt"><div class="demo-hinweis"><b>Online-Demo</b> mit frei erfundenen Beispieldaten. Eingaben bleiben nur in diesem Browserfenster und sind nach dem Neuladen weg – bitte keine echten Mandantendaten eintragen. Das Erzeugen der PDF-Dateien und das Einlesen eigener Schreiben, Ausweise und Unterlagen gibt es im installierten Programm.</div>${inhalt}</main>`;
+    <main class="inhalt"><div class="demo-hinweis"><b>Online-Demo</b> mit frei erfundenen Beispieldaten. ${DEMO.merkt ? 'Was Sie anlegen und eintragen, wird automatisch in diesem Browser auf Ihrem Gerät gespeichert und ist beim nächsten Öffnen wieder da – auf einem anderen Gerät oder in einem anderen Browser nicht. Übertragen wird nichts.' : 'Dieser Browser lässt das Speichern nicht zu (privates Fenster?): Eingaben sind nach dem Neuladen weg.'} Bitte keine echten Mandantendaten eintragen. Das Erzeugen der PDF-Dateien und das Einlesen eigener Schreiben, Ausweise und Unterlagen gibt es im installierten Programm.</div>${inhalt}</main>`;
   // schmale Fenster: die Navigation ist dort eine Leiste zum Wischen - den aktiven Reiter in die Mitte holen
   const nav = app.querySelector('.nav'), akt = nav && nav.querySelector('a.aktiv');
   if (akt && nav.scrollWidth > nav.clientWidth) nav.scrollLeft = akt.offsetLeft - (nav.clientWidth - akt.offsetWidth) / 2;
@@ -321,7 +322,7 @@ function tabPerson(a) {
       ...(rf.ergebnis ? [feld(rf.ergebnis === 'erteilt' ? 'Erteilt am (Datum, Az., Gericht)' : 'Versagt am (Datum, Az., Gericht)', 'rsbFrueher.ergebnisAngaben', { b: 6 })] : []),
       ...(rf.ergebnis === 'versagt' ? [feld('Grund der Versagung', 'rsbFrueher.versagungsgrund', { typ: 'select', opt: Z.VERSAGUNGSGRUENDE, b: 6 })] : [])] : []))) : '') +
   (a.antrag.stundung ? karte('Verfahrenskostenstundung', raster(
-    feld('Übernahme der Kosten durch Dritte', 'stundung.dritte', { typ: 'select', opt: [['voll', 'ja, in voller Höhe'], ['teil', 'ja, teilweise']], b: 4, neu: true }),
+    feld('Übernahme der Kosten durch Dritte', 'stundung.dritte', { typ: 'select', opt: [['nein', 'nein'], ['voll', 'ja, in voller Höhe'], ['teil', 'ja, teilweise']], b: 4, neu: true }),
     ...(a.stundung.dritte === 'teil' ? [feld('Betrag in EUR', 'stundung.dritteBetrag', { typ: 'num' })] : []))) : '') +
   karte('Notizen zur Akte', raster(feld('Interne Notiz (erscheint in keinem Formular)', 'notiz', { typ: 'area', b: 12, zeilen: 3 })));
 }
@@ -1610,6 +1611,7 @@ function beispielAkte() {
     berufErlernt: 'Friseurin', taetigAls: 'Angestellte Friseurin', selbstAls: 'Inhaberin Friseursalon', selbstVon: '2017-04-01', selbstBis: '2024-12-31' });
   Object.assign(a.antrag, { datum: new Date().toISOString().slice(0, 10) });
   a.rsbFrueher.gestellt = 'nein';
+  a.stundung.dritte = 'nein';
   Object.assign(a.insolvenz, { grund: 'zahlungsunfaehig', taetig: 'war', arbeitsverbindlichkeiten: 'nein',
     ursachen: 'Umsatzeinbruch des Friseursalons ab 2022 durch Wegfall von Stammkundschaft und gestiegene Miet- und Energiekosten. Zur Überbrückung aufgenommene Darlehen konnten nach der Scheidung nicht mehr bedient werden. Der Betrieb wurde zum 31.12.2024 eingestellt.' });
   Object.assign(a.betrieb, { name: 'Salon Haarmonie, Inh. Erika Mustermann', anschrift: 'Marktplatz 3, 12345 Musterstadt', zweig: 'Friseurhandwerk', hr: 'nein', alter: 'unter8',
@@ -1795,7 +1797,7 @@ setInterval(() => { if (!document.hidden && S.akten.length) ulHolen(); }, 6000);
 // ---------------------------------------------------------------- Vorfuehrung (vorfuehrung.bat): nur erfundene Beispielakten
 function vorfuehrHinweis() {
   if (!S.status.vorfuehrung) return '';
-  return `<div class="vorfuehr-hinweis"><span>Die drei Beispielakten lassen sich jederzeit auf den Anfangsstand setzen.</span>
+  return `<div class="vorfuehr-hinweis"><span>Zurücksetzen löscht alles, was in diesem Browser gespeichert ist, und stellt die drei Beispielakten wieder her.</span>
     <button class="knopf klein" data-act="vorfuehrNeu" title="Alle Beispielakten auf den Anfangsstand setzen">Beispieldaten zurücksetzen</button></div>`;
 }
 function vorfuehrAkten() {
@@ -1826,6 +1828,7 @@ function vorfuehrAkten() {
     mobil: '0171 0000000', email: 'thomas.beispiel@example.org', familienstand: 'ledig', berufErlernt: 'Fachkraft für Lagerlogistik', taetigAls: 'Lagerist' });
   a2.antrag.datum = heute();
   a2.rsbFrueher.gestellt = 'nein';
+  a2.stundung.dritte = 'nein';
   Object.assign(a2.insolvenz, { grund: 'zahlungsunfaehig',
     ursachen: 'Nach längerer Krankheit 2023 und anschließender Kurzarbeit konnten Ratenkredit, Dispositionskredit und mehrere Ratenkäufe nicht mehr bedient werden. Seit 2024 laufen Mahn- und Vollstreckungsverfahren.' });
   const plan2 = ['ja', 'ja', 'nein', 'ja', '', 'ja', '', 'ja', ''];

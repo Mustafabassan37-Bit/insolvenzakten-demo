@@ -387,6 +387,8 @@ const Z = (() => {
     set('aktenzeichen', a.gericht.az);
     set('name', p.name); set('vorname', p.vorname); set('strasse', p.strasse); set('plz_ort', plzOrt(p));
     set('cb_unterlagen', true);
+    // der Vordruck kennt nur die beiden Ja-Kaestchen: ein ausdrueckliches Nein wird neben das leere Kaestchen geschrieben
+    if (s.dritte === 'nein') set('dritte_nein', 'Nein');
     if (s.dritte === 'voll') { set('cb_dritte', true); set('cb_dritte_voll', true); }
     if (s.dritte === 'teil') { set('cb_dritte', true); set('cb_dritte_teil', true); set('dritte_betrag', eur(s.dritteBetrag)); }
     set('cb_verm_unterlagen', true);
