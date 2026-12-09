@@ -130,7 +130,11 @@ const Z = (() => {
     set('30', ins.ursachen);
     if (ins.taetig === 'bin') { set(K(21), true); set(K(22), true); }
     if (ins.taetig === 'war') { set(K(21), true); set(K(23), true); }
-    set(K(24), ins.anwalt); set(K(25), ins.steuerberater);
+    // Fuer die folgenden Angaben hat der Vordruck keine eigenen Felder: Zusatzfelder (server.py, ZUSATZ)
+    set('Z3 Bereich', ins.bereich || b.zweig);
+    const stbZeile = zeile(b.stbAnschrift, b.stbTelefon ? 'Tel. ' + b.stbTelefon : '');
+    if (ins.anwalt || ins.anwaltName) { set(K(24), true); set('Z3 Anwalt', ins.anwaltName); set('Z3 Anwalt 2', ins.anwaltAnschrift); }
+    if (ins.steuerberater || b.stbName) { set(K(25), true); set('Z3 Steuerberater', b.stbName); set('Z3 Steuerberater 2', stbZeile); }
     if (gl.length) { set('31', String(gl.length)); set('32', eur(glGesamt(a))); }
     if (ins.arbeitsverbindlichkeiten === 'ja') set(K(26), true);
     if (ins.arbeitsverbindlichkeiten === 'nein') set(K(27), true);

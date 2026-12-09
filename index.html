@@ -104,7 +104,7 @@ if (sessionStorage.getItem('insoPortalLokal') === '1' && sessionStorage.getItem(
     lade.classList.remove('aus');
     lade.querySelector('.lade-text').textContent = 'Programm wird geladen …';
     document.getElementById('ladeHinweis').hidden = false;
-    for (const name of ['zuordnung.js?v=202612082133', 'portal.js?v=202612082133', 'app.js?v=202612082133', 'portal-nach.js?v=202612082133']) {
+    for (const name of ['zuordnung.js?v=202612092029', 'portal.js?v=202612092029', 'app.js?v=202612092029', 'portal-nach.js?v=202612092029']) {
       const s = document.createElement('script');
       s.src = name;
       s.async = false;          // der Reihe nach ausfuehren
@@ -122,7 +122,10 @@ if (sessionStorage.getItem('insoPortalLokal') === '1' && sessionStorage.getItem(
     } catch (_) { return ziel === '' && navigator.onLine === false ? '' : null; }
     if (!ziel) return null;
     try {
-      const r = await fetch(ziel + '/api/erreichbar', { cache: 'no-store', signal: AbortSignal.timeout(12000) });
+      const halt = new AbortController();           // AbortSignal.timeout kennen aeltere iPads nicht
+      const uhr = setTimeout(() => halt.abort(), 12000);
+      const r = await fetch(ziel + '/api/erreichbar', { cache: 'no-store', signal: halt.signal });
+      clearTimeout(uhr);
       if (r.ok && (await r.json()).ok) return ziel;
     } catch (_) { /* Rechner aus oder Adresse veraltet */ }
     return '';

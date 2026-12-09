@@ -29,7 +29,7 @@ function neueAkte() {
     antrag: { ort: st.ort || '', datum: '', rsb: true, abtretung: true, stundung: true, bevollmaechtigt: true, unterlagen: '', verzeichnis: '1A' },
     rsbFrueher: { gestellt: '', gestelltAngaben: '', ergebnis: '', ergebnisAngaben: '', versagungsgrund: '' },
     stundung: { dritte: '', dritteBetrag: '' },
-    insolvenz: { grund: '', ursachen: '', taetig: '', anwalt: false, steuerberater: false, arbeitsverbindlichkeiten: '' },
+    insolvenz: { grund: '', ursachen: '', taetig: '', bereich: '', anwalt: false, anwaltName: '', anwaltAnschrift: '', steuerberater: false, arbeitsverbindlichkeiten: '' },
     betrieb: { name: '', anschrift: '', zweig: '', hr: '', hrNr: '', alter: '', besteht: '', mitarbeiter: '', azubis: '', keineMitarbeiterSeit: '',
       sv: '', svRueckstand: '', svBei: '', lohn: '', lohnRueckstand: '', lohnFuer: '', raeume: '', raeumeSeit: '', raeumeArt: '', miete: '', vermieter: '',
       stbName: '', stbAnschrift: '', stbTelefon: '', krankenkasse: '' },
@@ -62,8 +62,51 @@ function setze(o, pfad, wert) {
   ziel[letzter] = wert;
 }
 
+// Online-Zugang: Reisst die Verbindung zum Rechner ab, wartet die Seite und macht von selbst weiter, sobald er wieder
+// antwortet. Hat er inzwischen eine neue Adresse, steht sie auf der festen Startseite (zugang.json) - dann geht es dorthin.
+let verbindungWeg = false;
+// Abbruch nach einer Frist. AbortSignal.timeout kennen aeltere iPads nicht - dort galt sonst jede Pruefung als gescheitert.
+function frist(ms) { const h = new AbortController(); setTimeout(() => h.abort(), ms); return h.signal; }
+async function antwortet(ort) {
+  try {
+    const r = await fetch(ort + '/api/erreichbar', { cache: 'no-store', signal: frist(8000) });
+    return r.ok && (await r.json()).ok === true;
+  } catch (_) { return false; }
+}
+async function verbindungPruefen() {
+  if (verbindungWeg || !S.status.online) return;
+  verbindungWeg = true;
+  if (await antwortet('')) { verbindungWeg = false; return; }
+  const tafel = document.createElement('div');
+  tafel.className = 'verbindung';
+  tafel.innerHTML = '<div><span class="kreis"></span><b>Verbindung unterbrochen</b><p>Der Online-Zugang antwortet gerade nicht. Die Seite verbindet sich von selbst wieder – bitte einen Moment warten. Ihre Akten sind gespeichert.</p></div>';
+  document.body.appendChild(tafel);
+  const fest = S.status.fest || '';
+  const takt = setInterval(async () => {
+    if (await antwortet('')) {
+      clearInterval(takt);
+      tafel.remove();
+      verbindungWeg = false;
+      if (ungespeichert) jetztSpeichern();
+      return;
+    }
+    if (!fest) return;
+    try {
+      const z = await (await fetch(fest + 'zugang.json?t=' + Date.now(), { cache: 'no-store', signal: frist(8000) })).json();
+      if (/^https:\/\/[a-z0-9.-]+$/.test(z.url || '') && z.url !== location.origin && await antwortet(z.url)) location.replace(z.url + '/' + location.hash);
+    } catch (_) { /* Startseite gerade nicht lesbar */ }
+  }, 5000);
+}
+
 async function api(methode, url, body) {
-  const r = await fetch(url, { method: methode, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+  let r;
+  try {
+    r = await fetch(url, { method: methode, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+  } catch (e) {
+    verbindungPruefen();
+    throw e;
+  }
+  if (r.status === 502 || r.status === 503 || (r.status >= 520 && r.status <= 530)) verbindungPruefen();
   if (!r.ok) {
     let t = r.statusText;
     try { t = (await r.json()).fehler || t; } catch (_) { /* kein JSON */ }
@@ -334,7 +377,9 @@ function tabInsolvenz(a) {
     feld('Wirtschaftliche Tätigkeit', 'insolvenz.taetig', { typ: 'select', opt: [['bin', 'ist derzeit tätig'], ['war', 'war tätig']], b: 4 }),
     feld('Verbindlichkeiten aus Arbeitsverhältnissen', 'insolvenz.arbeitsverbindlichkeiten', { typ: 'select', opt: JN, b: 4 }),
     feld('Kurze Darstellung der Ursachen der Insolvenz', 'insolvenz.ursachen', { typ: 'area', b: 12, zeilen: 5 }),
+    feld('Tätig im Bereich', 'insolvenz.bereich', { b: 4, ph: b.zweig || 'z. B. Garten- und Landschaftsbau' }),
     feld('Wird allgemein anwaltlich vertreten', 'insolvenz.anwalt', { typ: 'check', b: 4 }), feld('Wird allgemein steuerlich beraten', 'insolvenz.steuerberater', { typ: 'check', b: 4 }),
+    feld('Anwaltlich vertreten durch (Name)', 'insolvenz.anwaltName', { b: 4 }), feld('Anschrift, Telefon des Anwalts', 'insolvenz.anwaltAnschrift', { b: 8 }),
     feld('Gläubigerverzeichnis', 'antrag.verzeichnis', { typ: 'select', ohneLeer: true, b: 4, opt: [['1A', 'Anlage 1A (einfach, Betrieb eingestellt)'], ['1B', 'Anlage 1B (qualifiziert, § 13 InsO)']] }))) +
   karte('(Ehemaliger) Geschäftsbetrieb', raster(
     feld('Name des Geschäftsbetriebs', 'betrieb.name', { b: 4 }), feld('Anschrift', 'betrieb.anschrift', { b: 4 }), feld('Geschäftszweig', 'betrieb.zweig', { b: 4 }),
@@ -352,7 +397,7 @@ function tabInsolvenz(a) {
     ...(b.raeume === 'keine' ? [feld('nicht mehr vorhanden seit', 'betrieb.raeumeSeit', { typ: 'date' })] : []),
     ...(b.raeume === 'vorhanden' ? [feld('Die Räume sind', 'betrieb.raeumeArt', { typ: 'select', opt: [['miete', 'angemietet'], ['pacht', 'gepachtet']] }),
       feld('Monatliches Entgelt', 'betrieb.miete', { typ: 'num' }), feld('Vermieter / Verpächter', 'betrieb.vermieter', { b: 6 })] : []))) +
-  karte('Steuerberater', raster(feld('Name', 'betrieb.stbName', { b: 4 }), feld('Anschrift', 'betrieb.stbAnschrift', { b: 4 }), feld('Telefon', 'betrieb.stbTelefon', { b: 4 })));
+  karte('Steuerberater (erscheint im Fragebogen unter „steuerlich beraten durch“)', raster(feld('Name', 'betrieb.stbName', { b: 4 }), feld('Anschrift', 'betrieb.stbAnschrift', { b: 4 }), feld('Telefon', 'betrieb.stbTelefon', { b: 4 })));
 }
 
 function tabGlaeubiger(a) {
@@ -504,7 +549,13 @@ function ansichtFormular(a, fid, nr) {
   const fm = S.formulare.find((f) => f.id === fid);
   if (!fm || fm.fehlt) { location.hash = `#/akte/${a.id}/formulare`; return; }
   nr = Math.min(Math.max(1, nr || 1), fm.seiten.length);
-  const seite = fm.seiten[nr - 1], s = FA.zoom;
+  const seite = fm.seiten[nr - 1];
+  if (!FA.gewaehlt) {          // auf Tablets die ganze Seitenbreite zeigen, solange niemand selbst vergroessert hat
+    const inhalt = document.querySelector('main.inhalt');
+    const platz = (inhalt ? inhalt.clientWidth : innerWidth - (innerWidth >= 800 ? 270 : 0)) - 76;
+    FA.zoom = platz > 200 ? Math.min(1.5, Math.max(0.8, Math.floor(platz / seite.w * 20) / 20)) : 1.5;
+  }
+  const s = FA.zoom;
   const W = werte(a, fid);
   FA.fid = fid; FA.auto = W.auto; FA.nr = nr;
   const gefuellt = new Set(fm.felder.filter((f) => W.alle[f.n] !== undefined && W.alle[f.n] !== '' && W.alle[f.n] !== false).map((f) => f.p));
@@ -665,7 +716,7 @@ const aktionen = {
     } catch (e) { toast('Erzeugen fehlgeschlagen: ' + e.message, true); }
     b.disabled = false;
   },
-  zoom(b) { FA.zoom = Math.min(2.5, Math.max(1, FA.zoom + parseFloat(b.dataset.d))); zeichne(); },
+  zoom(b) { FA.gewaehlt = true; FA.zoom = Math.min(2.5, Math.max(0.6, FA.zoom + parseFloat(b.dataset.d))); zeichne(); },
   zurueck() {
     const a = aktuelleAkte(), o = (a.overrides || {})[FA.fid] || {};
     const fm = S.formulare.find((f) => f.id === FA.fid);
@@ -1506,7 +1557,7 @@ function ansichtEinstellungen() {
 
 // ---------------------------------------------------------------- KI-Unterstuetzung (freiwillig, eigener Schluessel des Bueros)
 function kiKarte() {
-  if (S.status.test) return `<section class="karte" id="kiKarte"><h2>KI-Unterstützung<span class="hinweis">im Portal abgeschaltet</span></h2>
+  if (S.status.test && S.status.kiAus) return `<section class="karte" id="kiKarte"><h2>KI-Unterstützung<span class="hinweis">im Portal abgeschaltet</span></h2>
     <p class="ki-text" style="margin:0">Im installierten Programm kann das Büro einen eigenen API-Schlüssel hinterlegen. Dann schlägt das Programm fehlende Anschriften im Internet nach
       und lässt Schreiben zusätzlich von der KI lesen. Im Portal wird kein Schlüssel angenommen und nichts an eine KI übertragen.</p></section>`;
   if (S.status.vorfuehrung) return `<section class="karte" id="kiKarte"><h2>KI-Unterstützung<span class="hinweis">in der Vorführung abgeschaltet</span></h2>
@@ -1536,7 +1587,7 @@ function kiKarte() {
       <span><b>Schreiben zusätzlich von der KI lesen lassen</b>Die KI erkennt Gläubiger, Vertreter, Aktenzeichen und Beträge auch bei ungewohnten Layouts; Abweichungen
         zur lokalen Erkennung werden markiert. <em>Dabei wird das vollständige Schreiben an Anthropic übertragen – mit Name, Anschrift und Schulden des Mandanten.</em>
         Nur einschalten, wenn ein Vertrag zur Auftragsverarbeitung mit Anthropic besteht und es mit Ihrer Verschwiegenheitspflicht vereinbar ist.</span></label>
-    <p class="pruef-fuss">${verbrauch}Der Schlüssel liegt verschlüsselt in daten/ki.json und ist an dieses Windows-Konto gebunden; nach einem Umzug auf einen anderen Rechner wird er neu eingetragen.</p></section>`;
+    <p class="pruef-fuss">${verbrauch}Der Schlüssel liegt verschlüsselt ${S.status.test ? 'auf dem Rechner, auf dem das Programm läuft,' : 'in daten/ki.json'} und ist an das dortige Windows-Konto gebunden; nach einem Umzug auf einen anderen Rechner wird er neu eingetragen.</p></section>`;
 }
 async function kiSetze(aenderung) {
   S.ki = await (await api('PUT', '/api/ki', aenderung)).json();

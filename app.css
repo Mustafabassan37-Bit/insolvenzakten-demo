@@ -441,5 +441,13 @@ table.aw-tab thead th { padding-top: 7px; padding-bottom: 7px; }
   .dok-seiten li > div { flex-basis: calc(100% - 60px); }
 }
 
+/* Online-Zugang: Hinweis, solange die Verbindung zum Rechner unterbrochen ist */
+.verbindung { position: fixed; inset: 0; z-index: 9999; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(15, 23, 42, .72); }
+.verbindung > div { max-width: 420px; padding: 26px 28px; border-radius: 14px; background: #fff; color: #1e293b; box-shadow: 0 20px 50px rgba(0, 0, 0, .35); }
+.verbindung b { font-size: 18px; }
+.verbindung p { margin: 10px 0 0; line-height: 1.5; color: #475569; }
+.verbindung .kreis { display: inline-block; width: 16px; height: 16px; margin-right: 10px; vertical-align: -2px; border: 3px solid #cbd5e1; border-top-color: #2f6f68; border-radius: 50%; animation: verbindungDreh 1s linear infinite; }
+@keyframes verbindungDreh { to { transform: rotate(360deg); } }
+
 /* ---- nur Portal: Bilder, die das Programm im Browser erst erzeugt, sollen bis dahin kein Platzhalter-Symbol zeigen */
 img[data-api]:not([src]) { visibility: hidden; }
