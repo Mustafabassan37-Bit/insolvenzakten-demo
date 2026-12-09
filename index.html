@@ -65,7 +65,7 @@ if (sessionStorage.getItem('insoPortalLokal') === '1' && sessionStorage.getItem(
       Ihre Akten werden auf diesem Gerät gespeichert und nicht ins Internet übertragen.</p>
     <div class="aus">
       <b>Der Online-Zugang ist gerade nicht erreichbar.</b>
-      Ihre Akten sind dort gespeichert und wieder da, sobald er läuft. Bitte versuchen Sie es in ein paar Minuten noch einmal.
+      Ihre Akten sind dort gespeichert und wieder da, sobald er läuft. Diese Seite sieht alle paar Sekunden nach und geht von selbst weiter.
       <div class="knoepfe">
         <button type="button" class="knopf haupt" id="ausNochmal">Erneut versuchen</button>
         <button type="button" class="knopf" id="ausLokal">Ohne Online-Zugang im Browser arbeiten</button>
@@ -114,17 +114,29 @@ if (sessionStorage.getItem('insoPortalLokal') === '1' && sessionStorage.getItem(
   document.getElementById('ausNochmal').addEventListener('click', () => location.reload());
   document.getElementById('ausLokal').addEventListener('click', () => { sessionStorage.setItem('insoPortalLokal', '1'); imBrowser(); });
   if (sessionStorage.getItem('insoPortalLokal') === '1') return imBrowser();
-  let ziel = '';
-  try {
-    const z = await (await fetch('zugang.json?t=' + Date.now(), { cache: 'no-store' })).json();
-    if (/^https:\/\/[a-z0-9.-]+$/.test(z.url || '')) ziel = z.url;
-  } catch (_) { /* kein Online-Zugang eingetragen */ }
-  if (!ziel) return imBrowser();
-  try {
-    const r = await fetch(ziel + '/api/erreichbar', { cache: 'no-store', signal: AbortSignal.timeout(12000) });
-    if (r.ok && (await r.json()).ok) { location.replace(ziel + '/' + location.hash); return; }
-  } catch (_) { /* Rechner aus oder Adresse veraltet */ }
+  async function suchen() {          // null: kein Online-Zugang eingetragen, '': gerade nicht erreichbar, sonst seine Adresse
+    let ziel = '';
+    try {
+      const z = await (await fetch('zugang.json?t=' + Date.now(), { cache: 'no-store' })).json();
+      if (/^https:\/\/[a-z0-9.-]+$/.test(z.url || '')) ziel = z.url;
+    } catch (_) { return ziel === '' && navigator.onLine === false ? '' : null; }
+    if (!ziel) return null;
+    try {
+      const r = await fetch(ziel + '/api/erreichbar', { cache: 'no-store', signal: AbortSignal.timeout(12000) });
+      if (r.ok && (await r.json()).ok) return ziel;
+    } catch (_) { /* Rechner aus oder Adresse veraltet */ }
+    return '';
+  }
+  const erstes = await suchen();
+  if (erstes === null) return imBrowser();
+  if (erstes) { location.replace(erstes + '/' + location.hash); return; }
   lade.classList.add('aus');
+  // Der Zugang baut sich nach einem Abriss selbst neu auf: weiter nachsehen und von selbst hinuebergehen.
+  const takt = setInterval(async () => {
+    if (sessionStorage.getItem('insoPortalLokal') === '1') return clearInterval(takt);
+    const z = await suchen();
+    if (z) { clearInterval(takt); location.replace(z + '/' + location.hash); }
+  }, 8000);
 })();
 </script>
 </body>
