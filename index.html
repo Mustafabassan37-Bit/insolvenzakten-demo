@@ -7,7 +7,7 @@
 <title>Insolvenzakten</title>
 <link rel="stylesheet" href="app.css">
 <style>
-/* Zugang: haelt zufaellige Besucher fern. Kein echter Schutz - die Seite selbst enthaelt keine Akten, die liegen im Browser des Nutzers. */
+/* Anmeldung: aus dem Passwort entstehen die Schluessel fuer die Online-Ablage. Die Seite selbst enthaelt keine Akten. */
 html.gesperrt #app, html.gesperrt #toast, html.gesperrt #lade { display: none; }
 #sperre { display: none; min-height: 100vh; align-items: center; justify-content: center; padding: 24px; background: var(--seite); }
 html.gesperrt #sperre { display: flex; }
@@ -29,19 +29,12 @@ html.gesperrt #sperre { display: flex; }
 #lade.fehler .kreis { display: none; }
 #lade.fehler .lade-text { color: #b42318; }
 #lade p { margin: 14px 0 0; color: var(--leise); font-size: 13.5px; }
-#lade .aus { display: none; }
-#lade.aus .zeile { display: none; }
-#lade.aus .aus { display: block; }
-#lade .aus b { display: block; font-size: 16px; margin-bottom: 6px; }
-#lade .aus .knoepfe { display: flex; flex-direction: column; gap: 10px; margin-top: 16px; }
-#lade .aus .knopf { min-height: 44px; justify-content: center; }
-#lade .aus small { display: block; margin-top: 8px; color: var(--leise); font-size: 12.5px; }
 @keyframes ladeDreh { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { #lade .kreis { animation-duration: 3s; } }
 </style>
 <script>
-// Die Passwort-Abfrage dieser Seite gilt nur fuer das Arbeiten im Browser. Der Online-Zugang hat seine eigene Anmeldung.
-if (sessionStorage.getItem('insoPortalLokal') === '1' && sessionStorage.getItem('insoDemoOffen') !== '1') document.documentElement.classList.add('gesperrt');
+// Angemeldet ist, wer die Schluessel der Online-Ablage auf diesem Geraet hat (entstehen beim Anmelden aus dem Passwort).
+if (!localStorage.getItem('insoAblage')) document.documentElement.classList.add('gesperrt');
 </script>
 </head>
 <body>
@@ -49,10 +42,10 @@ if (sessionStorage.getItem('insoPortalLokal') === '1' && sessionStorage.getItem(
   <form id="sperrForm" autocomplete="off">
     <div class="logo">§</div>
     <h1>Insolvenzakten</h1>
-    <p>Bitte das Passwort eingeben, das Sie erhalten haben.</p>
+    <p>Bitte das Passwort eingeben, das Sie erhalten haben. Ihre Akten sind danach auf diesem Gerät da.</p>
     <label for="sperrPw">Passwort</label>
-    <input type="password" id="sperrPw" autofocus>
-    <button type="submit" class="knopf haupt">Öffnen</button>
+    <input type="password" id="sperrPw" autocomplete="current-password" autofocus>
+    <button type="submit" class="knopf haupt" id="sperrKnopf">Anmelden</button>
     <div class="falsch" id="sperrFalsch" role="alert"></div>
   </form>
 </div>
@@ -60,86 +53,66 @@ if (sessionStorage.getItem('insoPortalLokal') === '1' && sessionStorage.getItem(
   <div class="kasten">
     <div class="logo">§</div>
     <h1>Insolvenzakten</h1>
-    <div class="zeile"><span class="kreis"></span><span class="lade-text">Verbindung wird hergestellt …</span></div>
-    <p id="ladeHinweis" hidden>Das Programm läuft vollständig in diesem Browser. Beim ersten Öffnen dauert der Start etwa eine halbe Minute, danach geht es schneller.
-      Ihre Akten werden auf diesem Gerät gespeichert und nicht ins Internet übertragen.</p>
-    <div class="aus">
-      <b>Der Online-Zugang ist gerade nicht erreichbar.</b>
-      Ihre Akten sind dort gespeichert und wieder da, sobald er läuft. Diese Seite sieht alle paar Sekunden nach und geht von selbst weiter.
-      <div class="knoepfe">
-        <button type="button" class="knopf haupt" id="ausNochmal">Erneut versuchen</button>
-        <button type="button" class="knopf" id="ausLokal">Ohne Online-Zugang im Browser arbeiten</button>
-      </div>
-      <small>Im Browser angelegte Akten liegen nur auf diesem Gerät und erscheinen nicht im Online-Zugang.</small>
-    </div>
+    <div class="zeile"><span class="kreis"></span><span class="lade-text">Programm wird geladen …</span></div>
+    <p id="ladeHinweis">Das Programm läuft in diesem Browser, ein Rechner im Büro muss dafür nicht eingeschaltet sein. Beim ersten Öffnen dauert der Start etwa eine halbe Minute, danach geht es schneller.
+      Ihre Akten werden verschlüsselt in der Online-Ablage gespeichert und sind auf jedem Gerät da, auf dem Sie sich anmelden.</p>
   </div>
 </div>
 <div id="app"></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <script>
+// Start: anmelden (einmal je Geraet), dann laeuft das Programm in diesem Browser. Die Akten liegen verschluesselt in der
+// Online-Ablage (Adresse: beim Bauen eingesetzt). Aus dem Passwort entstehen hier drei Schluessel - fuer den Inhalt,
+// fuer die Dateikennungen und fuer die Anmeldung. Das Passwort selbst und die ersten beiden verlassen den Browser nie.
 (() => {
-  const SOLL = '8d973c5e706663d0072e7d3b3dcebaf70fe6322510d6a5a658fd8592ae576bf3';
-  document.getElementById('sperrForm').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const feld = document.getElementById('sperrPw');
-    const bytes = new TextEncoder().encode('inso-demo:' + feld.value.trim().toLowerCase());
-    const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map((b) => b.toString(16).padStart(2, '0')).join('');
-    if (hash === SOLL) {
-      sessionStorage.setItem('insoDemoOffen', '1');
-      document.documentElement.classList.remove('gesperrt');
-    } else {
-      document.getElementById('sperrFalsch').textContent = 'Das Passwort stimmt nicht.';
-      feld.select();
-    }
-  });
-})();
-</script>
-<script>
-// Start: Laeuft der Online-Zugang (Akten liegen dort auf dem Server), geht es direkt dorthin - seine aktuelle Adresse steht in zugang.json.
-// Gibt es keinen, laeuft das Programm in diesem Browser.
-(async () => {
-  const lade = document.getElementById('lade');
-  function imBrowser() {
-    if (sessionStorage.getItem('insoDemoOffen') !== '1') document.documentElement.classList.add('gesperrt');
-    lade.classList.remove('aus');
-    lade.querySelector('.lade-text').textContent = 'Programm wird geladen …';
-    document.getElementById('ladeHinweis').hidden = false;
-    for (const name of ['zuordnung.js?v=202612092029', 'portal.js?v=202612092029', 'app.js?v=202612092029', 'portal-nach.js?v=202612092029']) {
+  const kodiert = new TextEncoder();
+  const hex = (b) => [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
+  async function schluessel(passwort) {
+    const roh = await crypto.subtle.importKey('raw', kodiert.encode(passwort.trim().toLowerCase()), 'PBKDF2', false, ['deriveBits']);
+    const b = new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: kodiert.encode('insolvenzakten-online-ablage-1'), iterations: 600000 }, roh, 768));
+    return { i: hex(b.subarray(0, 32)), k: hex(b.subarray(32, 64)), a: hex(b.subarray(64, 96)) };
+  }
+  function ablageOrt() {
+    const lokal = ['localhost', '127.0.0.1'].includes(location.hostname) && localStorage.getItem('insoAblageOrt');          // nur beim Entwickeln
+    return lokal || 'https://insolvenzakten.mustafabassan.workers.dev';
+  }
+  function programm() {
+    document.documentElement.classList.remove('gesperrt');
+    for (const name of ['zuordnung.js?v=202612111339', 'portal.js?v=202612111339', 'app.js?v=202612111339', 'portal-nach.js?v=202612111339']) {
       const s = document.createElement('script');
       s.src = name;
       s.async = false;          // der Reihe nach ausfuehren
       document.body.appendChild(s);
     }
   }
-  document.getElementById('ausNochmal').addEventListener('click', () => location.reload());
-  document.getElementById('ausLokal').addEventListener('click', () => { sessionStorage.setItem('insoPortalLokal', '1'); imBrowser(); });
-  if (sessionStorage.getItem('insoPortalLokal') === '1') return imBrowser();
-  async function suchen() {          // null: kein Online-Zugang eingetragen, '': gerade nicht erreichbar, sonst seine Adresse
-    let ziel = '';
+  if (localStorage.getItem('insoAblage')) return programm();          // gilt das Passwort nicht mehr, meldet es die Ablage und die Seite fragt neu
+
+  const feld = document.getElementById('sperrPw'), knopf = document.getElementById('sperrKnopf'), falsch = document.getElementById('sperrFalsch');
+  document.getElementById('sperrForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!feld.value.trim() || knopf.disabled) return;
+    knopf.disabled = true; knopf.textContent = 'Wird geprüft …'; falsch.textContent = '';
+    let meldung = '';
     try {
-      const z = await (await fetch('zugang.json?t=' + Date.now(), { cache: 'no-store' })).json();
-      if (/^https:\/\/[a-z0-9.-]+$/.test(z.url || '')) ziel = z.url;
-    } catch (_) { return ziel === '' && navigator.onLine === false ? '' : null; }
-    if (!ziel) return null;
-    try {
+      const ort = ablageOrt();
+      const s = await schluessel(feld.value);
       const halt = new AbortController();           // AbortSignal.timeout kennen aeltere iPads nicht
-      const uhr = setTimeout(() => halt.abort(), 12000);
-      const r = await fetch(ziel + '/api/erreichbar', { cache: 'no-store', signal: halt.signal });
+      const uhr = setTimeout(() => halt.abort(), 20000);
+      const r = await fetch(ort + '/ablage/pruef', { cache: 'no-store', headers: { Authorization: 'Bearer ' + s.a }, signal: halt.signal });
       clearTimeout(uhr);
-      if (r.ok && (await r.json()).ok) return ziel;
-    } catch (_) { /* Rechner aus oder Adresse veraltet */ }
-    return '';
-  }
-  const erstes = await suchen();
-  if (erstes === null) return imBrowser();
-  if (erstes) { location.replace(erstes + '/' + location.hash); return; }
-  lade.classList.add('aus');
-  // Der Zugang baut sich nach einem Abriss selbst neu auf: weiter nachsehen und von selbst hinuebergehen.
-  const takt = setInterval(async () => {
-    if (sessionStorage.getItem('insoPortalLokal') === '1') return clearInterval(takt);
-    const z = await suchen();
-    if (z) { clearInterval(takt); location.replace(z + '/' + location.hash); }
-  }, 8000);
+      if (r.ok) {
+        localStorage.setItem('insoAblage', JSON.stringify(Object.assign({ o: ort }, s)));
+        feld.value = '';
+        return programm();
+      }
+      meldung = r.status === 401 ? 'Das Passwort stimmt nicht.' : ((await r.json().catch(() => ({}))).fehler || 'Die Anmeldung ist gerade nicht möglich. Bitte gleich noch einmal versuchen.');
+    } catch (_) {
+      meldung = 'Keine Verbindung. Bitte die Internetverbindung prüfen und noch einmal versuchen.';
+    }
+    falsch.textContent = meldung;
+    knopf.disabled = false; knopf.textContent = 'Anmelden';
+    feld.select();
+  });
 })();
 </script>
 </body>

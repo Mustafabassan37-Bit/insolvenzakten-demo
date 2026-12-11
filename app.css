@@ -451,3 +451,11 @@ table.aw-tab thead th { padding-top: 7px; padding-bottom: 7px; }
 
 /* ---- nur Portal: Bilder, die das Programm im Browser erst erzeugt, sollen bis dahin kein Platzhalter-Symbol zeigen */
 img[data-api]:not([src]) { visibility: hidden; }
+/* ---- nur Portal: Anzeige, ob alles in der Online-Ablage liegt */
+#ablageStand { position: fixed; left: 12px; bottom: 10px; z-index: 60; display: flex; align-items: center; gap: 7px; padding: 5px 11px 5px 9px; border-radius: 999px;
+  background: #fff; border: 1px solid var(--rand2); color: #3d4856; font-size: 12.5px; font-weight: 600; box-shadow: 0 2px 8px rgba(0, 0, 0, .12); pointer-events: auto; cursor: default; }
+#ablageStand::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: #1a8a4c; }
+#ablageStand.laeuft::before { background: #d08a00; }
+#ablageStand.aus { color: #b42318; border-color: #f0b8b1; }
+#ablageStand.aus::before { background: #b42318; }
+@media print { #ablageStand { display: none; } }

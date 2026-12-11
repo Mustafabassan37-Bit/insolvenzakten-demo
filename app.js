@@ -769,7 +769,7 @@ function einlesenKarte() {
     ${(S.status.schreiben || []).length ? `<p class="beispiel-schreiben"><b>Kein Schreiben zur Hand?</b> Erfundene Beispielschreiben einlesen:
       ${S.status.schreiben.map((n) => `<button type="button" class="knopf klein" data-act="beispielSchreiben" data-name="${esc(n)}">${esc(n.replace(/_/g, ' ').replace(/\.\w+$/, ''))}</button>`).join(' ')}</p>` : ''}
     <p class="pruef-fuss">${S.ki.lesenAktiv ? '<b>KI-Lesen ist eingeschaltet:</b> Jedes Schreiben wird zusätzlich vollständig an Anthropic übertragen (Einstellungen › KI-Unterstützung).'
-    : S.status.test ? 'Die Schreiben werden in diesem Browser auf Ihrem eigenen Gerät gelesen und bei der Akte abgelegt, nichts wird ins Internet übertragen.'
+    : S.status.test ? 'Die Schreiben werden in diesem Browser auf Ihrem eigenen Gerät gelesen und bei der Akte abgelegt. Gespeichert wird auf diesem Gerät und verschlüsselt in der Online-Ablage.'
     : S.status.online ? 'In dieser Online-Vorführung werden die Schreiben auf dem Vorführrechner gelesen. Im eigenen Büro läuft das Programm auf dem eigenen Rechner, dann wird nichts ins Internet übertragen.'
     : 'Die Schreiben werden auf diesem Rechner gelesen und bei der Akte abgelegt' + (S.ki.rechercheAktiv ? '. Fehlt die Anschrift eines Unternehmens oder einer Behörde, wird nur dessen Name für eine Internetsuche übertragen.' : ', nichts wird ins Internet übertragen.')}${n ? ` Aus Ihren Akten sind ${n} Gläubiger mit Anschrift bekannt; sie werden beim Eintippen des Namens vorgeschlagen.` : ''}</p></section>`;
 }
@@ -1549,7 +1549,7 @@ function ansichtEinstellungen() {
       feld('Amtsgericht (Ort)', 'standard.gerichtOrt'), feld('Straße / Postfach des Gerichts', 'standard.gerichtStrasse'),
       feld('PLZ und Ort des Gerichts', 'standard.gerichtPlzOrt'), feld('Ort der Unterschrift', 'standard.ort'))) +
     `<section class="karte"><h2>Ablage</h2><p style="margin:0;color:var(--leise)">${S.status.test
-        ? 'Das Programm läuft vollständig in diesem Browser auf Ihrem eigenen Gerät. Dort liegen auch die Akten, Schreiben und Unterlagen: Sie bleiben gespeichert, bis die Browserdaten gelöscht werden, und sind auf anderen Geräten nicht zu sehen. Ins Internet wird nichts übertragen. Erzeugte PDF-Dateien landen im Download-Ordner.'
+        ? 'Das Programm läuft vollständig in diesem Browser auf Ihrem eigenen Gerät, gelesen und gerechnet wird nur dort. Akten, Schreiben und Unterlagen werden zusätzlich verschlüsselt in der Online-Ablage gespeichert und sind auf jedem Gerät da, auf dem Sie sich anmelden. Der Schlüssel entsteht aus Ihrem Passwort und verlässt den Browser nicht. Erzeugte PDF-Dateien landen im Download-Ordner.'
         : S.status.online
         ? 'Im eigenen Büro läuft das Programm nur auf dem eigenen Rechner und überträgt nichts ins Internet, solange die KI-Unterstützung ausgeschaltet ist. Nur diese Vorführung ist online erreichbar.'
         : 'Das Programm läuft nur auf diesem Rechner und überträgt nichts ins Internet, solange die KI-Unterstützung ausgeschaltet ist.'}</p></section>` + (typeof portalKarte === 'function' ? portalKarte() : '') + briefKarte() + pfKarte() + kiKarte());
@@ -2011,7 +2011,7 @@ function ausweisKarte(a) {
     ${(S.status.ausweis || []).length ? `<p class="beispiel-schreiben"><b>Kein Ausweis zur Hand?</b>
       <button type="button" class="knopf klein" data-act="beispielAusweis">Erfundenen Musterausweis einlesen</button></p>` : ''}
     ${vorschlag}${daten}
-    <p class="pruef-fuss">${S.status.test ? 'Das Foto wird in diesem Browser auf Ihrem eigenen Gerät gelesen und nicht gespeichert, nichts wird ins Internet übertragen.'
+    <p class="pruef-fuss">${S.status.test ? 'Das Foto wird in diesem Browser auf Ihrem eigenen Gerät gelesen und nicht gespeichert.'
     : S.status.online ? 'Das Foto wird nur gelesen und nicht gespeichert. In dieser Online-Vorführung geschieht das auf dem Vorführrechner, im eigenen Büro auf dem eigenen Rechner.'
     : 'Das Foto wird auf diesem Rechner gelesen und nicht gespeichert, nichts wird ins Internet übertragen.'} Ein Ausweis darf nur mit Einwilligung des Inhabers abgelichtet werden.</p></section>`;
 }
@@ -2174,7 +2174,7 @@ function dokKarte(a) {
   }
   return `<section class="karte dok" id="dokKarte"><h2>Unterlagen fotografieren und einlesen<span class="hinweis">die Angaben werden erkannt, das PDF liegt danach in der Akte</span></h2>
     <div class="dok-arten">${kacheln}</div>${unten}
-    <p class="pruef-fuss">${S.status.test ? 'Die Seiten werden in diesem Browser auf Ihrem eigenen Gerät gelesen und bei der Akte abgelegt, nichts wird ins Internet übertragen.'
+    <p class="pruef-fuss">${S.status.test ? 'Die Seiten werden in diesem Browser auf Ihrem eigenen Gerät gelesen und bei der Akte abgelegt. Gespeichert wird auf diesem Gerät und verschlüsselt in der Online-Ablage.'
     : S.status.online ? 'In dieser Online-Vorführung werden die Seiten auf dem Vorführrechner gelesen und abgelegt, im eigenen Büro auf dem eigenen Rechner.'
     : 'Die Seiten werden auf diesem Rechner gelesen und bei der Akte abgelegt, nichts wird ins Internet übertragen.'}</p></section>`;
 }

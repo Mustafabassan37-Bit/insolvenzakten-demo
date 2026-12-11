@@ -1,12 +1,15 @@
 'use strict';
 /* Portal: Dieses Skript verbindet die Oberflaeche mit dem Programm, das im Browser laeuft (portal-kern.js).
    Alles, was die Oberflaeche sonst vom lokalen Server holt (/api/...), beantwortet hier das Programm selbst.
-   Es wird nichts uebertragen: Akten, Belege und Unterlagen liegen im Speicher dieses Browsers auf diesem Geraet. */
+   Gespeichert wird auf diesem Geraet und - verschluesselt - in der Online-Ablage (portal-ablage.js). */
 
 const PORTAL = (() => {
   const echt = window.fetch.bind(window);
   const stand = (document.currentScript && new URL(document.currentScript.src).search) || '';
   const kern = new Worker('portal-kern.js' + stand);
+  let angaben = null;          // Online-Ablage: Adresse und Schluessel, beim Anmelden entstanden (portal-index.html)
+  try { angaben = JSON.parse(localStorage.getItem('insoAblage') || 'null'); } catch (_) { /* nicht angemeldet */ }
+  kern.postMessage({ art: 'start', ablage: angaben });
   const wartend = new Map();
   let nr = 0, fertig, kaputt;
   const bereit = new Promise((ok, nein) => { fertig = ok; kaputt = nein; });
@@ -26,7 +29,41 @@ const PORTAL = (() => {
     else if (m.art === 'bereit') fertig();
     else if (m.art === 'kaputt') { zeige('Das Programm konnte nicht gestartet werden: ' + m.text + ' Bitte die Seite neu laden.', true); kaputt(new Error(m.text)); }
     else if (m.art === 'antwort') { const ok = wartend.get(m.id); wartend.delete(m.id); if (ok) ok(m); }
+    else if (m.art === 'ablage') ablageMeldung(m);
   };
+
+  // ---- Online-Ablage: Anzeige unten links, Nachfragen nach Aenderungen anderer Geraete
+  let offen = false, anzeige = null;          // offen: es gibt Aenderungen, die noch nicht in der Online-Ablage sind
+  const geholtHoerer = [];
+  function zeigeAblage(art, text, titel) {
+    if (!angaben) return;
+    if (!anzeige) {
+      anzeige = document.createElement('div');
+      anzeige.id = 'ablageStand';
+      anzeige.setAttribute('role', 'status');
+      document.body.appendChild(anzeige);
+    }
+    anzeige.className = art;
+    anzeige.textContent = text;
+    anzeige.title = titel || '';
+  }
+  function ablageMeldung(m) {
+    if (m.zustand === 'abgemeldet') {          // das Passwort wurde geaendert: neu anmelden
+      try { localStorage.removeItem('insoAblage'); } catch (_) { /* privater Modus */ }
+      offen = false;
+      location.reload();
+    } else if (m.zustand === 'laeuft') zeigeAblage('laeuft', 'Wird online gespeichert …');
+    else if (m.zustand === 'aktuell') { offen = false; zeigeAblage('aktuell', 'Online gespeichert', 'Alle Akten liegen verschlüsselt in der Online-Ablage und sind auf jedem Gerät da, auf dem Sie sich anmelden.'); }
+    else if (m.zustand === 'aus') zeigeAblage('aus', 'Keine Verbindung zur Online-Ablage', 'Ihre Änderungen sind auf diesem Gerät gespeichert und werden übertragen, sobald die Verbindung wieder steht. (' + (m.text || '') + ')');
+    else if (m.zustand === 'geholt') geholtHoerer.forEach((f) => f(m.pfade));
+  }
+  if (angaben) {
+    const nachsehen = () => { if (document.visibilityState === 'visible') kern.postMessage({ art: 'abgleich' }); };
+    setInterval(nachsehen, 45000);
+    document.addEventListener('visibilitychange', nachsehen);
+    window.addEventListener('online', nachsehen);
+    window.addEventListener('beforeunload', (e) => { if (offen) { e.preventDefault(); e.returnValue = ''; } });
+  }
   kern.onerror = (e) => { zeige('Das Programm konnte nicht gestartet werden. Bitte die Seite neu laden. (' + (e.message || 'Fehler beim Laden') + ')', true); kaputt(new Error(e.message)); };
   const sende = (nachricht) => new Promise((ok) => { const id = ++nr; wartend.set(id, ok); kern.postMessage(Object.assign({ id }, nachricht)); });
 
@@ -99,6 +136,7 @@ const PORTAL = (() => {
     const pfad = new URL(adresse, 'http://127.0.0.1').href.slice('http://127.0.0.1'.length);       // sauber kodiert, ASCII
     await start.catch(() => {});          // erst die Uebernahme alter Akten abwarten; scheitert der Start, meldet es frage()
     const r = await frage(methode, pfad, kopf['Content-Type'] || kopf['content-type'] || '', koerper || null);
+    if (angaben && methode !== 'GET' && r.ok) offen = true;          // bis die Online-Ablage den Stand hat (Meldung "aktuell")
     if (pfad === '/api/status' && r.ok) return new Response(JSON.stringify(Object.assign(await r.json(), { portal: true })), { headers: { 'Content-Type': 'application/json' } });
     return r;
   };
@@ -177,6 +215,9 @@ const PORTAL = (() => {
 
   return {
     bereit: start,
+    online: !!angaben,
+    beiGeholt(f) { geholtHoerer.push(f); },          // f(pfade): ein anderes Geraet hat diese Dateien geaendert, sie sind jetzt hier
+    abmelden() { try { localStorage.removeItem('insoAblage'); } catch (_) { /* privater Modus */ } offen = false; location.reload(); },
     async sichern() { await start; const m = await sende({ art: 'sichern' }); if (m.fehler) throw new Error(m.fehler); return new Blob([m.daten], { type: 'application/zip' }); },
     async einspielen(datei) { await start; const m = await sende({ art: 'einspielen', daten: await datei.arrayBuffer() }); if (m.fehler) throw new Error(m.fehler); return m.zahl; },
   };

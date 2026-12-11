@@ -1,10 +1,11 @@
 'use strict';
 /* Portal-Kern (Web Worker): hier laeuft das Programm selbst - derselbe Python-Code wie im installierten Programm,
-   ausgefuehrt im Browser (Pyodide). Es gibt keinen Server: Akten, Belege und Unterlagen liegen im Speicher dieses
-   Browsers (IndexedDB) und verlassen das Geraet nicht. Die Seite (portal.js) schickt jede Anfrage der Oberflaeche
-   hierher und bekommt die Antwort des Programms zurueck. */
+   ausgefuehrt im Browser (Pyodide). Einen Rechner im Buero braucht es dafuer nicht.
+   Gespeichert wird zweimal: sofort im Speicher dieses Browsers (IndexedDB) und gleich danach verschluesselt in der
+   Online-Ablage (portal-ablage.js) - so sind die Akten auf jedem Geraet da, auf dem sich das Buero anmeldet.
+   Die Seite (portal.js) schickt jede Anfrage der Oberflaeche hierher und bekommt die Antwort des Programms zurueck. */
 
-importScripts('laufzeit/pyodide/pyodide.js');
+importScripts('laufzeit/pyodide/pyodide.js', 'portal-ablage.js' + self.location.search);
 
 const ABLAGE = '/programm/testzugang';        // Datenordner des Programms in der Betriebsart "Online-Testzugang"
 let py = null, anfrage = null, ocrFertig = null, sichern = null, einspielen = null;
@@ -13,7 +14,12 @@ const melde = (text) => postMessage({ art: 'stand', text });
 // Dateisystem <-> Speicher des Browsers. true: beim Start aus dem Speicher holen, false: Aenderungen hineinschreiben
 const abgleich = (holen) => new Promise((ok, nein) => py.FS.syncfs(holen, (f) => (f ? nein(f) : ok())));
 
+// Die Seite schickt als Erstes die Angaben zur Online-Ablage (Adresse und Schluessel) - oder nichts, wenn es keine gibt
+let startAngaben;
+const gestartet = new Promise((ok) => { startAngaben = ok; });
+
 const bereit = (async () => {
+  const angaben = await gestartet;
   melde('Programm wird geladen …');
   py = await loadPyodide({ indexURL: new URL('laufzeit/pyodide/', self.location.href).href });
   melde('PDF-Bibliothek wird geladen …');
@@ -26,6 +32,11 @@ const bereit = (async () => {
   py.FS.mount(py.FS.filesystems.IDBFS, {}, ABLAGE);
   melde('Ihre Akten werden geöffnet …');
   await abgleich(true);
+  if (angaben) {
+    melde('Ihre Akten werden aus der Online-Ablage geholt …');
+    ABLAGE_ONLINE.einrichten(py.FS, ABLAGE, angaben, () => abgleich(false), postMessage);
+    await ABLAGE_ONLINE.erster();          // ohne Verbindung geht es mit dem Stand dieses Geraets weiter, der Abgleich wird nachgeholt
+  }
   await py.runPythonAsync('import sys\nsys.path.insert(0, "/programm")\nimport portal');
   const portal = py.globals.get('portal');
   anfrage = portal.anfrage; ocrFertig = portal.ocr_fertig; sichern = portal.sichern; einspielen = portal.einspielen;
@@ -49,7 +60,7 @@ async function bearbeite(m) {
     if (m.art === 'anfrage') {
       const { status, kopf, daten } = eineAnfrage(m);
       if (status === 'ocr') return postMessage({ art: 'antwort', id: m.id, ocr: kopf });
-      if (m.methode !== 'GET') await abgleich(false);          // erst antworten, wenn die Aenderung wirklich gespeichert ist
+      if (m.methode !== 'GET') { await abgleich(false); ABLAGE_ONLINE.anstossen(); }          // erst antworten, wenn die Aenderung auf dem Geraet gespeichert ist; die Online-Ablage folgt gleich danach
       const kopie = daten.slice();
       return postMessage({ art: 'antwort', id: m.id, status, kopf, daten: kopie }, [kopie.buffer]);
     }
@@ -60,6 +71,7 @@ async function bearbeite(m) {
     if (m.art === 'einspielen') {
       const zahl = einspielen(new Uint8Array(m.daten));
       await abgleich(false);
+      ABLAGE_ONLINE.anstossen();
       return postMessage({ art: 'antwort', id: m.id, zahl });
     }
   } catch (f) {
@@ -71,4 +83,9 @@ async function bearbeite(m) {
 
 // eine Anfrage nach der anderen: das Programm ist nicht fuer gleichzeitige Zugriffe im selben Speicher gebaut
 let kette = Promise.resolve();
-onmessage = (e) => { kette = kette.then(() => bearbeite(e.data)); };
+onmessage = (e) => {
+  const m = e.data;
+  if (m.art === 'start') return startAngaben(m.ablage || null);
+  if (m.art === 'abgleich') return ABLAGE_ONLINE.anstossen(true);          // die Seite fragt regelmaessig nach Aenderungen anderer Geraete
+  kette = kette.then(() => bearbeite(m));
+};
