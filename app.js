@@ -8,7 +8,7 @@ const STATUS = [['aufnahme', 'Aufnahme'], ['unterlagen', 'Unterlagen fehlen'], [
   ['fertig', 'Antrag fertig'], ['eingereicht', 'Eingereicht'], ['eroeffnet', 'Verfahren eröffnet']];
 const TABS = [['person', 'Person & Gericht'], ['unterlagen', 'Unterlagen'], ['insolvenz', 'Insolvenz & Betrieb'], ['glaeubiger', 'Gläubiger'], ['anschreiben', 'Anschreiben'], ['plan', 'Plan'],
   ['vermoegen', 'Vermögen'], ['einkommen', 'Einkommen & Ausgaben'], ['formulare', 'Formulare']];
-const VERFAHREN = [['verbraucher', 'Verbraucherinsolvenz'], ['regel', 'Regelinsolvenz']];
+const VERFAHREN = [['regel', 'Firmeninsolvenz · Einzelfirma'], ['kapital', 'Firmeninsolvenz · Kapitalgesellschaft'], ['verbraucher', 'Privatinsolvenz']];
 const DRUCK_BILD = '<svg class="knopf-bild" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 8V3h10v5M7 17H5a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M7 14h10v7H7z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>';
 const FORM_KURZ = { antrag: 'Insolvenzantrag', rsb: 'RSB-Antrag', vks: 'Verfahrenskostenstundung', erklaerung: 'Erklaerung-Verhaeltnisse' };
 let K = { wurzel: null, speichern: () => {} };          // woran die Eingabefelder der aktuellen Ansicht haengen
@@ -193,6 +193,72 @@ const karte = (titel, inhalt, hinweis) => `<section class="karte"><h2>${esc(tite
 const raster = (...felder) => `<div class="raster">${felder.join('')}</div>`;
 
 // ---------------------------------------------------------------- Pruefung der Akte
+// ---------------------------------------------------------------- Vertreter eines Gläubigers (Inkasso, Kanzlei)
+// Gespeichert bleibt eine Zeile „Name, Straße, PLZ Ort“ (g.vertreter) – so lesen sie Formulare, Liste und Briefe.
+// Daneben stehen die vier Teile (g.vt), damit jede Angabe ihr eigenes Feld hat und nichts verrutscht.
+const vText = (v) => [String(v.name || '').trim(), String(v.strasse || '').trim(), (String(v.plz || '').trim() + ' ' + String(v.ort || '').trim()).trim()].filter(Boolean).join(', ');
+function vAusText(text) {
+  const t = String(text || '').split(',').map((x) => x.trim()).filter(Boolean), r = { name: '', strasse: '', plz: '', ort: '' };
+  if (!t.length) return r;
+  const m = /^(\d{5})\s+(\S.*)$/.exec(t[t.length - 1]);
+  if (m && t.length > 1) { r.plz = m[1]; r.ort = m[2]; t.pop(); }
+  const s = t[t.length - 1];
+  if (t.length > 1 && (/^\s*(postfach|postf\.|post\s?box|p\.?\s?o\.?\s?box)/i.test(s) || /\D\s?\d+\s?[a-zA-Z]?(\s?[-–/]\s?\d+\s?[a-zA-Z]?)?$/.test(s))) r.strasse = t.pop();
+  r.name = t.join(', ');
+  return r;
+}
+function vTeile(g) {
+  if (!g) return { name: '', strasse: '', plz: '', ort: '' };
+  if (g.vt && vText(g.vt) === String(g.vertreter || '').trim()) return g.vt;
+  return vAusText(g.vertreter);
+}
+function vSetze(g, teile) {
+  g.vt = { name: teile.name || '', strasse: teile.strasse || '', plz: teile.plz || '', ort: teile.ort || '' };
+  g.vertreter = vText(g.vt);
+}
+const glAnschriftDa = (g) => !!(g.strasse && g.ort) && !/^\s*(postfach|postf\.|post\s?box|p\.?\s?o\.?\s?box|pf\.?\s*\d)/i.test(g.strasse);
+// kein Vertreter = in Ordnung; gibt es einen, gehört seine Hausanschrift vollständig dazu
+function vertreterDa(g) {
+  const v = vTeile(g);
+  if (!(v.name || v.strasse || v.plz || v.ort)) return true;
+  return !!(v.name && v.strasse && v.plz && v.ort) && !/^\s*(postfach|postf\.|post\s?box|p\.?\s?o\.?\s?box|pf\.?\s*\d)/i.test(v.strasse);
+}
+// Was bei diesem Gläubiger für die gewählte Art des Antrags noch fehlt
+function glFehlt(a, g) {
+  const m = [];
+  if (!glAnschriftDa(g)) m.push('Anschrift');
+  if (a.verfahren === 'verbraucher') {
+    if (!vertreterDa(g)) m.push('Anschrift des Vertreters');
+    if (!String(g.email || '').trim()) m.push('E-Mail');
+  }
+  return m;
+}
+const glFehltText = (a, g) => { const m = glFehlt(a, g); return m.length ? 'fehlt: ' + m.join(', ') : ''; };
+// die vier Felder des Vertreters; pfad = Gläubiger oder Vorschlag aus einem eingelesenen Schreiben
+function vertreterFelder(pfad, g, o = {}) {
+  const v = vTeile(g), kl = o.unsicher ? ' unsicher' : '', st = o.st ? ' data-st="vertreter"' : '';
+  const f = (label, teil, b, ph) => `<label class="f b${b}${kl}"${st}><span>${esc(label)}</span><input type="text" data-vt="${pfad}" data-teil="${teil}" value="${esc(v[teil])}"${ph ? ` placeholder="${esc(ph)}"` : ''}></label>`;
+  return `<div class="f b12 vt-kopf">Vertreten durch <span>Inkasso oder Kanzlei – nur ausfüllen, wenn ein Vertreter für den Gläubiger auftritt</span></div>
+    ${f('Name des Vertreters', 'name', o.schmal ? 12 : 6)}${f('Straße und Hausnummer (kein Postfach)', 'strasse', o.schmal ? 12 : 6)}
+    ${f('PLZ', 'plz', o.schmal ? 4 : 2)}${f('Ort', 'ort', o.schmal ? 8 : 4)}
+    ${/^\s*(postfach|postf\.|post\s?box|p\.?\s?o\.?\s?box|pf\.?\s*\d)/i.test(v.strasse) ? '<div class="f b12"><ul class="pruef-hinweise" style="margin:0"><li>Beim Vertreter steht ein Postfach – bitte dessen Hausanschrift eintragen.</li></ul></div>' : ''}`;
+}
+// Art des Antrags: der Umschalter oben auf „Person & Gericht“
+const VERF_TEXT = {
+  regel: 'Antrag für natürliche Personen mit Betrieb (Regelinsolvenz). Beim Gläubiger genügt dessen Anschrift.',
+  kapital: 'Für GmbH und UG gilt ein eigener Antragsvordruck. Er ist noch nicht hinterlegt – bis dahin stehen unter „Formulare“ die Vordrucke für natürliche Personen. Restschuldbefreiung und Verfahrenskostenstundung gibt es für eine Gesellschaft nicht.',
+  verbraucher: 'Verbraucherinsolvenz. Beim Gläubiger werden Anschrift, Anschrift des Vertreters (Inkasso, Kanzlei) und E-Mail gebraucht – was fehlt, steht am Gläubiger und unter „Formulare › Noch offen“.',
+};
+function verfahrenKarte(a) {
+  const knopf = (k, titel, unter) => `<button type="button" class="verf-knopf${a.verfahren === k ? ' an' : ''}" data-act="verfahren" data-v="${k}" aria-pressed="${a.verfahren === k}"><b>${titel}</b><span>${unter}</span></button>`;
+  return `<section class="karte"><h2>Art des Insolvenzantrags${a.verfahren ? '' : '<span class="hinweis">bitte wählen</span>'}</h2>
+    <div class="verf">
+      <div class="verf-gruppe"><div class="verf-titel">Firmeninsolvenz</div><div class="verf-reihe">${knopf('regel', 'Einzelfirma', 'Einzelunternehmer, Selbständige')}${knopf('kapital', 'Kapitalgesellschaft', 'GmbH, UG')}</div></div>
+      <div class="verf-gruppe"><div class="verf-titel">Privatinsolvenz</div><div class="verf-reihe">${knopf('verbraucher', 'Privatperson', 'Verbraucher')}</div></div>
+    </div>
+    ${a.verfahren ? `<p class="verf-text">${esc(VERF_TEXT[a.verfahren] || '')}</p>` : ''}</section>`;
+}
+
 function pruefe(a) {
   const offen = [];
   let gesamt = 0;
@@ -202,7 +268,7 @@ function pruefe(a) {
   f(p.strasse && p.plz && p.ort, 'Anschrift des Antragstellers', 'person');
   f(p.geburtsdatum, 'Geburtsdatum', 'person');
   f(p.familienstand, 'Familienstand', 'person');
-  f(a.verfahren, 'Verfahrensart (Verbraucher- oder Regelinsolvenz)', 'person');
+  f(a.verfahren, 'Art des Insolvenzantrags (Einzelfirma, Kapitalgesellschaft oder Privatinsolvenz)', 'person');
   f(a.gericht.ort, 'Zuständiges Amtsgericht', 'person');
   f(a.antrag.datum, 'Datum des Antrags', 'person');
   if (a.antrag.rsb) f(a.rsbFrueher.gestellt, 'Erklärung zu früheren Restschuldbefreiungsanträgen', 'person');
@@ -210,8 +276,13 @@ function pruefe(a) {
   f(a.insolvenz.grund, 'Insolvenzgrund', 'insolvenz');
   f(a.insolvenz.ursachen, 'Ursachen der Insolvenz', 'insolvenz');
   f(gl.length, 'Mindestens ein Gläubiger', 'glaeubiger');
-  const ohneAnschrift = gl.filter((g) => !(g.strasse && g.ort)).length;
+  const ohneAnschrift = gl.filter((g) => !glAnschriftDa(g)).length;
   if (gl.length) f(!ohneAnschrift, `${ohneAnschrift} Gläubiger ohne vollständige Anschrift`, 'glaeubiger');
+  if (gl.length && a.verfahren === 'verbraucher') {          // Privatinsolvenz: auch Vertreter-Anschrift und E-Mail
+    const ohneVt = gl.filter((g) => !vertreterDa(g)).length, ohneMail = gl.filter((g) => !String(g.email || '').trim()).length;
+    f(!ohneVt, `${ohneVt} Gläubiger mit unvollständiger Anschrift des Vertreters`, 'glaeubiger');
+    f(!ohneMail, `${ohneMail} Gläubiger ohne E-Mail-Adresse`, 'glaeubiger');
+  }
   const ohneBetrag = gl.filter((g) => !Z.zahl(g.haupt)).length;
   if (gl.length) f(!ohneBetrag, `${ohneBetrag} Gläubiger ohne Hauptforderung`, 'glaeubiger');
   if (a.eingang.length) f(false, `${a.eingang.length} gelesene Schreiben noch nicht geprüft`, 'glaeubiger');
@@ -344,7 +415,7 @@ function gerichtZeile(a) {
   if (!fuer) return `<p class="gericht-zeile">${knopf}<span>Sobald PLZ und Wohnort des Antragstellers eingetragen sind, wird das zuständige Insolvenzgericht von selbst ermittelt.</span></p>`;
   if (!m || m.fuer !== fuer) return `<p class="gericht-zeile">${knopf}<span>${GERICHT.laeuft ? 'Das zuständige Gericht wird ermittelt …' : ''}</span></p>`;
   const wo = `${esc(m.wohnort)} (${esc(m.sache)})`;
-  const selbst = a.verfahren === 'verbraucher' ? '' : ' Bei selbständiger Tätigkeit an einem anderen Ort ist das Gericht dieses Ortes zuständig (§ 3 InsO).';
+  const selbst = a.verfahren === 'verbraucher' ? '' : (a.verfahren === 'kapital' ? ' Maßgeblich ist der Sitz der Gesellschaft – liegt er an einem anderen Ort, ist das Gericht dieses Ortes zuständig (§ 3 InsO).' : ' Bei selbständiger Tätigkeit an einem anderen Ort ist das Gericht dieses Ortes zuständig (§ 3 InsO).');
   if (m.mehrere && m.mehrere.length) return `<div class="hinweisbox gericht-box"><b>Zuständiges Gericht:</b> ${esc(m.anmerkung)}
     <ul>${m.mehrere.map((g, i) => `<li><b>${esc(g.name)}</b>, ${esc(g.strasse)}, ${esc(g.plzOrt)} – für ${esc(g.fuer)}
       ${gerichtGleich(a.gericht, g) ? '<em>eingetragen</em>' : `<button class="knopf klein" data-act="gerichtNimm" data-i="${i}">Übernehmen</button>`}</li>`).join('')}</ul></div>`;
@@ -403,7 +474,7 @@ function tabPerson(a) {
   const p = a.person;
   const verh = ['verheiratet', 'getrennt', 'lebenspartnerschaft'].includes(p.familienstand);
   const rf = a.rsbFrueher;
-  return ausweisKarte(a) + karte('Antragsteller', raster(
+  return verfahrenKarte(a) + ausweisKarte(a) + karte('Antragsteller', raster(
     feld('Name', 'person.name'), feld('Vorname', 'person.vorname'), feld('Geburtsname', 'person.geburtsname'), feld('Früherer Name', 'person.fruehererName'),
     feld('Geburtsdatum', 'person.geburtsdatum', { typ: 'date' }), feld('Geburtsort', 'person.geburtsort'),
     feld('Familienstand', 'person.familienstand', { typ: 'select', opt: Z.FAMILIENSTAND, neu: true }), feld('Familienstand seit', 'person.familienstandSeit', { typ: 'date' }),
@@ -422,7 +493,6 @@ function tabPerson(a) {
     feld('bei „teilweise“: lfd. Nr. der Gläubigerliste', 'ehegatte.eheSchuldenNr', { b: 4 }),
     feld('Umstände, aus denen sich das ergibt', 'ehegatte.umstaende', { b: 12, typ: 'area', zeilen: 2 })), 'für die Zusatzerklärung zur Verfahrenskostenstundung') : '') +
   karte('Gericht und Antrag', raster(
-    feld('Verfahrensart', 'verfahren', { typ: 'select', opt: VERFAHREN, neu: true }),
     feld('Amtsgericht (Ort)', 'gericht.ort', { ph: 'wird aus der Wohnanschrift ermittelt' }), feld('Straße des Gerichts', 'gericht.strasse'), feld('PLZ und Ort des Gerichts', 'gericht.plzOrt'),
     feld('Aktenzeichen des Gerichts', 'gericht.az', { ph: 'soweit bekannt', b: 2 }),
     feld('Ort der Unterschrift', 'antrag.ort', { ph: 'leer = Wohnort', b: 2 }), feld('Datum des Antrags', 'antrag.datum', { typ: 'date', b: 2 }),
@@ -477,14 +547,16 @@ function tabGlaeubiger(a) {
   const karten = gl.map((g, i) => {
     const p = `glaeubiger.${i}.`;
     return `<details class="gl" data-i="${i}" ${offeneGl.has(i) ? 'open' : ''}>
-      <summary><span class="nr">${i + 1}</span><span class="name" data-out="gl.${i}.name">${esc(g.name || 'Neuer Gläubiger')}</span>
+      <summary><span class="nr">${i + 1}</span><span class="name"><span data-out="gl.${i}.name">${esc(g.name || 'Neuer Gläubiger')}</span><span class="gl-fehlt" data-out="gl.${i}.fehlt">${esc(glFehltText(a, g))}</span></span>
         <span class="grund" data-out="gl.${i}.grund">${esc(g.grund)}</span><span class="betrag" data-out="gl.${i}.summe">${Z.eur(Z.glSumme(g)) || '0,00'} €</span><span class="pfeil">›</span></summary>
       <div class="innen"><div class="raster" style="margin-top:12px">
         ${feld('Name / Firma des Gläubigers', p + 'name', { b: 6, liste: 'glStamm' })}${feld('Aktenzeichen des Gläubigers', p + 'az', { b: 3 })}
         ${feld('Art', p + 'kategorie', { typ: 'select', opt: Z.GL_KATEGORIEN, ohneLeer: true, b: 3 })}
         ${feld('Straße und Hausnummer (kein Postfach)', p + 'strasse', { b: 6 })}${feld('PLZ', p + 'plz', { b: 2 })}${feld('Ort', p + 'ort', { b: 4 })}
         ${istPostfach(g.strasse) ? '<div class="f b12"><ul class="pruef-hinweise" style="margin:0"><li>Hier steht ein Postfach. Für Antrag und Anschreiben wird die Hausanschrift gebraucht – bitte Straße, Hausnummer und die dazugehörige PLZ eintragen.</li></ul></div>' : ''}
-        ${feld('Vertreten durch (Inkasso, Kanzlei)', p + 'vertreter', { b: 8, ph: 'nur wenn ein Vertreter für den Gläubiger auftritt' })}${feld('E-Mail für Anschreiben', p + 'email', { b: 4, ph: 'falls bekannt' })}
+        ${feld('E-Mail für Anschreiben', p + 'email', { b: 6, ph: a.verfahren === 'verbraucher' ? 'wird für die Privatinsolvenz gebraucht' : 'falls bekannt' })}
+        ${vertreterFelder(`glaeubiger.${i}`, g)}
+        ${S.ki.rechercheAktiv && vTeile(g).name && !vertreterDa(g) ? `<div class="f b12"><button class="knopf klein" data-act="kiAnschrift" data-wer="vertreter" data-pfad="glaeubiger.${i}" title="Übertragen wird nur der Name des Vertreters">Anschrift des Vertreters recherchieren</button></div>` : ''}
         ${feld('Forderungsgrund', p + 'grund', { b: 6, ph: 'z. B. Darlehen vom 01.03.2021' })}${feld('Forderung gesichert durch', p + 'sicherheit', { b: 6, ph: 'z. B. Sicherungsübereignung Pkw' })}
         ${feld('Hauptforderung', p + 'haupt', { typ: 'num', b: 2 })}${feld('Zinsen', p + 'zinsen', { typ: 'num', b: 2 })}${feld('Zinsen berechnet bis', p + 'zinsenBis', { typ: 'date', b: 2 })}
         ${feld('Kosten', p + 'kosten', { typ: 'num', b: 2 })}
@@ -584,6 +656,7 @@ function tabFormulare(a) {
   return (pr.offen.length ? `<section class="karte"><h2>Noch offen<span class="hinweis">${pr.offen.length} von ${pr.gesamt} Kernangaben fehlen</span></h2>
       <ul class="offen-liste">${pr.offen.map((o) => `<li><a href="#/akte/${a.id}/${o.tab}">${esc(o.text)}</a></li>`).join('')}</ul></section>`
     : '<div class="infobox">Alle Kernangaben sind erfasst. Die Formulare können erzeugt werden.</div>') +
+    (a.verfahren === 'kapital' ? '<div class="hinweisbox"><b>Kapitalgesellschaft (GmbH, UG):</b> Für die Gesellschaft gilt ein eigener Antragsvordruck. Er ist in diesem Programm noch nicht hinterlegt – die Vordrucke unten sind die für natürliche Personen. Restschuldbefreiung und Verfahrenskostenstundung gibt es für eine Gesellschaft nicht.</div>' : '') +
     (a.verfahren === 'verbraucher' ? '<div class="hinweisbox"><b>Verbraucherinsolvenz:</b> Für den Antrag gilt der amtliche Vordruck für das Verbraucherinsolvenzverfahren. Er ist in diesem Programm noch nicht hinterlegt – die Vordrucke unten sind die der Regelinsolvenz.</div>' : '') +
     (mehr ? `<div class="hinweisbox">Die Anlage 1A des Vordrucks hat nur 10 Zeilen. Eingetragen werden die ersten 10 von ${anzGl} Gläubigern, die vollständige Gläubigerliste wird als eigenes PDF erzeugt und sollte beigefügt werden.</div>` : '') +
     `<div class="kopf" style="margin:18px 0 12px"><h2 style="margin:0">Vordrucke</h2><span class="frei"></span>
@@ -616,7 +689,7 @@ function ausgaben() {
     'gl.gesamt': (Z.eur(Z.glGesamt(a)) || '0,00') + ' €' };
   const pe = (a.eingang || [])[PRUEF.i];
   if (pe) o['pruef.summe'] = (Z.eur(Z.glSumme(pe.vorschlag)) || '0,00') + ' €';
-  a.glaeubiger.forEach((g, i) => { o[`gl.${i}.name`] = g.name || 'Neuer Gläubiger'; o[`gl.${i}.grund`] = g.grund || ''; o[`gl.${i}.summe`] = (Z.eur(Z.glSumme(g)) || '0,00') + ' €'; });
+  a.glaeubiger.forEach((g, i) => { o[`gl.${i}.name`] = g.name || 'Neuer Gläubiger'; o[`gl.${i}.grund`] = g.grund || ''; o[`gl.${i}.fehlt`] = glFehltText(a, g); o[`gl.${i}.summe`] = (Z.eur(Z.glSumme(g)) || '0,00') + ' €'; });
   app.querySelectorAll('[data-out]').forEach((el) => { if (el.dataset.out in o) el.textContent = o[el.dataset.out]; });
 }
 
@@ -848,6 +921,7 @@ const aktionen = {
     S.akten = S.akten.filter((x) => x.id !== a.id);
     location.hash = '#/';
   },
+  verfahren(b) { const a = aktuelleAkte(); a.verfahren = b.dataset.v; speichereAkte(a); zeichne(); gerichtSuchen(a); },
   gerichtSuchen() { const a = aktuelleAkte(); delete a.gericht.amtlich; gerichtSuchen(a, true); gerichtZeigen(a); },
   gerichtNimm(b) {
     const a = aktuelleAkte(), m = a.gericht.amtlich;
@@ -976,9 +1050,9 @@ function pruefAnsicht(a) {
         ${hinweise.length ? `<ul class="pruef-hinweise">${hinweise.map((h) => `<li>${esc(h)}</li>`).join('')}</ul>` : ''}
         <div class="raster">
           ${pf('Gläubiger', 'name', { b: 12, liste: 'glStamm' })}
-          ${pf('Vertreten durch (Inkasso, Kanzlei)', 'vertreter', { b: 12 })}
-          ${pf('Straße und Hausnummer (kein Postfach)', 'strasse', { b: 12 })}${pf('PLZ', 'plz', { b: 4 })}${pf('Ort', 'ort', { b: 8 })}
+          ${pf('Straße und Hausnummer des Gläubigers (kein Postfach)', 'strasse', { b: 12 })}${pf('PLZ', 'plz', { b: 4 })}${pf('Ort', 'ort', { b: 8 })}
           ${pf('E-Mail für Anschreiben', 'email', { b: 12, ph: 'steht im Schreiben keine, bitte nachtragen' })}
+          ${vertreterFelder(`eingang.${i}.vorschlag`, v, { schmal: true, st: true, unsicher: uns.has('vertreter') })}
           ${S.ki.rechercheAktiv ? `<div class="f pruef-recherche"><button class="knopf klein" data-act="kiAnschrift" data-pfad="eingang.${i}.vorschlag">Anschrift im Internet recherchieren</button><span>übertragen wird nur der Name des Gläubigers</span></div>` : ''}
           ${pf('Aktenzeichen des Gläubigers', 'az', { b: 6 })}${pf('Art', 'kategorie', { typ: 'select', opt: Z.GL_KATEGORIEN, ohneLeer: true, b: 6 })}
           ${pf('Forderungsgrund', 'grund', { b: 12 })}
@@ -1103,6 +1177,7 @@ Object.assign(aktionen, {
     const a = aktuelleAkte(), e = a.eingang[PRUEF.i], v = e.vorschlag;
     if (!String(v.name || '').trim()) return toast('Bitte zuerst den Namen des Gläubigers eintragen.', true);
     if (istPostfach(v.strasse)) return toast('Ein Postfach wird nicht übernommen. Bitte die Hausanschrift eintragen (Straße, Hausnummer, PLZ) oder das Feld leer lassen.', true);
+    if (istPostfach(vTeile(v).strasse)) return toast('Beim Vertreter steht ein Postfach. Bitte dessen Hausanschrift eintragen oder das Feld leer lassen.', true);
     const ziel = b.dataset.ziel !== undefined ? +b.dataset.ziel : -1;
     let antwort = false;
     if (ziel >= 0) {
@@ -1113,6 +1188,7 @@ Object.assign(aktionen, {
       Object.keys(v).forEach((k) => {
         if (betraege.includes(k) ? neuerStand : (v[k] !== '' && v[k] !== false && !(k === 'kategorie' && v[k] === 'sonstige'))) g[k] = v[k];
       });
+      if (String(v.vertreter || '').trim()) vSetze(g, vTeile(v));
       g.beleg = e.beleg;
       if (g.erst && !g.antwort) { g.antwort = heute(); antwort = true; }
       offeneGl.add(ziel);
@@ -1358,8 +1434,8 @@ function briefKurz(a) {
 
 // Tritt ein Inkassobuero oder eine Kanzlei mit Anschrift fuer den Glaeubiger auf, geht der Brief dorthin
 function briefEmpfaenger(g) {
-  const v = String(g.vertreter || '').split(',').map((x) => x.trim()).filter(Boolean);
-  if (v.length >= 3 && /^\d{5}\s+\S/.test(v[v.length - 1])) return v;
+  const v = vTeile(g);
+  if (v.name && v.strasse && v.plz && v.ort && !istPostfach(v.strasse)) return [v.name, v.strasse, (v.plz + ' ' + v.ort).trim()];
   return [g.name, g.strasse, Z.plzOrt(g)].map((x) => String(x || '').trim()).filter(Boolean);
 }
 function briefFuer(a, g, art) {
@@ -1812,9 +1888,10 @@ Object.assign(aktionen, {
   },
   // Anschrift eines Glaeubigers im Internet nachschlagen; data-pfad zeigt auf den Glaeubiger oder den Vorschlag
   async kiAnschrift(b) {
-    const wurzel = K.wurzel, speichern = K.speichern, pfad = b.dataset.pfad, ziel = hole(wurzel, pfad);
+    const wurzel = K.wurzel, speichern = K.speichern, pfad = b.dataset.pfad, eintrag = hole(wurzel, pfad), vertr = b.dataset.wer === 'vertreter';
+    const ziel = vertr ? Object.assign({}, vTeile(eintrag)) : eintrag;
     const name = String((ziel && ziel.name) || '').trim();
-    if (!name) return toast('Bitte zuerst den Namen des Gläubigers eintragen.', true);
+    if (!name) return toast(vertr ? 'Bitte zuerst den Namen des Vertreters eintragen.' : 'Bitte zuerst den Namen des Gläubigers eintragen.', true);
     const frage = { name, ort: ziel.strasse ? '' : (ziel.ort || '') }, beschriftung = b.textContent;
     b.disabled = true; b.textContent = 'Suche läuft …';
     try {
@@ -1824,11 +1901,12 @@ Object.assign(aktionen, {
         r = await (await api('POST', '/api/ki/anschrift', Object.assign({ privatOk: true }, frage))).json();
       }
       if (!r.gefunden) return toast('Keine belegte Anschrift gefunden. ' + (r.anmerkung || ''), true);
-      if (hole(wurzel, pfad) !== ziel) return;          // inzwischen entfernt oder umsortiert
+      if (hole(wurzel, pfad) !== eintrag) return;          // inzwischen entfernt oder umsortiert
       const neu = Z.zeile(r.strasse, Z.plzOrt(r)), bisher = Z.zeile(ziel.strasse, Z.plzOrt(ziel));
       if (bisher && bisher !== neu && !confirm(`Bisher eingetragen:\n${bisher}\n\nGefunden auf ${r.quelle}:\n${neu}\n\nDie Anschrift ersetzen?`)) return;
       Object.assign(ziel, { strasse: r.strasse, plz: r.plz, ort: r.ort });
-      const pm = /^eingang\.(\d+)\.vorschlag$/.exec(pfad);
+      if (vertr) vSetze(eintrag, ziel);
+      const pm = vertr ? null : /^eingang\.(\d+)\.vorschlag$/.exec(pfad);
       if (pm) {
         const e = wurzel.eingang[+pm[1]], teile = ['strasse', 'plz', 'ort'];
         e.unsicher = [...new Set([...(e.unsicher || []), ...teile])];
@@ -2483,6 +2561,20 @@ app.addEventListener('keydown', (e) => {
 app.addEventListener('input', (e) => {
   const t = e.target;
   if (t.dataset.f !== undefined) return formularEingabe(t);
+  if (t.dataset.vt !== undefined) {          // eines der vier Felder des Vertreters
+    const g = hole(K.wurzel, t.dataset.vt);
+    if (!g) return;
+    vSetze(g, Object.assign({}, vTeile(g), { [t.dataset.teil]: t.value }));
+    const pm = /^eingang\.(\d+)\.vorschlag$/.exec(t.dataset.vt);
+    if (pm) {
+      const e = K.wurzel.eingang[+pm[1]];
+      e.unsicher = (e.unsicher || []).filter((k) => k !== 'vertreter');
+      app.querySelectorAll('label[data-st="vertreter"]').forEach((l) => l.classList.remove('unsicher'));
+    }
+    K.speichern();
+    ausgaben();
+    return;
+  }
   if (t.dataset.p !== undefined) {
     setze(K.wurzel, t.dataset.p, t.type === 'checkbox' ? t.checked : t.value);
     const pm = /^eingang\.(\d+)\.vorschlag\.(\w+)$/.exec(t.dataset.p);

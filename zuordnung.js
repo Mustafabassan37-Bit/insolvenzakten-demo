@@ -36,7 +36,7 @@ const Z = (() => {
   const glListe = (a) => (a.glaeubiger || []).filter((g) => (g.name || '').trim() || glSumme(g));
   const glGesamt = (a) => summe(glListe(a), glSumme);
   // im Vordruck ist wenig Platz: vom Vertreter nur der Name, in der eigenen Liste die volle Angabe
-  const glAnschrift = (g, voll) => zeile(g.name, g.strasse, plzOrt(g)) + (g.vertreter ? '; vertr. d. ' + (voll ? g.vertreter : String(g.vertreter).split(',')[0]) : '');
+  const glAnschrift = (g, voll) => zeile(g.name, g.strasse, plzOrt(g)) + (g.vertreter ? '; vertr. d. ' + (voll ? g.vertreter : ((g.vt && g.vt.name) || String(g.vertreter).split(',')[0])) : '');
   const ortDatum = (a) => zeile(a.antrag.ort || a.person.ort, datum(a.antrag.datum));
 
   const FAMILIENSTAND = [['ledig', 'ledig'], ['verheiratet', 'verheiratet'], ['lebenspartnerschaft', 'eingetragene Lebenspartnerschaft'],
