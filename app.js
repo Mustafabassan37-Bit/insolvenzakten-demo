@@ -329,6 +329,76 @@ function aktenKopf(a, tab) {
   </div>`;
 }
 
+// ---------------------------------------------------------------- Zuständiges Insolvenzgericht
+// Aus PLZ und Wohnort des Antragstellers; gefragt wird das amtliche Orts- und Gerichtsverzeichnis der Justiz (gericht.py).
+// Das Ergebnis wird in der Akte gemerkt (gericht.amtlich), damit je Anschrift nur einmal gefragt wird.
+const GERICHT = { laeuft: '', fehl: new Set() };
+const gerichtFuer = (a) => {
+  const plz = String(a.person.plz || '').replace(/\D/g, ''), ort = String(a.person.ort || '').trim();
+  return plz.length === 5 && ort.length >= 2 ? `${plz}|${ort.toLowerCase()}|${a.verfahren === 'verbraucher' ? 'verbraucher' : 'regel'}` : '';
+};
+const gerichtGleich = (x, y) => ['ort', 'strasse', 'plzOrt'].every((k) => String((x || {})[k] || '').trim().replace(/\s+/g, ' ').toLowerCase() === String((y || {})[k] || '').trim().replace(/\s+/g, ' ').toLowerCase());
+function gerichtZeile(a) {
+  const m = a.gericht.amtlich, fuer = gerichtFuer(a);
+  const knopf = `<button class="knopf klein" data-act="gerichtSuchen">Gericht aus der Wohnanschrift ermitteln</button>`;
+  if (!fuer) return `<p class="gericht-zeile">${knopf}<span>Sobald PLZ und Wohnort des Antragstellers eingetragen sind, wird das zuständige Insolvenzgericht von selbst ermittelt.</span></p>`;
+  if (!m || m.fuer !== fuer) return `<p class="gericht-zeile">${knopf}<span>${GERICHT.laeuft ? 'Das zuständige Gericht wird ermittelt …' : ''}</span></p>`;
+  const wo = `${esc(m.wohnort)} (${esc(m.sache)})`;
+  const selbst = a.verfahren === 'verbraucher' ? '' : ' Bei selbständiger Tätigkeit an einem anderen Ort ist das Gericht dieses Ortes zuständig (§ 3 InsO).';
+  if (m.mehrere && m.mehrere.length) return `<div class="hinweisbox gericht-box"><b>Zuständiges Gericht:</b> ${esc(m.anmerkung)}
+    <ul>${m.mehrere.map((g, i) => `<li><b>${esc(g.name)}</b>, ${esc(g.strasse)}, ${esc(g.plzOrt)} – für ${esc(g.fuer)}
+      ${gerichtGleich(a.gericht, g) ? '<em>eingetragen</em>' : `<button class="knopf klein" data-act="gerichtNimm" data-i="${i}">Übernehmen</button>`}</li>`).join('')}</ul></div>`;
+  if (!m.gefunden) return `<div class="hinweisbox gericht-box"><b>Zuständiges Gericht:</b> ${esc(m.anmerkung || 'nicht gefunden')} ${knopf}</div>`;
+  if (gerichtGleich(a.gericht, m)) return `<p class="gericht-zeile ok"><span>✓ Zuständig für ${wo} laut ${esc(m.quelle)}: <b>${esc(m.name)}</b>.${selbst}</span>${knopf}</p>`;
+  return `<div class="hinweisbox gericht-box">Für ${wo} ist laut ${esc(m.quelle)} das <b>${esc(m.name)}</b> zuständig (${esc(m.strasse)}, ${esc(m.plzOrt)}) –
+    eingetragen ist etwas anderes.${selbst} <button class="knopf klein haupt" data-act="gerichtNimm">Übernehmen</button></div>`;
+}
+// Felder und Hinweiszeile an Ort und Stelle auffrischen - ohne die Seite neu zu zeichnen, falls gerade jemand tippt
+function gerichtZeigen(a) {
+  if (aktuelleAkte() !== a) return;
+  for (const k of ['ort', 'strasse', 'plzOrt']) {
+    const el = app.querySelector(`[data-p="gericht.${k}"]`);
+    if (el && el !== document.activeElement && el.value !== (a.gericht[k] || '')) el.value = a.gericht[k] || '';
+  }
+  const z = document.getElementById('gerichtZeile');
+  if (z) z.innerHTML = gerichtZeile(a);
+}
+function gerichtEintragen(a, g) {
+  Object.assign(a.gericht, { ort: g.ort, strasse: g.strasse, plzOrt: g.plzOrt });
+  speichereAkte(a);
+  gerichtZeigen(a);
+}
+async function gerichtSuchen(a, vonHand) {
+  const fuer = gerichtFuer(a);
+  if (!fuer) { if (vonHand) toast('Bitte zuerst PLZ und Wohnort des Antragstellers eintragen.', true); return; }
+  const marke = a.id + '|' + fuer;
+  if (GERICHT.laeuft === marke || (!vonHand && GERICHT.fehl.has(marke))) return;
+  GERICHT.laeuft = marke;
+  const vorher = a.gericht.amtlich;
+  try {
+    const r = await (await api('POST', '/api/gericht', { plz: a.person.plz, ort: a.person.ort, verfahren: a.verfahren })).json();
+    if (gerichtFuer(a) !== fuer) return;          // die Anschrift wurde inzwischen geändert
+    GERICHT.fehl.delete(marke);
+    a.gericht.amtlich = { fuer, gefunden: !!r.gefunden, name: r.name, ort: r.ort, strasse: r.strasse, plzOrt: r.plzOrt, wohnort: r.fuer, sache: r.sache, quelle: r.quelle, anmerkung: r.anmerkung, mehrere: r.mehrere || [] };
+    // Von selbst eintragen, solange niemand von Hand ein anderes Gericht gewählt hat: Felder leer, noch die Vorgabe des
+    // Büros oder das Gericht einer früheren Abfrage. Sonst erscheint ein Hinweis mit „Übernehmen“.
+    const st = S.einst.standard || {}, g = a.gericht;
+    const leer = !g.ort && !g.strasse && !g.plzOrt;
+    const vorgabe = gerichtGleich(g, { ort: st.gerichtOrt, strasse: st.gerichtStrasse, plzOrt: st.gerichtPlzOrt });
+    const alt = vorher && vorher.gefunden && gerichtGleich(g, vorher);
+    if (r.gefunden && !gerichtGleich(g, r) && (leer || vorgabe || alt)) {
+      Object.assign(g, { ort: r.ort, strasse: r.strasse, plzOrt: r.plzOrt });
+      toast(`Zuständiges Gericht eingetragen: ${r.name}.`);
+    } else if (vonHand) toast(r.gefunden ? (gerichtGleich(g, r) ? `Das eingetragene Gericht stimmt: ${r.name}.` : `Zuständig ist laut Gerichtsverzeichnis: ${r.name}.`) : (r.anmerkung || 'Kein Gericht gefunden.'), !r.gefunden && !(r.mehrere || []).length);
+    speichereAkte(a);
+  } catch (e) {
+    GERICHT.fehl.add(marke);          // ohne Verbindung nicht bei jedem Öffnen der Seite neu versuchen
+    if (vonHand) toast('Gericht nicht ermittelt: ' + e.message, true);
+  } finally {
+    GERICHT.laeuft = '';
+    gerichtZeigen(a);
+  }
+}
 function tabPerson(a) {
   const p = a.person;
   const verh = ['verheiratet', 'getrennt', 'lebenspartnerschaft'].includes(p.familienstand);
@@ -353,12 +423,13 @@ function tabPerson(a) {
     feld('Umstände, aus denen sich das ergibt', 'ehegatte.umstaende', { b: 12, typ: 'area', zeilen: 2 })), 'für die Zusatzerklärung zur Verfahrenskostenstundung') : '') +
   karte('Gericht und Antrag', raster(
     feld('Verfahrensart', 'verfahren', { typ: 'select', opt: VERFAHREN, neu: true }),
-    feld('Amtsgericht (Ort)', 'gericht.ort', { ph: 'z. B. Köln' }), feld('Straße / Postfach des Gerichts', 'gericht.strasse'), feld('PLZ und Ort des Gerichts', 'gericht.plzOrt'),
+    feld('Amtsgericht (Ort)', 'gericht.ort', { ph: 'wird aus der Wohnanschrift ermittelt' }), feld('Straße des Gerichts', 'gericht.strasse'), feld('PLZ und Ort des Gerichts', 'gericht.plzOrt'),
     feld('Aktenzeichen des Gerichts', 'gericht.az', { ph: 'soweit bekannt', b: 2 }),
     feld('Ort der Unterschrift', 'antrag.ort', { ph: 'leer = Wohnort', b: 2 }), feld('Datum des Antrags', 'antrag.datum', { typ: 'date', b: 2 }),
     feld('Weitere Unterlagen werden überreicht', 'antrag.unterlagen', { b: 6 }),
     feld('Antrag auf Restschuldbefreiung', 'antrag.rsb', { typ: 'check', neu: true }), feld('Abtretungserklärung beifügen', 'antrag.abtretung', { typ: 'check' }),
-    feld('Verfahrenskostenstundung beantragen', 'antrag.stundung', { typ: 'check', neu: true }), feld('Büro als Verfahrensbevollmächtigten eintragen', 'antrag.bevollmaechtigt', { typ: 'check' }))) +
+    feld('Verfahrenskostenstundung beantragen', 'antrag.stundung', { typ: 'check', neu: true }), feld('Büro als Verfahrensbevollmächtigten eintragen', 'antrag.bevollmaechtigt', { typ: 'check' }))
+    + `<div id="gerichtZeile">${gerichtZeile(a)}</div>`) +
   (a.antrag.rsb ? karte('Frühere Anträge auf Restschuldbefreiung', raster(
     feld('Früher bereits RSB beantragt', 'rsbFrueher.gestellt', { typ: 'select', opt: [['nein', 'nein, bisher nicht'], ['ja', 'ja']], neu: true }),
     ...(rf.gestellt === 'ja' ? [feld('Datum, Aktenzeichen, Gericht', 'rsbFrueher.gestelltAngaben', { b: 6 }),
@@ -532,6 +603,7 @@ function ansichtAkte(a, tab) {
     (tab === 'person' ? `<p style="text-align:right"><button class="knopf leer" data-act="akteWeg">Akte löschen</button></p>` : ''), a, tab);
   ausgaben();
   if (tab === 'unterlagen') ulGesehen(a);
+  if (tab === 'person' && gerichtFuer(a) && (!a.gericht.amtlich || a.gericht.amtlich.fuer !== gerichtFuer(a))) gerichtSuchen(a);
   if (tab === 'glaeubiger' && a.eingang.length) pruefZeige('name');
 }
 
@@ -775,6 +847,13 @@ const aktionen = {
     await api('DELETE', '/api/akten/' + a.id);
     S.akten = S.akten.filter((x) => x.id !== a.id);
     location.hash = '#/';
+  },
+  gerichtSuchen() { const a = aktuelleAkte(); delete a.gericht.amtlich; gerichtSuchen(a, true); gerichtZeigen(a); },
+  gerichtNimm(b) {
+    const a = aktuelleAkte(), m = a.gericht.amtlich;
+    if (!m) return;
+    gerichtEintragen(a, b.dataset.i !== undefined ? m.mehrere[+b.dataset.i] : m);
+    toast('Gericht übernommen.');
   },
   pdf(b) { pdfLaden(aktuelleAkte(), b.dataset.fid); },
   druck(b) {
@@ -1645,10 +1724,10 @@ function ansichtEinstellungen() {
       feld('Amtsgericht (Ort)', 'standard.gerichtOrt'), feld('Straße / Postfach des Gerichts', 'standard.gerichtStrasse'),
       feld('PLZ und Ort des Gerichts', 'standard.gerichtPlzOrt'), feld('Ort der Unterschrift', 'standard.ort'))) +
     `<section class="karte"><h2>Ablage</h2><p style="margin:0;color:var(--leise)">${S.status.test
-        ? 'Das Programm läuft vollständig in diesem Browser auf Ihrem eigenen Gerät, gelesen und gerechnet wird nur dort. Akten, Schreiben und Unterlagen werden zusätzlich verschlüsselt in der Online-Ablage gespeichert und sind auf jedem Gerät da, auf dem Sie sich anmelden. Der Schlüssel entsteht aus Ihrem Passwort und verlässt den Browser nicht. Erzeugte PDF-Dateien landen im Download-Ordner. Nur wenn unten die Suche nach Anschriften eingeschaltet ist, geht dafür der Name eines Gläubigers an die KI.'
+        ? 'Das Programm läuft vollständig in diesem Browser auf Ihrem eigenen Gerät, gelesen und gerechnet wird nur dort. Akten, Schreiben und Unterlagen werden zusätzlich verschlüsselt in der Online-Ablage gespeichert und sind auf jedem Gerät da, auf dem Sie sich anmelden. Der Schlüssel entsteht aus Ihrem Passwort und verlässt den Browser nicht. Erzeugte PDF-Dateien landen im Download-Ordner. Nur wenn unten die Suche nach Anschriften eingeschaltet ist, geht dafür der Name eines Gläubigers an die KI. Für das zuständige Gericht werden Postleitzahl und Wohnort beim Gerichtsverzeichnis der Justiz abgefragt.'
         : S.status.online
         ? 'Im eigenen Büro läuft das Programm nur auf dem eigenen Rechner und überträgt nichts ins Internet, solange die KI-Unterstützung ausgeschaltet ist. Nur diese Vorführung ist online erreichbar.'
-        : 'Das Programm läuft nur auf diesem Rechner und überträgt nichts ins Internet, solange die KI-Unterstützung ausgeschaltet ist.'}</p></section>` + (typeof portalKarte === 'function' ? portalKarte() : '') + briefKarte() + pfKarte() + kiKarte());
+        : 'Das Programm läuft nur auf diesem Rechner und überträgt nichts ins Internet, solange die KI-Unterstützung ausgeschaltet ist. Einzige Ausnahme: Für das zuständige Gericht werden Postleitzahl und Wohnort beim Gerichtsverzeichnis der Justiz abgefragt.'}</p></section>` + (typeof portalKarte === 'function' ? portalKarte() : '') + briefKarte() + pfKarte() + kiKarte());
 }
 
 // ---------------------------------------------------------------- KI-Unterstuetzung (freiwillig, eigener Schluessel des Bueros)
@@ -2426,6 +2505,7 @@ app.addEventListener('change', (e) => {
   if (t.id === 'schreiben' || t.id === 'kamera') { const dateien = [...t.files]; t.value = ''; leseEin(dateien); return; }
   if (t.id === 'kiRecherche' || t.id === 'kiLesen') return kiSchalter(t);
   if (t.dataset.p === undefined) return;
+  if (['person.plz', 'person.ort', 'verfahren'].includes(t.dataset.p) && K.wurzel && K.wurzel.gericht) gerichtSuchen(K.wurzel);
   if (t.classList.contains('num')) {
     const n = Z.zahl(t.value);
     if (n !== null) { t.value = Z.eur(n); setze(K.wurzel, t.dataset.p, t.value); K.speichern(); ausgaben(); }

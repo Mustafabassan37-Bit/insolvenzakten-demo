@@ -457,6 +457,13 @@ table.aw-tab thead th { padding-top: 7px; padding-bottom: 7px; }
 .druck-knoepfe { gap: 8px; flex-wrap: wrap; }
 .druck-knoepfe .knopf { min-height: 44px; padding-left: 18px; padding-right: 18px; display: inline-flex; align-items: center; }
 
+/* Zustaendiges Gericht */
+.gericht-zeile { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 12px 0 0; font-size: 13px; color: var(--leise); }
+.gericht-zeile.ok span { color: var(--text, inherit); }
+.gericht-box { margin: 12px 0 0; }
+.gericht-box ul { margin: 8px 0 0; padding-left: 18px; }
+.gericht-box li + li { margin-top: 6px; }
+
 /* ---- nur Portal: Bilder, die das Programm im Browser erst erzeugt, sollen bis dahin kein Platzhalter-Symbol zeigen */
 img[data-api]:not([src]) { visibility: hidden; }
 /* ---- nur Portal: Anzeige, ob alles in der Online-Ablage liegt */

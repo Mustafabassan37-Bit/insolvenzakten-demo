@@ -40,6 +40,7 @@ const bereit = (async () => {
   // Mit Online-Ablage kann das Programm Anschriften im Internet nachschlagen lassen: Die Ablage haelt den KI-Schluessel
   // des Bueros und fuehrt die Suche aus (ki.py, FERN). Das Programm ruft dafuer KI_RUF.
   self.KI_RUF = (methode, pfad, koerper) => ABLAGE_ONLINE.ki(methode, pfad, koerper);
+  self.ABLAGE_RUF = self.KI_RUF;          // derselbe Weg fuer die Suche nach dem zustaendigen Gericht (gericht.py)
   await py.runPythonAsync('import os, sys\n' + (angaben ? 'os.environ["INSO_KI_FERN"] = "1"\n' : '') + 'sys.path.insert(0, "/programm")\nimport portal');
   const portal = py.globals.get('portal');
   anfrage = portal.anfrage; ocrFertig = portal.ocr_fertig; sichern = portal.sichern; einspielen = portal.einspielen;
