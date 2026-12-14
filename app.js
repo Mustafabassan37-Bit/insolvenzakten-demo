@@ -410,7 +410,8 @@ function tabGlaeubiger(a) {
       <div class="innen"><div class="raster" style="margin-top:12px">
         ${feld('Name / Firma des Gläubigers', p + 'name', { b: 6, liste: 'glStamm' })}${feld('Aktenzeichen des Gläubigers', p + 'az', { b: 3 })}
         ${feld('Art', p + 'kategorie', { typ: 'select', opt: Z.GL_KATEGORIEN, ohneLeer: true, b: 3 })}
-        ${feld('Straße / Postfach', p + 'strasse', { b: 6 })}${feld('PLZ', p + 'plz', { b: 2 })}${feld('Ort', p + 'ort', { b: 4 })}
+        ${feld('Straße und Hausnummer (kein Postfach)', p + 'strasse', { b: 6 })}${feld('PLZ', p + 'plz', { b: 2 })}${feld('Ort', p + 'ort', { b: 4 })}
+        ${istPostfach(g.strasse) ? '<div class="f b12"><ul class="pruef-hinweise" style="margin:0"><li>Hier steht ein Postfach. Für Antrag und Anschreiben wird die Hausanschrift gebraucht – bitte Straße, Hausnummer und die dazugehörige PLZ eintragen.</li></ul></div>' : ''}
         ${feld('Vertreten durch (Inkasso, Kanzlei)', p + 'vertreter', { b: 8, ph: 'nur wenn ein Vertreter für den Gläubiger auftritt' })}${feld('E-Mail für Anschreiben', p + 'email', { b: 4, ph: 'falls bekannt' })}
         ${feld('Forderungsgrund', p + 'grund', { b: 6, ph: 'z. B. Darlehen vom 01.03.2021' })}${feld('Forderung gesichert durch', p + 'sicherheit', { b: 6, ph: 'z. B. Sicherungsübereignung Pkw' })}
         ${feld('Hauptforderung', p + 'haupt', { typ: 'num', b: 2 })}${feld('Zinsen', p + 'zinsen', { typ: 'num', b: 2 })}${feld('Zinsen berechnet bis', p + 'zinsenBis', { typ: 'date', b: 2 })}
@@ -739,11 +740,13 @@ function stamm() {
   const m = new Map();
   S.akten.forEach((a) => (a.glaeubiger || []).forEach((g) => {
     const k = normName(g.name);
-    if (k.length < 3 || !(g.strasse || g.ort)) return;
+    if (k.length < 3 || !(g.strasse || g.ort) || istPostfach(g.strasse)) return;
     m.set(k, { name: String(g.name).trim(), strasse: g.strasse || '', plz: g.plz || '', ort: g.ort || '', kategorie: g.kategorie || 'sonstige' });
   }));
   return m;
 }
+// Ein Postfach ist keine Anschrift für die Akte (gleiche Regel wie erkennung.ist_postfach)
+const istPostfach = (text) => /^\s*(postfach|postf\.|post\s?box|p\.?\s?o\.?\s?box|pf\.?\s*\d)/i.test(String(text || ''));
 function findeDublette(a, v) {
   const n = normName(v.name), az = String(v.az || '').replace(/\s/g, '').toLowerCase();
   return a.glaeubiger.findIndex((g) => {
@@ -779,6 +782,7 @@ function pruefAnsicht(a) {
   if (!n) return '';
   PRUEF.i = Math.min(Math.max(0, PRUEF.i), n - 1);
   const i = PRUEF.i, e = a.eingang[i], v = e.vorschlag, p = `eingang.${i}.vorschlag.`;
+  if (v.email === undefined) v.email = '';          // Schreiben, die vor der E-Mail-Erkennung gelesen wurden
   const seiten = (e.seiten || []).length || 1;
   PRUEF.seite = Math.min(Math.max(1, PRUEF.seite), seiten);
   const uns = new Set(e.unsicher || []);
@@ -804,7 +808,8 @@ function pruefAnsicht(a) {
         <div class="raster">
           ${pf('Gläubiger', 'name', { b: 12, liste: 'glStamm' })}
           ${pf('Vertreten durch (Inkasso, Kanzlei)', 'vertreter', { b: 12 })}
-          ${pf('Straße / Postfach', 'strasse', { b: 12 })}${pf('PLZ', 'plz', { b: 4 })}${pf('Ort', 'ort', { b: 8 })}
+          ${pf('Straße und Hausnummer (kein Postfach)', 'strasse', { b: 12 })}${pf('PLZ', 'plz', { b: 4 })}${pf('Ort', 'ort', { b: 8 })}
+          ${pf('E-Mail für Anschreiben', 'email', { b: 12, ph: 'steht im Schreiben keine, bitte nachtragen' })}
           ${S.ki.rechercheAktiv ? `<div class="f pruef-recherche"><button class="knopf klein" data-act="kiAnschrift" data-pfad="eingang.${i}.vorschlag">Anschrift im Internet recherchieren</button><span>übertragen wird nur der Name des Gläubigers</span></div>` : ''}
           ${pf('Aktenzeichen des Gläubigers', 'az', { b: 6 })}${pf('Art', 'kategorie', { typ: 'select', opt: Z.GL_KATEGORIEN, ohneLeer: true, b: 6 })}
           ${pf('Forderungsgrund', 'grund', { b: 12 })}
@@ -928,6 +933,7 @@ Object.assign(aktionen, {
   pruefNimm(b) {
     const a = aktuelleAkte(), e = a.eingang[PRUEF.i], v = e.vorschlag;
     if (!String(v.name || '').trim()) return toast('Bitte zuerst den Namen des Gläubigers eintragen.', true);
+    if (istPostfach(v.strasse)) return toast('Ein Postfach wird nicht übernommen. Bitte die Hausanschrift eintragen (Straße, Hausnummer, PLZ) oder das Feld leer lassen.', true);
     const ziel = b.dataset.ziel !== undefined ? +b.dataset.ziel : -1;
     let antwort = false;
     if (ziel >= 0) {
@@ -1893,7 +1899,7 @@ function vorfuehrAkten() {
   a2.glaeubiger = [
     gl('Musterbank AG', 'Bankplatz 1', '10000', 'Beispielstadt', 'Ratenkredit vom 02.05.2021', '14.800,00', '1.236,40', '', { tituliert: true, az: 'KR-2021-55871' }),
     gl('Direktkredit Nord GmbH', 'Kaistraße 9', '20000', 'Beispielhafen', 'Dispositionskredit Girokonto', '4.950,00', '612,15', '45,00', { az: '700-118-442' }),
-    gl('Inkasso Beispiel GmbH', 'Postfach 10 00', '30000', 'Musterhausen', 'Forderung Versandhandel, abgetreten', '2.310,90', '188,20', '214,60', { tituliert: true, az: 'IK-2024-090133' }),
+    gl('Inkasso Beispiel GmbH', 'Forderungsweg 4', '30000', 'Musterhausen', 'Forderung Versandhandel, abgetreten', '2.310,90', '188,20', '214,60', { tituliert: true, az: 'IK-2024-090133' }),
     gl('Mobilfunk Muster GmbH', 'Funkallee 3', '40000', 'Musterburg', 'Mobilfunkvertrag, Schlussrechnung', '1.142,35', '', '62,50', { az: 'V-88120045' }),
     gl('Stadtwerke Musterstadt', 'Energieallee 9', '12345', 'Musterstadt', 'Strom- und Gasabrechnung 2023/2024', '1.876,12', '54,00', '40,00', { az: '300551207' }),
     gl('Möbelhaus Beispiel KG', 'Gewerbepark 14', '12340', 'Musterburg', 'Ratenkauf Küche', '3.480,00', '201,70', ''),
