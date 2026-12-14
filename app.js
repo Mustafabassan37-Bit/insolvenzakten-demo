@@ -2016,23 +2016,26 @@ function kiKarte() {
       <span><b>Fehlende Anschriften im Internet recherchieren</b>Übertragen wird nur der Name des Gläubigers und, falls bekannt, sein Ort – keine Angaben zum Mandanten.
         Namen von Mandanten werden nie gesucht, Privatpersonen nur nach Rückfrage. Die gefundene Anschrift erscheint mit Quelle als Vorschlag zum Prüfen.
         Gesucht wird immer die Hausanschrift, nie ein Postfach.</span></label>`;
-  if (fern) return `<section class="karte" id="kiKarte"><h2>KI-Unterstützung<span class="hinweis">freiwillig · für die Suche nach Anschriften</span></h2>
-    <p class="ki-text">Mit einem eigenen API-Schlüssel von Anthropic (console.anthropic.com) schlägt das Programm fehlende Anschriften von Gläubigern im Internet nach –
-      beim Einlesen eines Schreibens von selbst und auf Knopfdruck beim Gläubiger. Abgerechnet wird nach Verbrauch direkt zwischen Ihnen und Anthropic.
-      Verwendet wird das günstigste Claude-Modell (Haiku 5.5): Eine Recherche kostet geschätzt 1 bis 4 US-Cent, vor allem für die Websuche (1 Cent je Suche).</p>
-    ${zeile}${schalterRecherche}
+  const schalterLesen = `<label class="ki-schalter"><input type="checkbox" id="kiLesen" ${k.lesen ? 'checked' : ''}>
+      <span><b>Schreiben zusätzlich von der KI lesen lassen</b>Die KI liest jedes eingescannte Schreiben selbst und erkennt Gläubiger, Anschrift, Vertreter, Aktenzeichen und Beträge
+        deutlich zuverlässiger als die Texterkennung ${fern ? 'im Browser' : 'des Programms'} – auch bei schrägen Scans, Kleingedrucktem und ungewohnten Layouts. Abweichungen zur eigenen Erkennung werden markiert.
+        <em>Dabei wird das vollständige Schreiben an Anthropic übertragen – mit Name, Anschrift und Schulden des Mandanten.</em>
+        Nur einschalten, wenn ein Vertrag zur Auftragsverarbeitung mit Anthropic besteht und es mit Ihrer Verschwiegenheitspflicht vereinbar ist.</span></label>`;
+  if (fern) return `<section class="karte" id="kiKarte"><h2>KI-Unterstützung<span class="hinweis">freiwillig · für Anschriften und das Lesen von Schreiben</span></h2>
+    <p class="ki-text">Mit einem eigenen API-Schlüssel von Anthropic (console.anthropic.com) schlägt das Programm fehlende Anschriften von Gläubigern im Internet nach
+      und kann Schreiben zusätzlich von der KI „Claude“ lesen lassen. Abgerechnet wird nach Verbrauch direkt zwischen Ihnen und Anthropic.
+      Verwendet wird das günstigste Claude-Modell (Haiku 5.5): Eine Recherche kostet geschätzt 1 bis 4 US-Cent, vor allem für die Websuche (1 Cent je Suche),
+      das Lesen eines Schreibens meist weniger als 1 Cent.</p>
+    ${zeile}${schalterRecherche}${schalterLesen}
     <p class="pruef-fuss">${verbrauch}Der Schlüssel wird einmal eingetragen und gilt dann auf allen Geräten, auf denen sich das Büro anmeldet. Er liegt verschlüsselt in Ihrer Online-Ablage
-      und wird von dort nie wieder an ein Gerät herausgegeben. Schreiben werden hier nicht an die KI übertragen – das Lesen ganzer Schreiben durch die KI gibt es nur im installierten Programm.</p></section>`;
+      und wird von dort nie wieder an ein Gerät herausgegeben. Schreiben gehen nur dann an die KI, wenn der Schalter „Schreiben zusätzlich von der KI lesen lassen“ eingeschaltet ist;
+      die Online-Ablage reicht sie dafür nur weiter und speichert sie nicht.</p></section>`;
   return `<section class="karte" id="kiKarte"><h2>KI-Unterstützung<span class="hinweis">freiwillig · ohne Schlüssel bleibt alles auf diesem Rechner</span></h2>
     <p class="ki-text">Mit einem eigenen API-Schlüssel von Anthropic (console.anthropic.com) kann das Programm fehlende Anschriften im Internet nachschlagen
       und Schreiben zusätzlich von der KI „Claude“ lesen lassen. Abgerechnet wird nach Verbrauch direkt zwischen Ihnen und Anthropic.
       Verwendet wird das günstigste Claude-Modell (Haiku 5.5): Eine Recherche kostet geschätzt 1 bis 4 US-Cent, vor allem für die Websuche (1 Cent je Suche),
       das Lesen eines Schreibens meist weniger als 1 Cent.</p>
-    ${zeile}${schalterRecherche}
-    <label class="ki-schalter"><input type="checkbox" id="kiLesen" ${k.lesen ? 'checked' : ''}>
-      <span><b>Schreiben zusätzlich von der KI lesen lassen</b>Die KI erkennt Gläubiger, Vertreter, Aktenzeichen und Beträge auch bei ungewohnten Layouts; Abweichungen
-        zur lokalen Erkennung werden markiert. <em>Dabei wird das vollständige Schreiben an Anthropic übertragen – mit Name, Anschrift und Schulden des Mandanten.</em>
-        Nur einschalten, wenn ein Vertrag zur Auftragsverarbeitung mit Anthropic besteht und es mit Ihrer Verschwiegenheitspflicht vereinbar ist.</span></label>
+    ${zeile}${schalterRecherche}${schalterLesen}
     <p class="pruef-fuss">${verbrauch}Der Schlüssel liegt verschlüsselt ${S.status.test ? 'auf dem Rechner, auf dem das Programm läuft,' : 'in daten/ki.json'} und ist an das dortige Windows-Konto gebunden; nach einem Umzug auf einen anderen Rechner wird er neu eingetragen.</p></section>`;
 }
 async function kiSetze(aenderung) {
