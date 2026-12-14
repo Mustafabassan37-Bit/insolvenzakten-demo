@@ -10,7 +10,7 @@ const TABS = [['person', 'Person & Gericht'], ['unterlagen', 'Unterlagen'], ['in
   ['vermoegen', 'Vermögen'], ['einkommen', 'Einkommen & Ausgaben'], ['formulare', 'Formulare']];
 const VERFAHREN = [['regel', 'Firmeninsolvenz · Einzelfirma'], ['kapital', 'Firmeninsolvenz · Kapitalgesellschaft'], ['verbraucher', 'Privatinsolvenz']];
 const DRUCK_BILD = '<svg class="knopf-bild" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 8V3h10v5M7 17H5a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M7 14h10v7H7z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>';
-const FORM_KURZ = { antrag: 'Insolvenzantrag', rsb: 'RSB-Antrag', vks: 'Verfahrenskostenstundung', erklaerung: 'Erklaerung-Verhaeltnisse' };
+const FORM_KURZ = { antrag: 'Insolvenzantrag', antragJp: 'Insolvenzantrag-Gesellschaft', rsb: 'RSB-Antrag', vks: 'Verfahrenskostenstundung', erklaerung: 'Erklaerung-Verhaeltnisse' };
 let K = { wurzel: null, speichern: () => {} };          // woran die Eingabefelder der aktuellen Ansicht haengen
 const FA = { fid: null, zoom: 1.5, auto: {} };          // Zustand der Formularansicht
 const offeneGl = new Set();
@@ -34,6 +34,13 @@ function neueAkte() {
     betrieb: { name: '', anschrift: '', zweig: '', hr: '', hrNr: '', alter: '', besteht: '', mitarbeiter: '', azubis: '', keineMitarbeiterSeit: '',
       sv: '', svRueckstand: '', svBei: '', lohn: '', lohnRueckstand: '', lohnFuer: '', raeume: '', raeumeSeit: '', raeumeArt: '', miete: '', vermieter: '',
       stbName: '', stbAnschrift: '', stbTelefon: '', krankenkasse: '' },
+    // Gesellschaft (nur bei „Kapitalgesellschaft“): Angaben für den Antrag juristischer Personen
+    firma: { name: '', strasse: '', plz: '', ort: '', sitz: '', telefon: '', mobil: '', telefax: '', email: '', eigenschaft: 'gf', eigenschaftText: '',
+      hr: '', hrGericht: '', hrArt: 'HRB', hrNr: '', gruender: '', stammkapital: '', stammkapitalBetrag: '', eingestelltSeit: '',
+      kennMa50: false, kennBilanz: false, kennUmsatz: false, gekuendigt: '', gekuendigtZum: '', mietvertrag: '', mietvertragZum: '',
+      mietrueckstand: '', mietrueckstandBetrag: '', mietsicherheit: false, pfandrecht: false, weitereAnschriften: '',
+      betriebsrat: '', betriebsratVorsitz: '', sozialplan: '', altersversorgung: '', buchhaltung: '', buchhaltungBis: '',
+      kst: '', gewst: '', ust: '', ustva: '', lsta: '', jahresabschluss: '' },
     glaeubiger: [],
     plan: { art: '', netto: '', personen: '', rate: '', laufzeit: '36', beginn: '', einmal: '' },
     eingang: [],          // gelesene Schreiben, die noch geprueft und uebernommen werden muessen
@@ -246,7 +253,7 @@ function vertreterFelder(pfad, g, o = {}) {
 // Art des Antrags: der Umschalter oben auf „Person & Gericht“
 const VERF_TEXT = {
   regel: 'Antrag für natürliche Personen mit Betrieb (Regelinsolvenz). Beim Gläubiger genügt dessen Anschrift.',
-  kapital: 'Für GmbH und UG gilt ein eigener Antragsvordruck. Er ist noch nicht hinterlegt – bis dahin stehen unter „Formulare“ die Vordrucke für natürliche Personen. Restschuldbefreiung und Verfahrenskostenstundung gibt es für eine Gesellschaft nicht.',
+  kapital: 'Für GmbH und UG gilt der Antragsvordruck für juristische Personen – unter „Formulare“ steht dann nur dieser. Restschuldbefreiung und Verfahrenskostenstundung gibt es für eine Gesellschaft nicht. Beim Gläubiger genügt dessen Anschrift.',
   verbraucher: 'Verbraucherinsolvenz. Beim Gläubiger werden Anschrift, Anschrift des Vertreters (Inkasso, Kanzlei) und E-Mail gebraucht – was fehlt, steht am Gläubiger und unter „Formulare › Noch offen“.',
 };
 function verfahrenKarte(a) {
@@ -264,15 +271,24 @@ function pruefe(a) {
   let gesamt = 0;
   const f = (ok, text, tab) => { gesamt++; if (!ok) offen.push({ text, tab }); };
   const p = a.person, gl = a.glaeubiger;
-  f(p.name && p.vorname, 'Name und Vorname', 'person');
-  f(p.strasse && p.plz && p.ort, 'Anschrift des Antragstellers', 'person');
-  f(p.geburtsdatum, 'Geburtsdatum', 'person');
-  f(p.familienstand, 'Familienstand', 'person');
+  const kap = istKapital(a), fi = a.firma || {};
+  if (kap) {
+    f(fi.name, 'Firma der Gesellschaft', 'person');
+    f(fi.strasse && fi.plz && fi.ort, 'Geschäftsanschrift der Gesellschaft', 'person');
+    f(fi.hr, 'Eintragung im Handelsregister (ja oder nein)', 'person');
+    if (fi.hr === 'ja') f(fi.hrGericht && fi.hrNr, 'Registergericht und Registernummer', 'person');
+  }
+  f(p.name && p.vorname, kap ? 'Name und Vorname des Geschäftsführers' : 'Name und Vorname', 'person');
+  f(p.strasse && p.plz && p.ort, kap ? 'Anschrift des Geschäftsführers' : 'Anschrift des Antragstellers', 'person');
+  if (!kap) {
+    f(p.geburtsdatum, 'Geburtsdatum', 'person');
+    f(p.familienstand, 'Familienstand', 'person');
+  }
   f(a.verfahren, 'Art des Insolvenzantrags (Einzelfirma, Kapitalgesellschaft oder Privatinsolvenz)', 'person');
   f(a.gericht.ort, 'Zuständiges Amtsgericht', 'person');
   f(a.antrag.datum, 'Datum des Antrags', 'person');
-  if (a.antrag.rsb) f(a.rsbFrueher.gestellt, 'Erklärung zu früheren Restschuldbefreiungsanträgen', 'person');
-  if (a.antrag.stundung) f(a.stundung.dritte, 'Verfahrenskostenstundung: Übernahme der Kosten durch Dritte (nein oder ja)', 'person');
+  if (a.antrag.rsb && !kap) f(a.rsbFrueher.gestellt, 'Erklärung zu früheren Restschuldbefreiungsanträgen', 'person');
+  if (a.antrag.stundung && !kap) f(a.stundung.dritte, 'Verfahrenskostenstundung: Übernahme der Kosten durch Dritte (nein oder ja)', 'person');
   f(a.insolvenz.grund, 'Insolvenzgrund', 'insolvenz');
   f(a.insolvenz.ursachen, 'Ursachen der Insolvenz', 'insolvenz');
   f(gl.length, 'Mindestens ein Gläubiger', 'glaeubiger');
@@ -287,8 +303,10 @@ function pruefe(a) {
   if (gl.length) f(!ohneBetrag, `${ohneBetrag} Gläubiger ohne Hauptforderung`, 'glaeubiger');
   if (a.eingang.length) f(false, `${a.eingang.length} gelesene Schreiben noch nicht geprüft`, 'glaeubiger');
   const ek = a.einkommen;
-  f(Z.zahl(ek.arbeit.netto) || ek.leistungen.length || ek.vollstaendig, 'Angaben zum Einkommen', 'einkommen');
-  f(Z.zahl(a.wohnen.kalt) || Z.zahl(a.wohnen.selbst), 'Wohnkosten', 'einkommen');
+  if (!kap) {       // Einkommen und Wohnkosten betreffen nur natürliche Personen
+    f(Z.zahl(ek.arbeit.netto) || ek.leistungen.length || ek.vollstaendig, 'Angaben zum Einkommen', 'einkommen');
+    f(Z.zahl(a.wohnen.kalt) || Z.zahl(a.wohnen.selbst), 'Wohnkosten', 'einkommen');
+  }
   f(a.vermoegen.konten.length, 'Mindestens ein Bankkonto', 'vermoegen');
   return { offen, gesamt, quote: gesamt ? Math.round(100 * (gesamt - offen.length) / gesamt) : 0 };
 }
@@ -297,8 +315,12 @@ function werte(akte, fid) {
   const man = (akte.overrides && akte.overrides[fid]) || {};
   return { auto, man, alle: Object.assign({}, auto, man) };
 }
-const aktenName = (a) => Z.zeile(a.person.name, a.person.vorname) || 'Neue Akte';
-const kuerzel = (a) => ((a.person.vorname || '').trim().charAt(0) + (a.person.name || '').trim().charAt(0)).toUpperCase() || '–';
+const istKapital = (a) => a.verfahren === 'kapital';
+const firmaName = (a) => (istKapital(a) && a.firma && String(a.firma.name || '').trim()) || '';
+const aktenName = (a) => firmaName(a) || Z.zeile(a.person.name, a.person.vorname) || 'Neue Akte';
+// Welche Vordrucke zu dieser Akte gehören: die Gesellschaft hat ihren eigenen Antrag, RSB und Stundung gibt es für sie nicht
+const formulareFuer = (a) => S.formulare.filter((fm) => (istKapital(a) ? fm.id === 'antragJp' : fm.id !== 'antragJp'));
+const kuerzel = (a) => (firmaName(a) ? firmaName(a).replace(/[^A-Za-zÄÖÜäöü ]/g, '').split(/\s+/).filter(Boolean).slice(0, 2).map((x) => x.charAt(0)).join('') : (a.person.vorname || '').trim().charAt(0) + (a.person.name || '').trim().charAt(0)).toUpperCase() || '–';
 
 // Kleine Strichzeichnungen fuer Navigation und Kennzahlen (im Programm enthalten, nichts wird nachgeladen)
 const BILDER = {
@@ -328,7 +350,7 @@ function rahmen(inhalt, akte, tab) {
   if (akte) {
     const pr = pruefe(akte);
     aktenNav = `<div class="gruppe">Akte</div><div class="akte-name" title="${esc(aktenName(akte))}">${esc(aktenName(akte))}</div>` +
-      TABS.map(([k, l]) => {
+      TABS.filter(([k]) => !(k === 'einkommen' && istKapital(akte))).map(([k, l]) => {
         let zahl = '';
         if (k === 'glaeubiger') zahl = `<span class="zahl">${akte.glaeubiger.length}</span>` + (akte.eingang.length ? `<span class="zahl offen" title="Schreiben warten auf Prüfung">${akte.eingang.length}</span>` : '');
         if (k === 'unterlagen') zahl = ulZahl(akte);
@@ -404,18 +426,19 @@ function aktenKopf(a, tab) {
 // Aus PLZ und Wohnort des Antragstellers; gefragt wird das amtliche Orts- und Gerichtsverzeichnis der Justiz (gericht.py).
 // Das Ergebnis wird in der Akte gemerkt (gericht.amtlich), damit je Anschrift nur einmal gefragt wird.
 const GERICHT = { laeuft: '', fehl: new Set() };
+const gerichtOrt = (a) => (istKapital(a) && a.firma && (a.firma.plz || a.firma.ort) ? a.firma : a.person);
 const gerichtFuer = (a) => {
-  const plz = String(a.person.plz || '').replace(/\D/g, ''), ort = String(a.person.ort || '').trim();
+  const wo = gerichtOrt(a), plz = String(wo.plz || '').replace(/\D/g, ''), ort = String(wo.ort || '').trim();
   return plz.length === 5 && ort.length >= 2 ? `${plz}|${ort.toLowerCase()}|${a.verfahren === 'verbraucher' ? 'verbraucher' : 'regel'}` : '';
 };
 const gerichtGleich = (x, y) => ['ort', 'strasse', 'plzOrt'].every((k) => String((x || {})[k] || '').trim().replace(/\s+/g, ' ').toLowerCase() === String((y || {})[k] || '').trim().replace(/\s+/g, ' ').toLowerCase());
 function gerichtZeile(a) {
   const m = a.gericht.amtlich, fuer = gerichtFuer(a);
-  const knopf = `<button class="knopf klein" data-act="gerichtSuchen">Gericht aus der Wohnanschrift ermitteln</button>`;
-  if (!fuer) return `<p class="gericht-zeile">${knopf}<span>Sobald PLZ und Wohnort des Antragstellers eingetragen sind, wird das zuständige Insolvenzgericht von selbst ermittelt.</span></p>`;
+  const knopf = `<button class="knopf klein" data-act="gerichtSuchen">${istKapital(a) ? 'Gericht aus der Geschäftsanschrift ermitteln' : 'Gericht aus der Wohnanschrift ermitteln'}</button>`;
+  if (!fuer) return `<p class="gericht-zeile">${knopf}<span>${istKapital(a) ? 'Sobald PLZ und Ort der Geschäftsanschrift eingetragen sind' : 'Sobald PLZ und Wohnort des Antragstellers eingetragen sind'}, wird das zuständige Insolvenzgericht von selbst ermittelt.</span></p>`;
   if (!m || m.fuer !== fuer) return `<p class="gericht-zeile">${knopf}<span>${GERICHT.laeuft ? 'Das zuständige Gericht wird ermittelt …' : ''}</span></p>`;
   const wo = `${esc(m.wohnort)} (${esc(m.sache)})`;
-  const selbst = a.verfahren === 'verbraucher' ? '' : (a.verfahren === 'kapital' ? ' Maßgeblich ist der Sitz der Gesellschaft – liegt er an einem anderen Ort, ist das Gericht dieses Ortes zuständig (§ 3 InsO).' : ' Bei selbständiger Tätigkeit an einem anderen Ort ist das Gericht dieses Ortes zuständig (§ 3 InsO).');
+  const selbst = a.verfahren === 'verbraucher' ? '' : (a.verfahren === 'kapital' ? ' Maßgeblich ist der Ort, an dem die Gesellschaft tätig ist – liegt er woanders als die Geschäftsanschrift, ist das Gericht dieses Ortes zuständig (§ 3 InsO).' : ' Bei selbständiger Tätigkeit an einem anderen Ort ist das Gericht dieses Ortes zuständig (§ 3 InsO).');
   if (m.mehrere && m.mehrere.length) return `<div class="hinweisbox gericht-box"><b>Zuständiges Gericht:</b> ${esc(m.anmerkung)}
     <ul>${m.mehrere.map((g, i) => `<li><b>${esc(g.name)}</b>, ${esc(g.strasse)}, ${esc(g.plzOrt)} – für ${esc(g.fuer)}
       ${gerichtGleich(a.gericht, g) ? '<em>eingetragen</em>' : `<button class="knopf klein" data-act="gerichtNimm" data-i="${i}">Übernehmen</button>`}</li>`).join('')}</ul></div>`;
@@ -441,13 +464,13 @@ function gerichtEintragen(a, g) {
 }
 async function gerichtSuchen(a, vonHand) {
   const fuer = gerichtFuer(a);
-  if (!fuer) { if (vonHand) toast('Bitte zuerst PLZ und Wohnort des Antragstellers eintragen.', true); return; }
+  if (!fuer) { if (vonHand) toast(istKapital(a) ? 'Bitte zuerst PLZ und Ort der Geschäftsanschrift eintragen.' : 'Bitte zuerst PLZ und Wohnort des Antragstellers eintragen.', true); return; }
   const marke = a.id + '|' + fuer;
   if (GERICHT.laeuft === marke || (!vonHand && GERICHT.fehl.has(marke))) return;
   GERICHT.laeuft = marke;
   const vorher = a.gericht.amtlich;
   try {
-    const r = await (await api('POST', '/api/gericht', { plz: a.person.plz, ort: a.person.ort, verfahren: a.verfahren })).json();
+    const r = await (await api('POST', '/api/gericht', { plz: gerichtOrt(a).plz, ort: gerichtOrt(a).ort, verfahren: a.verfahren })).json();
     if (gerichtFuer(a) !== fuer) return;          // die Anschrift wurde inzwischen geändert
     GERICHT.fehl.delete(marke);
     a.gericht.amtlich = { fuer, gefunden: !!r.gefunden, name: r.name, ort: r.ort, strasse: r.strasse, plzOrt: r.plzOrt, wohnort: r.fuer, sache: r.sache, quelle: r.quelle, anmerkung: r.anmerkung, mehrere: r.mehrere || [] };
@@ -474,6 +497,27 @@ function tabPerson(a) {
   const p = a.person;
   const verh = ['verheiratet', 'getrennt', 'lebenspartnerschaft'].includes(p.familienstand);
   const rf = a.rsbFrueher;
+  const kap = istKapital(a), fi = a.firma;
+  if (kap) return verfahrenKarte(a) + karte('Gesellschaft', raster(
+    feld('Firma mit Rechtsform (genaue Bezeichnung)', 'firma.name', { b: 8, ph: 'z. B. Muster Bau GmbH' }), feld('Sitz laut Satzung', 'firma.sitz', { b: 4, ph: 'leer = Ort der Geschäftsanschrift' }),
+    feld('Geschäftsanschrift: Straße und Hausnummer', 'firma.strasse', { b: 6 }), feld('PLZ', 'firma.plz', { b: 2 }), feld('Ort', 'firma.ort', { b: 4 }),
+    feld('Telefon', 'firma.telefon'), feld('Mobil', 'firma.mobil'), feld('Telefax', 'firma.telefax'), feld('E-Mail', 'firma.email'),
+    feld('Im Handelsregister eingetragen', 'firma.hr', { typ: 'select', opt: JN, neu: true }),
+    ...(fi.hr === 'ja' ? [feld('Registergericht (Amtsgericht)', 'firma.hrGericht', { ph: 'z. B. Koblenz' }),
+      feld('Register', 'firma.hrArt', { typ: 'select', ohneLeer: true, opt: [['HRB', 'HRB'], ['HRA', 'HRA'], ['sonstige', 'anderes Register']] }), feld('Nummer', 'firma.hrNr')] : [])), 'für den Antrag juristischer Personen') +
+  karte('Vertretungsberechtigte Person (stellt den Antrag)', raster(
+    feld('Name', 'person.name'), feld('Vorname', 'person.vorname'),
+    feld('Stellung in der Gesellschaft', 'firma.eigenschaft', { typ: 'select', ohneLeer: true, opt: Z.EIGENSCHAFT, b: 6 }),
+    feld('Straße und Hausnummer', 'person.strasse', { b: 6 }), feld('PLZ', 'person.plz', { b: 2 }), feld('Ort', 'person.ort', { b: 4 }),
+    feld('Telefon', 'person.telefon'), feld('Mobil', 'person.mobil'), feld('E-Mail', 'person.email', { b: 6 }))) +
+  karte('Gericht und Antrag', raster(
+    feld('Amtsgericht (Ort)', 'gericht.ort', { ph: 'wird aus der Geschäftsanschrift ermittelt' }), feld('Straße des Gerichts', 'gericht.strasse'), feld('PLZ und Ort des Gerichts', 'gericht.plzOrt'),
+    feld('Aktenzeichen des Gerichts', 'gericht.az', { ph: 'soweit bekannt', b: 2 }),
+    feld('Ort der Unterschrift', 'antrag.ort', { ph: 'leer = Ort der Gesellschaft', b: 2 }), feld('Datum des Antrags', 'antrag.datum', { typ: 'date', b: 2 }),
+    feld('Weitere Unterlagen werden überreicht', 'antrag.unterlagen', { b: 6 }),
+    feld('Büro als Verfahrensbevollmächtigten eintragen', 'antrag.bevollmaechtigt', { typ: 'check' }))
+    + `<div id="gerichtZeile">${gerichtZeile(a)}</div>`) +
+  karte('Notizen zur Akte', raster(feld('Interne Notiz (erscheint in keinem Formular)', 'notiz', { typ: 'area', b: 12, zeilen: 3 })));
   return verfahrenKarte(a) + ausweisKarte(a) + karte('Antragsteller', raster(
     feld('Name', 'person.name'), feld('Vorname', 'person.vorname'), feld('Geburtsname', 'person.geburtsname'), feld('Früherer Name', 'person.fruehererName'),
     feld('Geburtsdatum', 'person.geburtsdatum', { typ: 'date' }), feld('Geburtsort', 'person.geburtsort'),
@@ -512,7 +556,59 @@ function tabPerson(a) {
   karte('Notizen zur Akte', raster(feld('Interne Notiz (erscheint in keinem Formular)', 'notiz', { typ: 'area', b: 12, zeilen: 3 })));
 }
 
+function tabInsolvenzKapital(a) {
+  const b = a.betrieb, fi = a.firma;
+  const rueck = [['keine', 'keine Rückstände'], ['ja', 'Rückstände vorhanden']];
+  return karte('Angaben zur Insolvenz', raster(
+    feld('Insolvenzgrund', 'insolvenz.grund', { typ: 'select', b: 4, opt: [['zahlungsunfaehig', 'zahlungsunfähig'], ['ueberschuldet', 'überschuldet'], ['beides', 'zahlungsunfähig und überschuldet'], ['drohend', 'drohende Zahlungsunfähigkeit']] }),
+    feld('Gläubigerverzeichnis', 'antrag.verzeichnis', { typ: 'select', ohneLeer: true, b: 4, opt: [['1A', 'Anlage 1A (einfach, Betrieb eingestellt)'], ['1B', 'Anlage 1B (qualifiziert, § 13 InsO)']] }),
+    feld('Das Unternehmen ist tätig im Bereich', 'insolvenz.bereich', { b: 4, ph: 'z. B. Hoch- und Tiefbau' }),
+    feld('Kurze Darstellung der Ursachen der Insolvenz (für die Akte)', 'insolvenz.ursachen', { typ: 'area', b: 12, zeilen: 4 }),
+    feld('Allgemein anwaltlich vertreten durch (Name)', 'insolvenz.anwaltName', { b: 4 }), feld('Anschrift, Telefon des Anwalts', 'insolvenz.anwaltAnschrift', { b: 8 }),
+    feld('Steuerlich beraten durch (Name)', 'betrieb.stbName', { b: 4 }), feld('Anschrift', 'betrieb.stbAnschrift', { b: 4 }), feld('Telefon', 'betrieb.stbTelefon', { b: 4 }))) +
+  karte('Gründung und Kennzahlen', raster(
+    feld('Gründungsgesellschafter waren', 'firma.gruender', { b: 8 }),
+    feld('Stammkapital eingezahlt', 'firma.stammkapital', { typ: 'select', b: 2, neu: true, opt: [['voll', 'in voller Höhe'], ['teil', 'teilweise']] }),
+    ...(fi.stammkapital === 'teil' ? [feld('in Höhe von EUR', 'firma.stammkapitalBetrag', { typ: 'num', b: 2 })] : []),
+    feld('Im Vorjahr mindestens 50 Arbeitnehmer im Jahresdurchschnitt', 'firma.kennMa50', { typ: 'check', b: 4 }),
+    feld('Bilanzsumme im Vorjahr mindestens 4.840.000 EUR', 'firma.kennBilanz', { typ: 'check', b: 4 }),
+    feld('Umsatzerlöse im Vorjahr mindestens 9.680.000 EUR', 'firma.kennUmsatz', { typ: 'check', b: 4 })), 'Fragebogen 2 und 3') +
+  karte('Geschäftsbetrieb und Mitarbeiter', raster(
+    feld('Geschäftsbetrieb', 'betrieb.besteht', { typ: 'select', b: 3, neu: true, opt: [['ja', 'noch nicht eingestellt'], ['nein', 'eingestellt']] }),
+    ...(b.besteht === 'nein' ? [feld('eingestellt seit', 'firma.eingestelltSeit', { typ: 'date', b: 3 })] : []),
+    feld('Arbeitnehmer derzeit', 'betrieb.mitarbeiter', { b: 2 }), feld('Auszubildende', 'betrieb.azubis', { b: 2 }),
+    feld('Keine Mitarbeiter mehr seit', 'betrieb.keineMitarbeiterSeit', { typ: 'date', b: 2 }),
+    feld('Arbeitsverhältnisse gekündigt / aufgelöst', 'firma.gekuendigt', { typ: 'select', opt: JN, b: 3, neu: true }),
+    ...(fi.gekuendigt === 'ja' ? [feld('zum', 'firma.gekuendigtZum', { typ: 'date', b: 3 })] : []),
+    feld('Sozialversicherungsbeiträge', 'betrieb.sv', { typ: 'select', opt: rueck, b: 3, neu: true }),
+    ...(b.sv === 'ja' ? [feld('Rückstand in EUR', 'betrieb.svRueckstand', { typ: 'num', b: 3 }), feld('bei (Krankenkasse)', 'betrieb.svBei', { b: 6 })] : []),
+    feld('Gehalts- / Lohnrückstände', 'betrieb.lohn', { typ: 'select', opt: rueck, b: 3, neu: true }),
+    ...(b.lohn === 'ja' ? [feld('Rückstand in EUR', 'betrieb.lohnRueckstand', { typ: 'num', b: 3 }), feld('für folgende Mitarbeiter', 'betrieb.lohnFuer', { b: 6 })] : []))) +
+  karte('Geschäftsräume', raster(
+    feld('Geschäftsräume', 'betrieb.raeume', { typ: 'select', opt: [['vorhanden', 'noch unter der Geschäftsanschrift'], ['keine', 'nicht mehr vorhanden']], neu: true }),
+    ...(b.raeume === 'keine' ? [feld('nicht mehr vorhanden seit', 'betrieb.raeumeSeit', { typ: 'date' })] : []),
+    ...(b.raeume === 'vorhanden' ? [feld('Die Räume sind', 'betrieb.raeumeArt', { typ: 'select', opt: [['miete', 'angemietet'], ['pacht', 'gepachtet']] }),
+      feld('Monatliches Entgelt', 'betrieb.miete', { typ: 'num' }), feld('Vermieter / Verpächter', 'betrieb.vermieter', { b: 6 }),
+      feld('Miet- / Pachtvertrag', 'firma.mietvertrag', { typ: 'select', neu: true, opt: [['laeuft', 'nicht gekündigt'], ['gekuendigt', 'gekündigt']] }),
+      ...(fi.mietvertrag === 'gekuendigt' ? [feld('gekündigt zum', 'firma.mietvertragZum', { typ: 'date' })] : []),
+      feld('Mietrückstände', 'firma.mietrueckstand', { typ: 'select', neu: true, opt: [['keine', 'nicht vorhanden'], ['ja', 'vorhanden']] }),
+      ...(fi.mietrueckstand === 'ja' ? [feld('in Höhe von EUR', 'firma.mietrueckstandBetrag', { typ: 'num' })] : []),
+      feld('Mietsicherheit gestellt', 'firma.mietsicherheit', { typ: 'check' }), feld('Vermieterpfandrecht geltend gemacht', 'firma.pfandrecht', { typ: 'check' })] : []))) +
+  karte('Ergänzende betriebliche Angaben', raster(
+    feld('Sonstige Geschäftsanschriften (Außenstellen, Lager, Zweigniederlassungen)', 'firma.weitereAnschriften', { typ: 'area', b: 12, zeilen: 2 }),
+    feld('Träger der gesetzlichen Krankenversicherung der Arbeitnehmer', 'betrieb.krankenkasse', { b: 6 }),
+    feld('Betriebsrat', 'firma.betriebsrat', { typ: 'select', opt: JN, b: 2, neu: true }),
+    ...(fi.betriebsrat === 'ja' ? [feld('Name und Anschrift des Vorsitzenden', 'firma.betriebsratVorsitz', { b: 4 })] : []),
+    feld('Sozialplan in den letzten drei Monaten', 'firma.sozialplan', { typ: 'select', opt: JN, b: 3 }),
+    feld('Zusagen aus betrieblicher Altersversorgung', 'firma.altersversorgung', { typ: 'select', opt: JN, b: 3 }),
+    feld('Buchhaltung', 'firma.buchhaltung', { typ: 'select', b: 3, neu: true, opt: [['intern', 'hausintern geführt'], ['extern', 'extern (Steuerberater o. ä.)']] }),
+    ...(fi.buchhaltung === 'intern' ? [feld('hausintern geführt bis', 'firma.buchhaltungBis', { b: 3, ph: 'z. B. 30.09.2026' })] : []),
+    feld('Letzte Körperschaftsteuererklärung für das Jahr', 'firma.kst', { b: 3 }), feld('Letzte Gewerbesteuererklärung für das Jahr', 'firma.gewst', { b: 3 }),
+    feld('Letzte Umsatzsteuererklärung für das Jahr', 'firma.ust', { b: 3 }), feld('Letzte Umsatzsteuervoranmeldung für', 'firma.ustva', { b: 3, ph: 'z. B. 09/2026' }),
+    feld('Letzte Lohnsteueranmeldung für', 'firma.lsta', { b: 3, ph: 'z. B. 09/2026' }), feld('Letzter Jahresabschluss zum', 'firma.jahresabschluss', { b: 3, ph: 'z. B. 31.12.2025' })), 'Anlage 2');
+}
 function tabInsolvenz(a) {
+  if (istKapital(a)) return tabInsolvenzKapital(a);
   const b = a.betrieb;
   return karte('Angaben zur Insolvenz', raster(
     feld('Insolvenzgrund', 'insolvenz.grund', { typ: 'select', opt: [['zahlungsunfaehig', 'zahlungsunfähig'], ['drohend', 'drohende Zahlungsunfähigkeit']], b: 4 }),
@@ -638,7 +734,7 @@ function tabEinkommen() {
 
 function tabFormulare(a) {
   const pr = pruefe(a);
-  const karten = S.formulare.map((fm) => {
+  const karten = formulareFuer(a).map((fm) => {
     if (fm.fehlt) return `<div class="fk"><h2>${esc(fm.titel)}</h2><p>Der Vordruck „${esc(fm.datei)}“ liegt nicht im Ordner „formulare“.</p></div>`;
     const w = werte(a, fm.id);
     const nMan = Object.keys(w.man).length;
@@ -656,7 +752,6 @@ function tabFormulare(a) {
   return (pr.offen.length ? `<section class="karte"><h2>Noch offen<span class="hinweis">${pr.offen.length} von ${pr.gesamt} Kernangaben fehlen</span></h2>
       <ul class="offen-liste">${pr.offen.map((o) => `<li><a href="#/akte/${a.id}/${o.tab}">${esc(o.text)}</a></li>`).join('')}</ul></section>`
     : '<div class="infobox">Alle Kernangaben sind erfasst. Die Formulare können erzeugt werden.</div>') +
-    (a.verfahren === 'kapital' ? '<div class="hinweisbox"><b>Kapitalgesellschaft (GmbH, UG):</b> Für die Gesellschaft gilt ein eigener Antragsvordruck. Er ist in diesem Programm noch nicht hinterlegt – die Vordrucke unten sind die für natürliche Personen. Restschuldbefreiung und Verfahrenskostenstundung gibt es für eine Gesellschaft nicht.</div>' : '') +
     (a.verfahren === 'verbraucher' ? '<div class="hinweisbox"><b>Verbraucherinsolvenz:</b> Für den Antrag gilt der amtliche Vordruck für das Verbraucherinsolvenzverfahren. Er ist in diesem Programm noch nicht hinterlegt – die Vordrucke unten sind die der Regelinsolvenz.</div>' : '') +
     (mehr ? `<div class="hinweisbox">Die Anlage 1A des Vordrucks hat nur 10 Zeilen. Eingetragen werden die ersten 10 von ${anzGl} Gläubigern, die vollständige Gläubigerliste wird als eigenes PDF erzeugt und sollte beigefügt werden.</div>` : '') +
     `<div class="kopf" style="margin:18px 0 12px"><h2 style="margin:0">Vordrucke</h2><span class="frei"></span>
@@ -841,14 +936,14 @@ async function drucken(knopf, name, holen) {
 }
 // Die Formulare dieser Akte in der Reihenfolge des Antrags (ohne nicht beantragte), dazu die Gläubigerliste
 function alleDokumente(a) {
-  const dokumente = S.formulare.filter((fm) => !fm.fehlt)
+  const dokumente = formulareFuer(a).filter((fm) => !fm.fehlt)
     .filter((fm) => !((fm.id === 'rsb' && !a.antrag.rsb) || (['vks', 'erklaerung'].includes(fm.id) && !a.antrag.stundung)))
     .map((fm, i) => ({ formular: fm.id, werte: werte(a, fm.id).alle, name: `${i + 1}_${FORM_KURZ[fm.id]}` }));
   if (a.glaeubiger.length) dokumente.push({ tabelle: Z.glaeubigerliste(a, S.einst), name: `${dokumente.length + 1}_Glaeubigerliste` });
   return dokumente;
 }
 
-const dateiBasis = (a) => (Z.zeile(a.person.name, a.person.vorname).replace(/, /g, '_') || 'Akte') + (a.az ? '_' + a.az : '');
+const dateiBasis = (a) => ((firmaName(a) || Z.zeile(a.person.name, a.person.vorname)).replace(/, /g, '_').replace(/[\\/:*?"<>|]/g, '').trim() || 'Akte') + (a.az ? '_' + a.az : '');
 async function pdfLaden(a, fid) {
   try {
     await jetztSpeichern();
@@ -1444,7 +1539,8 @@ function briefFuer(a, g, art) {
   const pr = art === 'plan' ? planRechnung(a) : null;
   const empfaenger = briefEmpfaenger(g), anVertreter = empfaenger[0] !== String(g.name || '').trim();
   const werteP = {
-    'mandant': Z.voll(a.person), 'geburtsdatum': Z.datum(a.person.geburtsdatum), 'mandant-anschrift': Z.zeile(a.person.strasse, Z.plzOrt(a.person)),
+    'mandant': firmaName(a) || Z.voll(a.person), 'geburtsdatum': firmaName(a) ? '' : Z.datum(a.person.geburtsdatum),
+    'mandant-anschrift': firmaName(a) ? Z.zeile(a.firma.strasse, Z.plzOrt(a.firma)) : Z.zeile(a.person.strasse, Z.plzOrt(a.person)),
     'gläubiger': g.name || '', 'aktenzeichen': g.az || '', 'forderung': Z.glSumme(g) ? Z.eur(Z.glSumme(g)) + ' EUR' : '',
     'frist': Z.datum(fristNach(heute())), 'datum': Z.datum(heute()), 'erstschreiben': Z.datum(g.erst), 'unser-zeichen': a.az || '',
     'berater': kz.berater || '', 'büro': kz.name || '',
@@ -1664,7 +1760,7 @@ function planTabelle(a, pr) {
   const spalte = (alle, nurRaten) => (raten ? alle : alle.filter((_, i) => i !== nurRaten));
   return {
     titel: 'Außergerichtlicher Schuldenbereinigungsplan',
-    unter: [Z.zeile(Z.voll(a.person), a.person.geburtsdatum ? 'geb. ' + Z.datum(a.person.geburtsdatum) : '', a.person.strasse, Z.plzOrt(a.person)),
+    unter: [firmaName(a) ? Z.zeile(a.firma.name, a.firma.strasse, Z.plzOrt(a.firma)) : Z.zeile(Z.voll(a.person), a.person.geburtsdatum ? 'geb. ' + Z.datum(a.person.geburtsdatum) : '', a.person.strasse, Z.plzOrt(a.person)),
       Z.zeile(a.az ? 'Aktenzeichen ' + a.az : '', 'Stand ' + Z.datum(heute())), planSatz(a, pr)],
     kopf: spalte(['Nr.', 'Gläubiger, Anschrift', 'Aktenzeichen des Gläubigers', 'Forderung EUR', 'Anteil %', 'monatlich EUR', 'Zahlung gesamt EUR'], 5),
     breiten: spalte([3, 24, 13, 10, 7, 9, 10], 5),
@@ -2597,7 +2693,7 @@ app.addEventListener('change', (e) => {
   if (t.id === 'schreiben' || t.id === 'kamera') { const dateien = [...t.files]; t.value = ''; leseEin(dateien); return; }
   if (t.id === 'kiRecherche' || t.id === 'kiLesen') return kiSchalter(t);
   if (t.dataset.p === undefined) return;
-  if (['person.plz', 'person.ort', 'verfahren'].includes(t.dataset.p) && K.wurzel && K.wurzel.gericht) gerichtSuchen(K.wurzel);
+  if (['person.plz', 'person.ort', 'firma.plz', 'firma.ort', 'verfahren'].includes(t.dataset.p) && K.wurzel && K.wurzel.gericht) gerichtSuchen(K.wurzel);
   if (t.classList.contains('num')) {
     const n = Z.zahl(t.value);
     if (n !== null) { t.value = Z.eur(n); setze(K.wurzel, t.dataset.p, t.value); K.speichern(); ausgaben(); }

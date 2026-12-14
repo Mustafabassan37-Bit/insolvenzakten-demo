@@ -51,7 +51,7 @@ const Z = (() => {
   const GEGENSTAENDE = [['hausrat', 'Hausrat / Geräte'], ['wert', 'Wertgegenstand'], ['pkw', 'PKW'], ['lkw', 'LKW'], ['anhaenger', 'Wohnwagen / Anhänger'], ['motorrad', 'Motorrad / Moped']];
   const FORDERUNGEN = [['lv', 'Kapital-Lebensversicherung'], ['rente', 'Private Rentenversicherung'], ['kv', 'Private Krankenversicherung'],
     ['versicherung', 'Sonstige Versicherung'], ['lohn', 'Rückständiges Arbeitseinkommen'], ['steuer', 'Steuererstattung'],
-    ['sonstige', 'Sonstiger Zahlungsanspruch'], ['erbe', 'Anspruch aus Erbfall']];
+    ['sonstige', 'Sonstiger Zahlungsanspruch'], ['erbe', 'Anspruch aus Erbfall'], ['kunden', 'Außenstand (Lieferung / Leistung)']];
   const GL_KATEGORIEN = [['sonstige', 'Sonstiger Gläubiger'], ['finanz', 'Finanzverwaltung'], ['sozial', 'Sozialversicherungsträger'], ['altersversorgung', 'Betriebliche Altersversorgung']];
   const label = (liste, key) => (liste.find((x) => x[0] === key) || [key, key])[1];
 
@@ -277,7 +277,7 @@ const Z = (() => {
     reihen(nachArt(ford, 'versicherung'), [616], (x) => x.bez, (x) => eur(x.wert));
     reihen(nachArt(ford, 'lohn'), [618, 620], (x) => x.bez, (x) => eur(x.wert));
     nachArt(ford, 'steuer').slice(0, 1).forEach((x) => { set('622', x.bez); set('625', eur(x.wert)); });
-    reihen(nachArt(ford, 'sonstige'), [626, 628], (x) => x.bez, (x) => eur(x.wert));
+    reihen(ford.filter((x) => x.art === 'sonstige' || x.art === 'kunden'), [626, 628], (x) => x.bez, (x) => eur(x.wert));
     reihen(nachArt(ford, 'erbe'), [630, 632], (x) => x.bez, (x) => eur(x.wert));
 
     // ----- Seite 21: 5D, Grundstuecke
@@ -352,6 +352,214 @@ const Z = (() => {
     (a.verpflichtungen || []).slice(0, 3).forEach((x, i) => {
       set(885 + 3 * i, x.art); set(886 + 3 * i, eur(x.betrag)); set(887 + 3 * i, eur(x.mit));
     });
+    return w;
+  }
+
+  // ============================================================
+  // 1b. Antrag auf Eroeffnung fuer juristische Personen (GmbH, UG ...) - 26 Seiten
+  //     Vordruck IN-Va_000b: Antrag, Fragebogen, Anlagen 1A/1B, 2, 3, 4 (mit 4 A-K), 5, 6
+  // ============================================================
+  const EIGENSCHAFT = [['gf', 'Geschäftsführer/in'], ['phg', 'persönlich haftende/r Gesellschafter/in'], ['vorstand', 'Vorstand'], ['liquidator', 'Liquidator/in']];
+  function antragJp(a, e) {
+    const { w, set } = sammler();
+    const p = a.person, an = a.antrag, ins = a.insolvenz, b = a.betrieb, g = a.gericht, v = a.vermoegen, f = a.firma || {};
+    const K = (n) => 'Kontrollkästchen' + n;
+    const kz = e.kanzlei || {};
+    const gl = glListe(a);
+    const sitz = f.sitz || f.ort;
+    const ortDat = zeile(an.ort || f.ort || p.ort, datum(an.datum));
+
+    // ----- Kopfzeilen, die auf vielen Seiten wiederkehren
+    set('Ort, Datum', ortDat); set('Ort, Datm', ortDat);          // "Datm": Schreibweise im Vordruck (Anlagen 3 und 4)
+    set('der/des', f.name);
+    set('vom', datum(an.datum));
+
+    // ----- Seite 1: Antrag
+    set('1', g.ort);
+    set('2', f.eigenschaftText || label(EIGENSCHAFT, f.eigenschaft));
+    set('3', f.name); set('4', sitz);
+    set(K(1), f.eigenschaft === 'gf'); set(K(2), f.eigenschaft === 'phg');
+    if (an.unterlagen) { set(K(3), true); set('5', an.unterlagen); }
+    if (an.bevollmaechtigt && (kz.name || kz.berater)) {
+      set(K(4), true);
+      set('6', [kz.berater || kz.name, zeile(kz.berater ? kz.name : '', kz.strasse, kz.plzOrt, kz.telefon ? 'Tel. ' + kz.telefon : '', kz.email)].filter(Boolean).join('\n'));
+    }
+
+    // ----- Seite 2: Fragebogen, allgemeine Angaben
+    set('7', f.name); set('8', sitz);
+    set('9', [f.strasse, plzOrt(f)].filter(Boolean).join('\n'));
+    set('10', f.mobil); set('11', f.telefon); set('12', f.telefax); set('13', f.email);
+    set('14', zeile(voll(p), label(EIGENSCHAFT, f.eigenschaft)));
+    set('15', zeile(p.strasse, plzOrt(p)));
+    set('16', p.telefon || p.mobil);
+    if (f.hr === 'ja') {
+      set(K(5), true); set('17', f.hrGericht);
+      if (f.hrArt === 'HRA') { set(K(8), true); set('19', f.hrNr); }
+      else if (f.hrArt === 'sonstige') { set(K(9), true); set('20', f.hrNr); }
+      else if (f.hrNr || f.hrArt === 'HRB') { set(K(7), true); set('18', f.hrNr); }
+    }
+    if (f.hr === 'nein') set(K(6), true);
+
+    // ----- Seite 3: Insolvenzgrund, Taetigkeit, Gruendung
+    if (ins.grund === 'zahlungsunfaehig') set(K(10), true);
+    if (ins.grund === 'ueberschuldet') set(K(12), true);
+    if (ins.grund === 'beides') { set(K(10), true); set(K(11), true); set(K(12), true); }
+    if (ins.grund === 'drohend') set(K(13), true);
+    set('21', ins.bereich || b.zweig);
+    set('22', zeile(ins.anwaltName, ins.anwaltAnschrift));
+    set('23', zeile(b.stbName, b.stbAnschrift, b.stbTelefon ? 'Tel. ' + b.stbTelefon : ''));
+    set('24', f.gruender);
+    if (f.stammkapital === 'voll') { set(K(14), true); set(K(15), true); }
+    if (f.stammkapital === 'teil') { set(K(14), true); set(K(16), true); set('25', eur(f.stammkapitalBetrag) ? eur(f.stammkapitalBetrag) + ' EUR' : ''); }
+
+    // ----- Seite 4: Geschaeftsbetrieb, Kennzahlen, Mitarbeiter
+    if (b.besteht === 'ja') set(K(17), true);
+    if (b.besteht === 'nein') { set(K(18), true); set('26', datum(f.eingestelltSeit)); }
+    set(K(19), f.kennMa50); set(K(20), f.kennBilanz); set(K(21), f.kennUmsatz);
+    if (b.keineMitarbeiterSeit) { set(K(23), true); set('29', datum(b.keineMitarbeiterSeit)); }
+    else if (b.mitarbeiter || b.azubis) { set(K(22), true); set('27', b.mitarbeiter); set('28', b.azubis); }
+    if (f.gekuendigt === 'nein') { set(K(24), true); set(K(25), true); }
+    if (f.gekuendigt === 'ja') { set(K(24), true); set(K(26), true); set('30', datum(f.gekuendigtZum)); }
+    if (b.sv === 'keine') set(K(27), true);
+    if (b.sv === 'ja') { set(K(28), true); set('31', eur(b.svRueckstand)); set('32', b.svBei); }
+    if (b.lohn === 'keine') set(K(29), true);
+    if (b.lohn === 'ja') { set(K(30), true); set('33', eur(b.lohnRueckstand)); set('34', b.lohnFuer); }
+
+    // ----- Seite 5: Geschaeftsraeume, Glaeubigerverzeichnis, Anlagen
+    if (b.raeume === 'keine') { set(K(31), true); set('35', datum(b.raeumeSeit)); }
+    if (b.raeume === 'vorhanden') set(K(32), true);
+    if (b.raeumeArt === 'miete') set(K(33), true);
+    if (b.raeumeArt === 'pacht') set(K(34), true);
+    set('36', eur(b.miete));
+    if (b.vermieter) { set(K(35), true); set('37', b.vermieter); }
+    if (f.mietvertrag === 'laeuft') set(K(36), true);
+    if (f.mietvertrag === 'gekuendigt') { set(K(37), true); set('38', datum(f.mietvertragZum)); }
+    if (f.mietrueckstand === 'keine') set(K(38), true);
+    if (f.mietrueckstand === 'ja') { set(K(39), true); set('39', eur(f.mietrueckstandBetrag)); }
+    set(K(40), f.mietsicherheit); set(K(41), f.pfandrecht);
+    const qualifiziert = an.verzeichnis === '1B';
+    if (gl.length) { set(K(qualifiziert ? 43 : 42), true); set(K(qualifiziert ? 45 : 44), true); }
+
+    // ----- Seite 7: Anlage 1A (10 Spalten) und Seiten 8-11: Anlage 1B
+    // Eine Spalte = neun Felder: Nr., Glaeubiger, Grund, Hauptforderung, Zinsen, Zinsen bis, Kosten, Sicherheit, Summe
+    const ab = (basis) => [0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => basis + i);
+    const spalte = (fd, x, nr, tit, nahe) => {
+      set(fd[0], String(nr)); set(fd[1], glAnschrift(x)); set(fd[2], x.grund);
+      set(fd[3], eur(x.haupt)); set(fd[4], eur(x.zinsen)); set(fd[5], zahl(x.zinsen) ? datum(x.zinsenBis) : '');
+      set(fd[6], eur(x.kosten)); set(fd[7], x.sicherheit); set(fd[8], eur(x.haupt));
+      if (tit) set(K(tit), x.tituliert);
+      if (nahe) set(K(nahe), x.nahestehend);
+    };
+    if (!qualifiziert) {
+      gl.slice(0, 10).forEach((x, i) => spalte(ab(42 + 9 * i), x, i + 1, 51 + i));
+    } else {
+      const nr = (x) => gl.indexOf(x) + 1;
+      const nachHoehe = (liste) => liste.slice().sort((x, y) => (zahl(y.haupt) || 0) - (zahl(x.haupt) || 0));
+      const block = (liste, spalten, tit, nahe) => liste.slice(0, spalten.length)
+        .forEach((x, i) => spalte(spalten[i], x, nr(x), tit[i], nahe ? nahe[i] : null));
+      block(nachHoehe(gl).slice(0, 3), [[134, 135, 136, '136a', 137, 138, 139, 140, 141], ab(142), ab(151)], [61, 62, 63]);
+      block(nachHoehe(gl.filter((x) => x.sicherheit)).slice(0, 3), [ab(160), ab(169), ab(178)], [64, 65, 66]);
+      block(gl.filter((x) => x.kategorie === 'finanz'), [ab(187), [196, '196a', 197, '197a', 198, 199, 200, 201, 202], ab(203), ab(212), ab(221)], [67, 68, 69, 70, 71]);
+      block(gl.filter((x) => x.kategorie === 'sozial'), [ab(230), ab(239), ab(248), ab(257), ab(266)], [72, 73, 74, 75, 76]);
+      block(gl.filter((x) => x.kategorie === 'altersversorgung'), [ab(275), ab(284), ab(293), ab(302), ab(311), ab(320)], [77, 78, 79, 80, 81, 82]);
+      block(gl.filter((x) => !x.kategorie || x.kategorie === 'sonstige'), [329, 338, 347, 356, 365, 374, 383, 392, 401, 410].map(ab),
+        [84, 86, 88, 90, 92, 94, 96, 98, 100, 102], [83, 85, 87, 89, 91, 93, 95, 97, 99, 101]);
+    }
+
+    // ----- Seiten 12-13: Anlage 2, ergaenzende betriebliche Angaben
+    set('419', f.weitereAnschriften);
+    set('435', b.krankenkasse);
+    if (f.betriebsrat === 'nein') set(K(103), true);
+    if (f.betriebsrat === 'ja') { set(K(104), true); set('435a', f.betriebsratVorsitz); }
+    if (f.sozialplan === 'nein') set(K(105), true);
+    if (f.sozialplan === 'ja') set(K(106), true);
+    if (f.altersversorgung === 'nein') set(K(107), true);
+    if (f.altersversorgung === 'ja') set(K(108), true);
+    if (f.buchhaltung === 'intern') { set(K(109), true); set('436', f.buchhaltungBis); }
+    if (f.buchhaltung === 'extern') set(K(110), true);
+    set('437', f.kst); set('438', f.gewst); set('439', f.ust); set('440', f.ustva); set('441', f.lsta); set('442', f.jahresabschluss);
+    const hatAnlage2 = !!(w['419'] || w['435'] || f.betriebsrat || f.sozialplan || f.altersversorgung || f.buchhaltung || f.kst || f.gewst || f.ust || f.ustva || f.lsta || f.jahresabschluss);
+
+    // ----- Seite 14: Anlage 3, Vermoegensuebersicht (sieben Zeilen: Ja, Wert, Sicherungsrechte nein / Hoehe, Nein)
+    const geg = v.gegenstaende || [], ford = v.forderungen || [], grund = v.grundstuecke || [], konten = v.konten || [], sonst = v.sonstiges || [];
+    const bv = v.betrieb || {};
+    const nachArt = (liste, art) => liste.filter((x) => x.art === art);
+    const kunden = nachArt(ford, 'kunden');
+    const bvSumme = ['anlagen', 'kfz', 'ausstattung', 'waren'].reduce((s, k) => s + (zahl(bv[k]) || 0), 0);
+    const bvBel = ['anlagenBel', 'kfzBel', 'ausstattungBel', 'warenBel'].reduce((s, k) => s + (zahl(bv[k]) || 0), 0);
+    const uebersicht = [
+      [(zahl(v.kasse) || 0) + summe(konten, (k) => k.stand), 0, !!zahl(v.kasse) || konten.length > 0],
+      [bvSumme + summe(geg, (x) => x.wert), bvBel, bvSumme > 0 || geg.length > 0],
+      [0, 0, false],                                                        // Auftragsbestand: wird im Vordruck selbst eingetragen
+      [summe(ford, (x) => x.wert), 0, ford.length > 0],
+      [0, 0, !!v.beteiligungen],
+      [summe(grund, (x) => x.wert), summe(grund, (x) => x.belastung), grund.length > 0],
+      [summe(sonst, (x) => x.wert), 0, sonst.length > 0],
+    ];
+    uebersicht.forEach(([wert, belastung, da], i) => {
+      if (da) {
+        set(K(112 + 3 * i), true); set(443 + 2 * i, eur(wert));
+        if (belastung) set(444 + 2 * i, eur(belastung)); else if (v.vollstaendig) set(K(113 + 3 * i), true);
+      } else if (v.vollstaendig && i !== 2) set(K(114 + 3 * i), true);
+    });
+
+    // ----- Seite 15: Anlage 4, welche Ergaenzungsblaetter liegen bei
+    const verpfl = a.verpflichtungen || [];
+    const blaetter = { 133: konten.length > 0, 134: bvSumme > 0 || geg.length > 0, 135: ford.length > 0, 136: grund.length > 0,
+      137: !!v.beteiligungen, 138: sonst.length > 0, 141: verpfl.length > 0 };
+    Object.keys(blaetter).forEach((k) => set(K(k), blaetter[k]));
+    const hatBlatt = Object.values(blaetter).some(Boolean);
+    set(K(111), hatBlatt);
+    set(K(46), hatAnlage2); set(K(47), true); set(K(48), hatBlatt); set(K(49), kunden.length > 0);
+
+    // ----- Seite 16: 4 A, Konten (Bezeichnung, Stichtag, Guthaben)
+    const plaetze = { giro: [457, 460, 463], festgeld: [466, 469], spar: [475, 478, 481], bauspar: [484, 487, 490], sonstige: [493, 496] };
+    const belegt = {};
+    konten.forEach((k) => {
+      const art = plaetze[k.art] ? k.art : 'giro';
+      const i = belegt[art] = (belegt[art] || 0);
+      const fd = plaetze[art][i];
+      if (fd === undefined) return;
+      belegt[art] = i + 1;
+      set(fd, zeile(k.bank, k.nr)); set(fd + 1, datum(k.stichtag)); set(fd + 2, eur(k.stand));
+    });
+
+    // ----- Seite 17: 4 B, betriebliche Vermoegensgegenstaende und Fahrzeuge
+    const reihen = (liste, felder, text, wert) => liste.slice(0, felder.length).forEach((x, i) => { set(felder[i], text(x)); set(felder[i] + 1, wert(x)); });
+    const sammel = [['Maschinen und Anlagen', bv.anlagen], ['Betriebs- und Geschäftsausstattung', bv.ausstattung], ['Warenvorräte, Rohstoffe', bv.waren]]
+      .filter(([, x]) => zahl(x)).map(([bez, wert]) => ({ bez, wert }));
+    reihen(sammel.concat(nachArt(geg, 'hausrat')), [541, 543, 545, 547], (x) => x.bez, (x) => eur(x.wert));
+    reihen(nachArt(geg, 'wert'), [549, 551, 553], (x) => x.bez, (x) => eur(x.wert));
+    const pkw = nachArt(geg, 'pkw');
+    reihen(pkw.length || !zahl(bv.kfz) ? pkw : [{ bez: 'Fahrzeuge des Betriebs (Sammelangabe)', wert: bv.kfz }], [557], (x) => x.bez, (x) => eur(x.wert));
+    reihen(nachArt(geg, 'lkw'), [559], (x) => x.bez, (x) => eur(x.wert));
+    reihen(nachArt(geg, 'anhaenger'), [561], (x) => x.bez, (x) => eur(x.wert));
+    reihen(nachArt(geg, 'motorrad'), [563], (x) => x.bez, (x) => eur(x.wert));
+
+    // ----- Seite 18: 4 C, Forderungen
+    reihen(nachArt(ford, 'lv'), [568, 570], (x) => x.bez, (x) => eur(x.wert));
+    reihen(nachArt(ford, 'rente'), [572, 574], (x) => x.bez, (x) => eur(x.wert));
+    reihen(nachArt(ford, 'kv'), [576], (x) => x.bez, (x) => eur(x.wert));
+    reihen(nachArt(ford, 'versicherung'), [578, 580], (x) => x.bez, (x) => eur(x.wert));
+    reihen(kunden, [582, 584, 586], (x) => x.bez, (x) => eur(x.wert));
+    reihen(nachArt(ford, 'steuer'), [588], (x) => x.bez, (x) => eur(x.wert));
+    reihen(nachArt(ford, 'sonstige'), [592, 594, 596], (x) => x.bez, (x) => eur(x.wert));
+    reihen(ford.filter((x) => ['lohn', 'erbe'].includes(x.art)), [598, 600], (x) => x.bez, (x) => eur(x.wert));
+
+    // ----- Seite 19: 4 D, Grundstuecke (Lage, Grundbuch, Anteil, Wert)
+    grund.slice(0, 3).forEach((x, i) => {
+      const fd = 602 + 4 * i;
+      set(fd, zeile(x.lage, x.art)); set(fd + 1, zeile(x.grundbuchamt, x.gemarkung, x.blatt ? 'Blatt ' + x.blatt : ''));
+      set(fd + 2, x.anteil); set(fd + 3, eur(x.wert));
+    });
+
+    // ----- Seiten 20, 21, 23: 4 E Beteiligungen, 4 F sonstiges Vermoegen, 4 J Verpflichtungen
+    set('642', v.beteiligungen);
+    reihen(sonst, [674, 676, 678, 680], (x) => x.bez, (x) => eur(x.wert));
+    verpfl.slice(0, 3).forEach((x, i) => { set(722 + 3 * i, x.art); set(723 + 3 * i, eur(x.betrag)); set(724 + 3 * i, x.mit); });
+
+    // ----- Seite 25: Anlage 5, Aussenstaende (je Spalte: Nr., Schuldner, Grund, Hauptforderung, ...)
+    kunden.slice(0, 10).forEach((x, i) => { const fd = 747 + 10 * i; set(fd, String(i + 1)); set(fd + 1, x.bez); set(fd + 3, eur(x.wert)); });
     return w;
   }
 
@@ -502,7 +710,8 @@ const Z = (() => {
     const kz = (e && e.kanzlei) || {};
     return {
       titel: 'Gläubiger- und Forderungsverzeichnis',
-      unter: [zeile(voll(a.person), a.person.geburtsdatum ? 'geb. ' + datum(a.person.geburtsdatum) : '', a.person.strasse, plzOrt(a.person)),
+      unter: [a.verfahren === 'kapital' && a.firma && a.firma.name ? zeile(a.firma.name, a.firma.strasse, plzOrt(a.firma))
+        : zeile(voll(a.person), a.person.geburtsdatum ? 'geb. ' + datum(a.person.geburtsdatum) : '', a.person.strasse, plzOrt(a.person)),
         zeile(a.az ? 'Aktenzeichen ' + a.az : '', 'Stand ' + datum(new Date().toISOString()))],
       kopf: ['Nr.', 'Gläubiger, Anschrift', 'Aktenzeichen des Gläubigers', 'Forderungsgrund', 'Hauptforderung EUR', 'Zinsen EUR', 'Kosten EUR', 'Gesamt EUR', 'Titel', 'Sicherheit'],
       breiten: [3, 19, 10, 13, 9, 7, 7, 9, 4, 12],
@@ -521,6 +730,11 @@ const Z = (() => {
       'Anlage 5: Vermögensverzeichnis', '5 A: Konten, Wertpapiere', '5 B: Hausrat, Fahrzeuge', '5 C: Forderungen, Erbfälle', '5 D: Grundstücke',
       '5 E: Beteiligungen', '5 F: Sonstiges Vermögen', '5 G: Einkommen (ältere Fassung)', '5 G: Einkommen (1)', '5 G: Einkommen (2)', '5 G: Einkommen (3)',
       '5 H: Sicherungsrechte', '5 J: Verpflichtungen', '5 K: Schenkungen', 'Anlage 6: Außenstände', 'Anlage 7: Aufträge'],
+    antragJp: ['Antrag', 'Fragebogen 1: Gesellschaft', 'Fragebogen 2: Insolvenz, Gründung', 'Fragebogen 3: Geschäftsbetrieb', 'Fragebogen 3–5: Räume, Verzeichnis, Anlagen',
+      'Fragebogen 6: Versicherung', 'Anlage 1A: Gläubigerverzeichnis', 'Anlage 1B: qualifiziertes Verzeichnis (1)', 'Anlage 1B (2)', 'Anlage 1B (3)', 'Anlage 1B (4)',
+      'Anlage 2: Betriebliche Angaben (1)', 'Anlage 2 (2)', 'Anlage 3: Vermögensübersicht', 'Anlage 4: Vermögensverzeichnis', '4 A: Konten, Wertpapiere',
+      '4 B: Betriebliches Vermögen, Fahrzeuge', '4 C: Forderungen', '4 D: Grundstücke', '4 E: Beteiligungen', '4 F: Immaterielles, Sonstiges', '4 H: Sicherungsrechte',
+      '4 J: Verpflichtungen', '4 K: Schenkungen', 'Anlage 5: Außenstände', 'Anlage 6: Auftragsbestand'],
     rsb: ['Antrag', 'Erklärungen'],
     vks: ['Antrag', 'Zusatzerklärung Verheiratete'],
     erklaerung: ['A–D: Person, Unterhalt', 'E: Einnahmen', 'F–G: Abzüge, Vermögen', 'H–K: Wohnen, Verpflichtungen'],
@@ -528,8 +742,8 @@ const Z = (() => {
 
   return {
     zahl, eur, datum, summe, zeile, voll, plzOrt, glSumme, glListe, glGesamt, label, ortDatum,
-    FAMILIENSTAND, LEISTUNGEN, KONTOARTEN, GEGENSTAENDE, FORDERUNGEN, GL_KATEGORIEN, VERSAGUNGSGRUENDE, SEITEN,
-    formulare: { antrag, rsb, vks, erklaerung },
+    FAMILIENSTAND, LEISTUNGEN, KONTOARTEN, GEGENSTAENDE, FORDERUNGEN, GL_KATEGORIEN, VERSAGUNGSGRUENDE, SEITEN, EIGENSCHAFT,
+    formulare: { antrag, antragJp, rsb, vks, erklaerung },
     glaeubigerliste,
   };
 })();
