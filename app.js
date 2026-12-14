@@ -36,7 +36,7 @@ function neueAkte() {
       stbName: '', stbAnschrift: '', stbTelefon: '', krankenkasse: '' },
     // Gesellschaft (nur bei „Kapitalgesellschaft“): Angaben für den Antrag juristischer Personen
     firma: { name: '', strasse: '', plz: '', ort: '', sitz: '', telefon: '', mobil: '', telefax: '', email: '', eigenschaft: 'gf', eigenschaftText: '',
-      hr: '', hrGericht: '', hrArt: 'HRB', hrNr: '', gruender: '', stammkapital: '', stammkapitalBetrag: '', eingestelltSeit: '',
+      hr: '', hrGericht: '', hrArt: 'HRB', hrNr: '', beginn: '', gruender: '', stammkapital: '', stammkapitalBetrag: '', eingestelltSeit: '',
       kennMa50: false, kennBilanz: false, kennUmsatz: false, gekuendigt: '', gekuendigtZum: '', mietvertrag: '', mietvertragZum: '',
       mietrueckstand: '', mietrueckstandBetrag: '', mietsicherheit: false, pfandrecht: false, weitereAnschriften: '',
       betriebsrat: '', betriebsratVorsitz: '', sozialplan: '', altersversorgung: '', buchhaltung: '', buchhaltungBis: '',
@@ -498,7 +498,7 @@ function tabPerson(a) {
   const verh = ['verheiratet', 'getrennt', 'lebenspartnerschaft'].includes(p.familienstand);
   const rf = a.rsbFrueher;
   const kap = istKapital(a), fi = a.firma;
-  if (kap) return verfahrenKarte(a) + karte('Gesellschaft', raster(
+  if (kap) return verfahrenKarte(a) + dokKarte(a, DOK_FIRMA) + karte('Gesellschaft', raster(
     feld('Firma mit Rechtsform (genaue Bezeichnung)', 'firma.name', { b: 8, ph: 'z. B. Muster Bau GmbH' }), feld('Sitz laut Satzung', 'firma.sitz', { b: 4, ph: 'leer = Ort der Geschäftsanschrift' }),
     feld('Geschäftsanschrift: Straße und Hausnummer', 'firma.strasse', { b: 6 }), feld('PLZ', 'firma.plz', { b: 2 }), feld('Ort', 'firma.ort', { b: 4 }),
     feld('Telefon', 'firma.telefon'), feld('Mobil', 'firma.mobil'), feld('Telefax', 'firma.telefax'), feld('E-Mail', 'firma.email'),
@@ -568,6 +568,7 @@ function tabInsolvenzKapital(a) {
     feld('Steuerlich beraten durch (Name)', 'betrieb.stbName', { b: 4 }), feld('Anschrift', 'betrieb.stbAnschrift', { b: 4 }), feld('Telefon', 'betrieb.stbTelefon', { b: 4 }))) +
   karte('Gründung und Kennzahlen', raster(
     feld('Gründungsgesellschafter waren', 'firma.gruender', { b: 8 }),
+    feld('Beginn der Tätigkeit (laut Gewerbeanmeldung)', 'firma.beginn', { typ: 'date', b: 4 }),
     feld('Stammkapital eingezahlt', 'firma.stammkapital', { typ: 'select', b: 2, neu: true, opt: [['voll', 'in voller Höhe'], ['teil', 'teilweise']] }),
     ...(fi.stammkapital === 'teil' ? [feld('in Höhe von EUR', 'firma.stammkapitalBetrag', { typ: 'num', b: 2 })] : []),
     feld('Im Vorjahr mindestens 50 Arbeitnehmer im Jahresdurchschnitt', 'firma.kennMa50', { typ: 'check', b: 4 }),
@@ -2568,14 +2569,21 @@ const DOK_ARTEN = [
   ['gewerbeanmeldung', 'Gewerbeanmeldung', '2 Seiten', 'Beide Seiten der Anmeldung aufnehmen. Erkannt werden Betrieb, Betriebsstätte, Tätigkeit und Beginn.'],
   ['gewerbeabmeldung', 'Gewerbeabmeldung', '2 Seiten', 'Beide Seiten der Abmeldung aufnehmen. Erkannt werden Betrieb, Betriebsstätte, Tätigkeit und das Datum der Aufgabe.'],
   ['lohnnachweis', 'Lohnnachweis', 'Lohn- oder Gehaltsabrechnung', 'Die letzte Abrechnung aufnehmen. Erkannt werden Arbeitgeber, Brutto, Netto und Auszahlungsbetrag.'],
+  ['handelsregister', 'Handelsregisterauszug', 'aktueller Abdruck', 'Den Auszug als PDF auswählen oder alle Seiten aufnehmen. Erkannt werden Firma, Sitz, Registergericht und Nummer, Geschäftsanschrift, Geschäftsführer und Unternehmensgegenstand.'],
 ];
+const DOK_FIRMA = ['handelsregister', 'gewerbeanmeldung', 'gewerbeabmeldung'];          // stehen bei GmbH / UG auch auf „Person & Gericht“
 const DOK_SOLL = { gewerbeanmeldung: 2, gewerbeabmeldung: 2 };
 const DOK_MAX = 40;
 const DOK_KLAR = { unter8: 'weniger als 8 Jahre', ab8: '8 Jahre und mehr' };
-const DOK_REITER = { person: 'Person & Gericht', betrieb: 'Insolvenz & Betrieb', vermoegen: 'Vermögen', einkommen: 'Einkommen', wohnen: 'Einkommen' };
+const DOK_REITER = { person: 'Person & Gericht', firma: 'Person & Gericht', insolvenz: 'Insolvenz & Betrieb', betrieb: 'Insolvenz & Betrieb', vermoegen: 'Vermögen', einkommen: 'Einkommen', wohnen: 'Einkommen' };
 const DOK = { akte: null, art: '', seiten: [], erg: null, wahl: new Set(), laeuft: false };
 const dokArt = (k) => DOK_ARTEN.find((x) => x[0] === k);
+// Wohin eine erkannte Angabe geht: ein Feld (pfad), ein Listeneintrag (liste) oder mehrere Felder auf einmal (teile, z. B. Straße, PLZ, Ort)
+const dokZiel = (f) => f.pfad || f.liste || (f.teile && f.teile.length ? f.teile[0][0] : '');
+const DOK_KAPITAL = { gewerbeanmeldung: 'Beide Seiten der Anmeldung aufnehmen. Erkannt werden Firma, Handelsregister, Geschäftsführer mit Wohnanschrift, Geschäftsanschrift, Tätigkeit und Beginn.',
+  gewerbeabmeldung: 'Beide Seiten der Abmeldung aufnehmen. Erkannt werden Firma, Handelsregister, Geschäftsführer, Geschäftsanschrift, Tätigkeit und das Datum der Aufgabe.' };
 const dokSeitenText = (n) => (n === 1 ? 'eine Seite' : n + ' Seiten');
+const dokMuster = (a, art) => (istKapital(a) && (S.status.dokumente || {})[art + 'gmbh'] ? art + 'gmbh' : art);
 function dokLeeren() {
   DOK.seiten.forEach((s) => s.url && URL.revokeObjectURL(s.url));
   Object.assign(DOK, { akte: null, art: '', seiten: [], erg: null });
@@ -2583,7 +2591,12 @@ function dokLeeren() {
 }
 const dokWert = (f, wert) => (f.typ === 'datum' ? Z.datum(wert) : (f.typ === 'betrag' ? wert + ' €' : (DOK_KLAR[wert] || wert)));
 function dokStand(a, f) {          // was steht dazu bisher in der Akte?
-  const reiter = DOK_REITER[(f.liste || f.pfad).split('.')[0]];
+  const reiter = (/^firma\.(beginn|eingestelltSeit)$/.test(dokZiel(f)) ? 'Insolvenz & Betrieb' : DOK_REITER[dokZiel(f).split('.')[0]]) || 'Person & Gericht';
+  if (f.teile && f.teile.length) {
+    const alt = f.teile.map(([pfad]) => String(hole(a, pfad) || '')), gleich = f.teile.every(([, wert], i) => alt[i] === String(wert));
+    const bisher = f.teile.map(([pfad], i) => (/\.(hr|hrArt)$/.test(pfad) ? '' : alt[i])).filter(Boolean).join(' ');
+    return { gleich, text: gleich ? 'steht schon so in der Akte' : `${bisher ? 'bisher: ' + bisher : 'bisher leer'} · Reiter „${reiter}“` };
+  }
   if (f.liste) {
     const da = (hole(a, f.liste) || []).some((e) => e.bez === f.eintrag.bez);
     return { gleich: da, text: da ? 'steht schon so in der Akte' : `wird neu eingetragen · Reiter „${reiter}“` };
@@ -2593,14 +2606,14 @@ function dokStand(a, f) {          // was steht dazu bisher in der Akte?
   return { gleich, text: gleich ? 'steht schon so in der Akte' : `${alt ? 'bisher: ' + dokWert(f, alt) : 'bisher leer'} · Reiter „${reiter}“` };
 }
 
-function dokKarte(a) {
+function dokKarte(a, nur) {
   const meine = DOK.akte === a.id, art = meine ? DOK.art : '', erg = meine ? DOK.erg : null, n = meine ? DOK.seiten.length : 0;
   const mitKamera = S.status.online || (window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
-  const kacheln = DOK_ARTEN.map(([k, titel, unter]) => `<button type="button" class="dok-art${art === k ? ' an' : ''}" data-act="dokArt" data-art="${k}" aria-pressed="${art === k}"><b>${titel}</b><span>${unter}</span></button>`).join('');
+  const kacheln = DOK_ARTEN.filter(([k]) => !nur || nur.includes(k)).map(([k, titel, unter]) => `<button type="button" class="dok-art${art === k ? ' an' : ''}" data-act="dokArt" data-art="${k}" aria-pressed="${art === k}"><b>${titel}</b><span>${unter}</span></button>`).join('');
   let unten = '';
   if (erg) {
     const zeilen = erg.felder.map((f) => {
-      const ziel = f.pfad || f.liste, st = ziel ? dokStand(a, f) : { gleich: false, text: 'nur zur Kenntnis' };
+      const ziel = dokZiel(f), st = ziel ? dokStand(a, f) : { gleich: false, text: 'nur zur Kenntnis' };
       return `<tr class="${st.gleich || !ziel ? 'gleich' : ''}">
         <td class="aw-wahl">${ziel ? `<input type="checkbox" data-dok="${f.k}" ${DOK.wahl.has(f.k) ? 'checked' : ''} ${st.gleich ? 'disabled' : ''} aria-label="${esc(f.label)} übernehmen">` : ''}</td>
         <th scope="row">${esc(f.label)}</th>
@@ -2613,11 +2626,12 @@ function dokKarte(a) {
       <p class="dok-abgelegt"><span class="ul-art pdf">PDF</span> Die Unterlage liegt bei der Akte: <a href="${ziel}" target="_blank" rel="noopener"><b>${esc(erg.name)}</b></a> (${dokSeitenText(erg.seiten)})</p>
       ${erg.hinweise.map((h) => `<div class="hinweisbox">${esc(h)}</div>`).join('')}
       ${erg.felder.length ? `<table class="liste aw-tab"><thead><tr><th></th><th>Angabe</th><th>In der Unterlage</th><th>In der Akte</th></tr></thead><tbody>${zeilen}</tbody></table>` : ''}
-      <p class="aw-knoepfe">${erg.felder.some((f) => f.pfad || f.liste) ? '<button type="button" class="knopf haupt" data-act="dokNimm">Ausgewählte Angaben übernehmen</button>' : ''}
+      <p class="aw-knoepfe">${erg.felder.some(dokZiel) ? '<button type="button" class="knopf haupt" data-act="dokNimm">Ausgewählte Angaben übernehmen</button>' : ''}
         <button type="button" class="knopf" data-act="dokWeg">${erg.felder.length ? 'Nichts übernehmen' : 'Schließen'}</button>
         ${erg.felder.length ? '<span class="klein">Bitte die Angaben mit der Unterlage vergleichen – übernommen wird nur, was angehakt ist.</span>' : ''}</p></div>`;
   } else if (art) {
-    const [, titel, , erklaerung] = dokArt(art), soll = DOK_SOLL[art];
+    const [, titel, , erklaerungAllg] = dokArt(art), soll = DOK_SOLL[art];
+    const erklaerung = (istKapital(a) && DOK_KAPITAL[art]) || erklaerungAllg;
     const grob = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
     const kameraFeld = mitKamera ? `<label class="abwurf handy" id="abwurfDokKamera" tabindex="0"><input type="file" id="dokKamera" accept="image/*" capture="environment" hidden>
           <b>${n ? 'Nächste Seite fotografieren' : 'Seite fotografieren'}</b>
@@ -2639,9 +2653,9 @@ function dokKarte(a) {
       ${soll && n && n < soll ? `<div class="hinweisbox">Bisher ${n === 1 ? 'eine' : n} von ${soll} Seiten – die ${titel} hat in der Regel ${soll} Seiten. Bitte auch die zweite Seite aufnehmen.</div>` : ''}
       <p class="aw-knoepfe"><button type="button" class="knopf haupt" data-act="dokLesen" ${n ? '' : 'disabled'}>Einlesen und zur Akte legen</button>
         <button type="button" class="knopf" data-act="dokWeg">Abbrechen</button>
-        ${(S.status.dokumente || {})[art] && !n ? `<button type="button" class="knopf klein" data-act="dokBeispiel">Erfundenes Muster einlesen</button>` : ''}</p></div>`;
+        ${(S.status.dokumente || {})[dokMuster(a, art)] && !n ? `<button type="button" class="knopf klein" data-act="dokBeispiel">Erfundenes Muster einlesen</button>` : ''}</p></div>`;
   }
-  return `<section class="karte dok" id="dokKarte"><h2>Unterlagen fotografieren und einlesen<span class="hinweis">die Angaben werden erkannt, das PDF liegt danach in der Akte</span></h2>
+  return `<section class="karte dok" id="dokKarte"><h2>${nur ? 'Handelsregisterauszug und Gewerbeanmeldung einlesen' : 'Unterlagen fotografieren und einlesen'}<span class="hinweis">die Angaben werden erkannt, das PDF liegt danach in der Akte</span></h2>
     <div class="dok-arten">${kacheln}</div>${unten}
     <p class="pruef-fuss">${S.status.test ? 'Die Seiten werden in diesem Browser auf Ihrem eigenen Gerät gelesen und bei der Akte abgelegt. Gespeichert wird auf diesem Gerät und verschlüsselt in der Online-Ablage.'
     : S.status.online ? 'In dieser Online-Vorführung werden die Seiten auf dem Vorführrechner gelesen und abgelegt, im eigenen Büro auf dem eigenen Rechner.'
@@ -2693,6 +2707,7 @@ Object.assign(aktionen, {
     if (el) el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   },
   dokWeg() { if (!DOK.laeuft) { dokLeeren(); zeichne(); } },
+
   dokSeiteWeg(b) {
     const [s] = DOK.seiten.splice(Number(b.dataset.i), 1);
     if (s && s.url) URL.revokeObjectURL(s.url);
@@ -2710,10 +2725,10 @@ Object.assign(aktionen, {
     b.textContent = n === 1 ? 'Die Seite wird gelesen …' : `${n} Seiten werden gelesen …`;
     let erg = null;
     try {
-      erg = await (await api('POST', '/api/dokument', { akte: a.id, art: DOK.art, dateien: DOK.seiten.map((s) => ({ name: s.name, daten: s.daten })) })).json();
+      erg = await (await api('POST', '/api/dokument', { akte: a.id, art: DOK.art, verfahren: a.verfahren, dateien: DOK.seiten.map((s) => ({ name: s.name, daten: s.daten })) })).json();
       DOK.seiten.forEach((s) => s.url && URL.revokeObjectURL(s.url));
       Object.assign(DOK, { seiten: [], erg });
-      DOK.wahl = new Set(erg.felder.filter((f) => (f.pfad || f.liste) && f.vorwahl !== false && !dokStand(a, f).gleich).map((f) => f.k));
+      DOK.wahl = new Set(erg.felder.filter((f) => dokZiel(f) && f.vorwahl !== false && !dokStand(a, f).gleich).map((f) => f.k));
       await ulHolen(true);
     } catch (err) {
       toast(err.message, true);
@@ -2728,23 +2743,29 @@ Object.assign(aktionen, {
   dokNimm() {
     const a = aktuelleAkte(), erg = DOK.erg;
     if (!a || !erg || DOK.akte !== a.id) return;
-    const gewaehlt = erg.felder.filter((f) => DOK.wahl.has(f.k) && (f.pfad || f.liste));
+    const gewaehlt = erg.felder.filter((f) => DOK.wahl.has(f.k) && dokZiel(f));
     if (!gewaehlt.length) return toast('Es ist keine Angabe angehakt.', true);
+    const gerichtVorher = gerichtFuer(a);
     gewaehlt.forEach((f) => {
+      if (f.teile && f.teile.length) return f.teile.forEach(([pfad, wert]) => setze(a, pfad, wert));
       if (!f.liste) return setze(a, f.pfad, f.wert);
       const l = hole(a, f.liste);
       if (Array.isArray(l)) l.push({ ...f.eintrag });
     });
     dokLeeren();
     K.speichern(); zeichne();
-    toast(`${gewaehlt.length === 1 ? 'Eine Angabe' : gewaehlt.length + ' Angaben'} aus „${erg.titel}“ in die Akte übernommen.`);
+    // Neue Geschäfts- oder Wohnanschrift: das zuständige Gericht samt Anschrift gleich mit ermitteln
+    const gerichtNeu = gerichtFuer(a) && gerichtFuer(a) !== gerichtVorher;
+    if (gerichtNeu) gerichtSuchen(a);
+    toast(`${gewaehlt.length === 1 ? 'Eine Angabe' : gewaehlt.length + ' Angaben'} aus „${erg.titel}“ in die Akte übernommen.${gerichtNeu ? ' Das zuständige Amtsgericht wird aus der Anschrift ermittelt.' : ''}`);
   },
   async dokBeispiel(b) {
     const art = DOK.art;
     b.disabled = true;
     try {
-      const blob = await (await api('GET', '/api/vorfuehrung/dokument/' + art)).blob();
-      await dokSeitenDazu([new File([blob], S.status.dokumente[art], { type: 'application/pdf' })]);
+      const muster = dokMuster(aktuelleAkte(), art);
+      const blob = await (await api('GET', '/api/vorfuehrung/dokument/' + muster)).blob();
+      await dokSeitenDazu([new File([blob], S.status.dokumente[muster], { type: 'application/pdf' })]);
       const knopf = app.querySelector('[data-act="dokLesen"]');
       if (knopf && DOK.seiten.length) await aktionen.dokLesen(knopf);
     } catch (err) { toast(err.message, true); b.disabled = false; }

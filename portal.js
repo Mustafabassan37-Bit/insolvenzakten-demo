@@ -89,17 +89,156 @@ const PORTAL = (() => {
     }
     return leser;
   }
-  async function lies(png) {
-    const w = await leserStarten();
-    const { data } = await w.recognize(new Blob([png], { type: 'image/png' }), {}, { text: false, tsv: true });
+  // Kaestchen- und Tabellenlinien (Vordrucke, Bescheide mit Tabellen) stoeren die Texterkennung: Woerter direkt neben
+  // einer Linie werden uebersehen oder mit ihr verlesen. Lange duenne Striche werden deshalb vor dem Lesen entfernt.
+  // Grauen oder ungleichmaessig hellen Hintergrund auf Weiss ziehen: In grau hinterlegten Tabellenfeldern (Bescheide) und auf
+  // schattigen Fotos liest die Texterkennung sonst fast nichts. Der Hintergrund wird Kachel fuer Kachel geschaetzt.
+  function hellerHintergrund(bild) {
+    const B = bild.width, H = bild.height, p = bild.data, n = B * H;
+    const K = Math.max(16, Math.round(Math.max(B, H) / 100)), nx = Math.ceil(B / K), ny = Math.ceil(H / K);
+    const grau = new Uint8Array(n);
+    for (let i = 0; i < n; i++) grau[i] = (p[4 * i] * 77 + p[4 * i + 1] * 150 + p[4 * i + 2] * 29) >> 8;
+    const roh = new Float32Array(nx * ny), hg = new Float32Array(nx * ny), hist = new Uint32Array(64);
+    for (let ty = 0; ty < ny; ty++) for (let tx = 0; tx < nx; tx++) {
+      hist.fill(0);
+      const y1 = Math.min(H, (ty + 1) * K), x1 = Math.min(B, (tx + 1) * K);
+      let anzahl = 0;
+      for (let y = ty * K; y < y1; y++) for (let x = tx * K; x < x1; x++) { hist[grau[y * B + x] >> 2]++; anzahl++; }
+      let k = 63, summe = hist[63];
+      while (k > 0 && summe < anzahl * 0.12) summe += hist[--k];          // das hellste Achtel der Kachel ist Papier
+      roh[ty * nx + tx] = k * 4 + 2;
+    }
+    for (let ty = 0; ty < ny; ty++) for (let tx = 0; tx < nx; tx++) {          // glaetten
+      let su = 0, z = 0;
+      for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+        const yy = ty + a, xx = tx + b;
+        if (yy >= 0 && yy < ny && xx >= 0 && xx < nx) { su += roh[yy * nx + xx]; z++; }
+      }
+      hg[ty * nx + tx] = su / z;
+    }
+    for (let y = 0; y < H; y++) {
+      const fy = Math.min(ny - 1, Math.max(0, (y + 0.5) / K - 0.5)), ya = Math.floor(fy), yb = Math.min(ny - 1, ya + 1), wy = fy - ya;
+      for (let x = 0; x < B; x++) {
+        const fx = Math.min(nx - 1, Math.max(0, (x + 0.5) / K - 0.5)), xa = Math.floor(fx), xb = Math.min(nx - 1, xa + 1), wx = fx - xa;
+        const h = (hg[ya * nx + xa] * (1 - wx) + hg[ya * nx + xb] * wx) * (1 - wy) + (hg[yb * nx + xa] * (1 - wx) + hg[yb * nx + xb] * wx) * wy;
+        if (h < 90) continue;                         // dunkle Flaeche (helle Schrift auf dunklem Balken): so lassen
+        const i = y * B + x, v = grau[i] / h;
+        p[4 * i] = p[4 * i + 1] = p[4 * i + 2] = v <= 0.5 ? 0 : v >= 0.9 ? 255 : Math.round((v - 0.5) * 637.5);
+      }
+    }
+  }
+  function ohneLinien(bild) {
+    const B = bild.width, H = bild.height, p = bild.data, n = B * H;
+    const d = new Uint8Array(n);
+    for (let i = 0; i < n; i++) d[i] = ((p[4 * i] * 77 + p[4 * i + 1] * 150 + p[4 * i + 2] * 29) >> 8) < 205 ? 1 : 0;
+    const MIN = Math.round(Math.max(B, H) * 0.03), DICK = Math.max(5, Math.round(Math.max(B, H) * 0.003)), R = 3;
+    const weg = new Uint8Array(n);
+    const mitte = (a) => a.sort((x, y) => x - y)[a.length >> 1];
+    let linien = 0;
+    for (let y = 1; y < H - 1; y++) {               // waagerecht
+      const z = y * B;
+      let s = -1;
+      for (let x = 0; x <= B; x++) {
+        if (x < B && (d[z + x] || d[z - B + x] || d[z + B + x])) { if (s < 0) s = x; continue; }
+        if (s >= 0 && x - s >= MIN) {
+          const dicken = [];
+          for (let k = 1; k <= 7; k++) {
+            const c = s + Math.floor((x - s) * k / 8);
+            let o = 0, u = 0;
+            while (o < 40 && y - o - 1 >= 0 && d[(y - o - 1) * B + c]) o++;
+            while (u < 40 && y + u + 1 < H && d[(y + u + 1) * B + c]) u++;
+            dicken.push(o + u + d[z + c]);
+          }
+          if (mitte(dicken) <= DICK) { linien++; for (let k = s; k < x; k++) for (let r = -R; r <= R; r++) { const yy = y + r; if (yy >= 0 && yy < H) weg[yy * B + k] = 1; } }
+        }
+        s = -1;
+      }
+    }
+    for (let x = 1; x < B - 1; x++) {               // senkrecht
+      let s = -1;
+      for (let y = 0; y <= H; y++) {
+        if (y < H && (d[y * B + x] || d[y * B + x - 1] || d[y * B + x + 1])) { if (s < 0) s = y; continue; }
+        if (s >= 0 && y - s >= MIN) {
+          const dicken = [];
+          for (let k = 1; k <= 7; k++) {
+            const c = s + Math.floor((y - s) * k / 8);
+            let l = 0, r = 0;
+            while (l < 40 && x - l - 1 >= 0 && d[c * B + x - l - 1]) l++;
+            while (r < 40 && x + r + 1 < B && d[c * B + x + r + 1]) r++;
+            dicken.push(l + r + d[c * B + x]);
+          }
+          if (mitte(dicken) <= DICK) { linien++; for (let k = s; k < y; k++) for (let r = -R; r <= R; r++) { const xx = x + r; if (xx >= 0 && xx < B) weg[k * B + xx] = 1; } }
+        }
+        s = -1;
+      }
+    }
+    if (linien) for (let i = 0; i < n; i++) if (weg[i] && d[i]) p[4 * i] = p[4 * i + 1] = p[4 * i + 2] = 255;
+    return linien;
+  }
+  async function bildOhneLinien(png) {
+    const roh = new Blob([png], { type: 'image/png' });
+    try {
+      const b = await createImageBitmap(roh);
+      const c = document.createElement('canvas');
+      c.width = b.width; c.height = b.height;
+      const g = c.getContext('2d', { willReadFrequently: true });
+      g.drawImage(b, 0, 0);
+      if (b.close) b.close();
+      const d = g.getImageData(0, 0, c.width, c.height);
+      hellerHintergrund(d);
+      ohneLinien(d);
+      g.putImageData(d, 0, 0);
+      return await new Promise((ok) => c.toBlob((x) => ok(x || roh), 'image/png'));
+    } catch (_) { return roh; }                       // kein Canvas, Bild zu gross: dann eben mit Linien lesen
+  }
+  const MUELL = /^[|\[\]=_—~]+$/;                     // Reste von Linien, die als Zeichen gelesen wurden
+  async function durchgang(w, bild, psm) {
+    await w.setParameters({ tessedit_pageseg_mode: psm });
+    const { data } = await w.recognize(bild, {}, { text: false, tsv: true });
     const woerter = [];
     for (const zeile of String(data.tsv || '').split('\n')) {
       const t = zeile.split('\t');                  // Ebene, Seite, Block, Absatz, Zeile, Wort, links, oben, Breite, Hoehe, Sicherheit, Text
-      if (t[0] !== '5' || !t[11] || !t[11].trim() || +t[10] < 20) continue;
+      if (t[0] !== '5' || !t[11] || !t[11].trim() || +t[10] < 20 || MUELL.test(t[11].trim())) continue;
       const x = +t[6], y = +t[7];
-      woerter.push([t[11].trim(), x, y, x + +t[8], y + +t[9]]);
+      woerter.push([t[11].trim(), x, y, x + +t[8], y + +t[9], +t[10]]);
     }
     return woerter;
+  }
+  // Vordrucke: zwei Lesedurchgaenge mit unterschiedlicher Seitenaufteilung - jeder uebersieht andere Woerter. (Bei Briefen
+  // bringt der zweite Durchgang auch Stoerendes hinein, etwa das Logo oder Ziffern eines Frankieraufdrucks neben der Anschrift.) Der erste gilt;
+  // aus dem zweiten kommt dazu, was an einer noch leeren Stelle steht, und ersetzt, was dort deutlich sicherer gelesen wurde.
+  function vereint(a, b) {
+    const aus = a.map((w) => w.slice());
+    for (const w of b) {
+      const fl = Math.max(1, (w[3] - w[1]) * (w[4] - w[2]));
+      const treffer = [];
+      for (let i = 0; i < aus.length; i++) {
+        const v = aus[i];
+        const bx = Math.min(w[3], v[3]) - Math.max(w[1], v[1]), by = Math.min(w[4], v[4]) - Math.max(w[2], v[2]);
+        if (bx > 0 && by > 0 && bx * by > 0.3 * Math.min(fl, Math.max(1, (v[3] - v[1]) * (v[4] - v[2])))) treffer.push(i);
+      }
+      if (!treffer.length) { if (w[5] >= 30) aus.push(w.slice()); continue; }
+      if (treffer.length === 1) {
+        const v = aus[treffer[0]], verh = (w[3] - w[1]) / Math.max(1, v[3] - v[1]);
+        if (w[5] > v[5] + 15 && verh > 0.75 && verh < 1.33) aus[treffer[0]] = w.slice();
+      }
+    }
+    return aus.map((w) => w.slice(0, 5));
+  }
+  let lesefolge = Promise.resolve();                  // die Texterkennung liest ein Bild nach dem anderen
+  function lies(png, zweimal) {
+    const lauf = lesefolge.then(async () => {
+      const w = await leserStarten();
+      const bild = await bildOhneLinien(png);
+      const erster = await durchgang(w, bild, PSM);
+      let zweiter = [];
+      if (!zweimal) return erster.map((x) => x.slice(0, 5));
+      try { zweiter = await durchgang(w, bild, '3'); } catch (_) { /* dann gilt der erste Durchgang */ }
+      await w.setParameters({ tessedit_pageseg_mode: PSM });
+      return vereint(erster, zweiter);
+    });
+    lesefolge = lauf.catch(() => {});
+    return lauf;
   }
 
   // ---- eine Anfrage an das Programm. Braucht es dafuer gelesene Bilder, liest der Browser sie und fragt noch einmal.
@@ -115,7 +254,7 @@ const PORTAL = (() => {
       }
       const ergebnisse = {};
       try {
-        for (const [kennung, png] of Object.entries(m.ocr)) ergebnisse[kennung] = await lies(png);
+        for (const [kennung, png] of Object.entries(m.ocr)) ergebnisse[kennung] = await lies(png, kennung[0] === 'g');          // 'g': Vordruck (portal.py)
       } catch (f) {
         return antwortFehler(500, 'Die Texterkennung ist fehlgeschlagen: ' + f.message);
       }
