@@ -1101,7 +1101,7 @@ function einlesenKarte() {
     <div class="einlesen">
       <label class="abwurf" id="abwurf" tabindex="0"><input type="file" id="schreiben" multiple accept="image/*,application/pdf,.pdf,.png,.jpg,.jpeg,.tif,.tiff,.bmp,.webp,.txt" hidden>
         <b>Schreiben hierher ziehen oder klicken</b>
-        <span id="abwurfText">PDF, Scan oder Handyfoto, ein Schreiben je Datei. Gläubiger, Aktenzeichen und Beträge werden vorgeschlagen – Sie prüfen und übernehmen.</span></label>
+        <span id="abwurfText">PDF, Scan oder Handyfoto. Eine PDF mit mehreren Schreiben hintereinander wird von selbst in einzelne Schreiben aufgeteilt. Gläubiger, Aktenzeichen und Beträge werden vorgeschlagen – Sie prüfen und übernehmen.</span></label>
       ${S.status.online ? `<label class="abwurf handy" id="abwurfKamera" tabindex="0"><input type="file" id="kamera" accept="image/*" capture="environment" hidden>
         <b>Schreiben fotografieren</b>
         <span>Am Handy öffnet sich hier direkt die Kamera. Das Foto wird sofort gelesen.</span></label>`
@@ -1294,7 +1294,7 @@ async function leseEin(dateien, opt = {}) {
     await jetztSpeichern();
     for (let k = 0; k < liste.length; k++) {
       let d = liste[k];
-      text(`Lese ${k + 1} von ${liste.length}: ${d.name || 'Foto'} …${S.ki.lesenAktiv ? ' (die KI liest mit, das dauert etwas länger)' : ''}`);
+      text(`Lese ${k + 1} von ${liste.length}: ${d.name || 'Foto'} …${S.ki.lesenAktiv ? ' (die KI liest mit, das dauert etwas länger)' : ''}${/\.pdf$/i.test(d.name || '') && d.size > 1500000 ? ' Ein Scan mit vielen Seiten braucht einige Minuten.' : ''}`);
       try {
         d = opt.gruendlich ? await fotoVerkleinern(d, 4200, 0.93) : await fotoVerkleinern(d);
         if (d.size > 40e6) throw new Error('Datei ist größer als 40 MB');
@@ -1305,11 +1305,15 @@ async function leseEin(dateien, opt = {}) {
           r.readAsDataURL(d);
         });
         const erg = await (await api('POST', '/api/erkennung', { akte: a.id, name: d.name, daten, gruendlich: !!opt.gruendlich })).json();
-        delete erg.text;
+        const teile = erg.teile || [erg];          // Sammel-Scan: eine PDF mit mehreren Schreiben kommt aufgeteilt zurück
         const fuer = opt.fuer !== undefined ? a.glaeubiger[opt.fuer] : null;
-        if (fuer) erg.fuer = { i: opt.fuer, name: fuer.name || '' };
-        a.eingang.push(erg);
-        gut++;
+        teile.forEach((teil) => {
+          delete teil.text;
+          if (fuer) teil.fuer = { i: opt.fuer, name: fuer.name || '' };
+          a.eingang.push(teil);
+        });
+        gut += teile.length;
+        if (teile.length > 1) toast(`${d.name}: in ${teile.length} Schreiben aufgeteilt.`);
       } catch (err) { toast(`${d.name}: ${err.message}`, true); }
     }
   } finally { PRUEF.laeuft = false; }
