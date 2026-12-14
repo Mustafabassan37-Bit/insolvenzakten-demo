@@ -225,6 +225,20 @@ const ABLAGE_ONLINE = (() => {
     /* Erster Abgleich beim Start. Dauert er lange (viele Unterlagen auf einem neuen Geraet), geht das Programm nach
        zwei Minuten schon auf, der Rest kommt im Hintergrund nach. */
     erster() { return Promise.race([los(), new Promise((ok) => setTimeout(ok, 120000))]); },
+    /* Anschrift-Suche: Anfrage des Programms an die Ablage, die den KI-Schluessel haelt. Das Programm (Python) kann
+       nicht warten wie eine Seite, deshalb hier ausnahmsweise eine Anfrage, die den Kern anhaelt, bis die Antwort da ist.
+       Ergebnis als Text: { status, text } - status 0 heisst keine Verbindung. */
+    ki(methode, pfad, koerper) {
+      if (!aktiv || !ort) return JSON.stringify({ status: 0 });
+      try {
+        const x = new XMLHttpRequest();
+        x.open(methode, ort + pfad, false);
+        x.setRequestHeader('Authorization', 'Bearer ' + anmeldung);
+        if (koerper) x.setRequestHeader('Content-Type', 'application/json');
+        x.send(koerper || null);
+        return JSON.stringify({ status: x.status, text: x.responseText });
+      } catch (_) { return JSON.stringify({ status: 0 }); }
+    },
     anstossen(sofort) {
       if (!aktiv) return;
       if (laeuft) { nochmal = true; return; }

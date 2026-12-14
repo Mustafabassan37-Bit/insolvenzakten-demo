@@ -1645,7 +1645,7 @@ function ansichtEinstellungen() {
       feld('Amtsgericht (Ort)', 'standard.gerichtOrt'), feld('Straße / Postfach des Gerichts', 'standard.gerichtStrasse'),
       feld('PLZ und Ort des Gerichts', 'standard.gerichtPlzOrt'), feld('Ort der Unterschrift', 'standard.ort'))) +
     `<section class="karte"><h2>Ablage</h2><p style="margin:0;color:var(--leise)">${S.status.test
-        ? 'Das Programm läuft vollständig in diesem Browser auf Ihrem eigenen Gerät, gelesen und gerechnet wird nur dort. Akten, Schreiben und Unterlagen werden zusätzlich verschlüsselt in der Online-Ablage gespeichert und sind auf jedem Gerät da, auf dem Sie sich anmelden. Der Schlüssel entsteht aus Ihrem Passwort und verlässt den Browser nicht. Erzeugte PDF-Dateien landen im Download-Ordner.'
+        ? 'Das Programm läuft vollständig in diesem Browser auf Ihrem eigenen Gerät, gelesen und gerechnet wird nur dort. Akten, Schreiben und Unterlagen werden zusätzlich verschlüsselt in der Online-Ablage gespeichert und sind auf jedem Gerät da, auf dem Sie sich anmelden. Der Schlüssel entsteht aus Ihrem Passwort und verlässt den Browser nicht. Erzeugte PDF-Dateien landen im Download-Ordner. Nur wenn unten die Suche nach Anschriften eingeschaltet ist, geht dafür der Name eines Gläubigers an die KI.'
         : S.status.online
         ? 'Im eigenen Büro läuft das Programm nur auf dem eigenen Rechner und überträgt nichts ins Internet, solange die KI-Unterstützung ausgeschaltet ist. Nur diese Vorführung ist online erreichbar.'
         : 'Das Programm läuft nur auf diesem Rechner und überträgt nichts ins Internet, solange die KI-Unterstützung ausgeschaltet ist.'}</p></section>` + (typeof portalKarte === 'function' ? portalKarte() : '') + briefKarte() + pfKarte() + kiKarte());
@@ -1660,25 +1660,37 @@ function kiKarte() {
     <p class="ki-text" style="margin:0">Im installierten Programm kann das Büro einen eigenen API-Schlüssel hinterlegen. Dann schlägt das Programm fehlende Anschriften im Internet nach
       und lässt Schreiben zusätzlich von der KI lesen. In der Vorführung wird kein Schlüssel angenommen und nichts an eine KI übertragen.</p></section>`;
   const k = S.ki || {}, v = k.verbrauch || {};
+  const fern = !!k.fern;          // Programm im Browser: Schlüssel und Suche liegen bei der Online-Ablage
   let zustand;
-  if (!k.bibliothek) zustand = '<b>Die KI-Bibliothek ist noch nicht eingerichtet.</b> Bitte das Programm einmal mit Internetverbindung über start.bat starten.';
-  else if (k.unlesbar) zustand = '<b>Der gespeicherte Schlüssel lässt sich hier nicht entschlüsseln</b> (anderer Rechner oder anderes Windows-Konto). Bitte neu eintragen.';
+  if (fern && !k.verbunden) zustand = '<b>Keine Verbindung zur Online-Ablage</b> – ob ein Schlüssel hinterlegt ist, lässt sich gerade nicht abfragen.';
+  else if (!k.bibliothek) zustand = '<b>Die KI-Bibliothek ist noch nicht eingerichtet.</b> Bitte das Programm einmal mit Internetverbindung über start.bat starten.';
+  else if (k.unlesbar) zustand = fern ? '<b>Der hinterlegte Schlüssel ist nach dem Wechsel des Passworts nicht mehr lesbar.</b> Bitte neu eintragen.'
+    : '<b>Der gespeicherte Schlüssel lässt sich hier nicht entschlüsseln</b> (anderer Rechner oder anderes Windows-Konto). Bitte neu eintragen.';
   else if (k.schluessel) zustand = `Schlüssel hinterlegt (endet auf …${esc(k.endung)}).`;
-  else zustand = 'Kein Schlüssel hinterlegt – die KI-Unterstützung ist aus' + (k.recherche || k.lesen ? '; die Schalter unten wirken erst mit Schlüssel.' : '.');
+  else zustand = 'Kein Schlüssel hinterlegt – die KI-Unterstützung ist aus' + (!fern && (k.recherche || k.lesen) ? '; die Schalter unten wirken erst mit Schlüssel.' : '.');
   const seit = v.seit ? new Date(v.seit + 'T00:00:00').toLocaleDateString('de-DE') : '';
   const verbrauch = v.anfragen ? `Bisher ${v.anfragen} KI-Anfragen und ${v.suchen} Websuchen seit ${seit}, geschätzt ${String(v.usd.toFixed(2)).replace('.', ',')} US-Dollar. Maßgeblich ist die Abrechnung bei Anthropic. ` : '';
+  const zeile = `<p class="ki-zustand">${zustand}</p>
+    <div class="ki-zeile"><input type="password" id="kiSchluessel" class="suche" placeholder="sk-ant-…" autocomplete="off" spellcheck="false" aria-label="API-Schlüssel">
+      <button class="knopf haupt" data-act="kiSchluessel">Schlüssel speichern</button>
+      ${k.schluessel ? '<button class="knopf" data-act="kiTest">Verbindung testen</button><button class="knopf leer" data-act="kiSchluesselWeg">Schlüssel löschen</button>' : ''}</div>`;
+  const schalterRecherche = `<label class="ki-schalter"><input type="checkbox" id="kiRecherche" ${k.recherche ? 'checked' : ''}>
+      <span><b>Fehlende Anschriften im Internet recherchieren</b>Übertragen wird nur der Name des Gläubigers und, falls bekannt, sein Ort – keine Angaben zum Mandanten.
+        Namen von Mandanten werden nie gesucht, Privatpersonen nur nach Rückfrage. Die gefundene Anschrift erscheint mit Quelle als Vorschlag zum Prüfen.
+        Gesucht wird immer die Hausanschrift, nie ein Postfach.</span></label>`;
+  if (fern) return `<section class="karte" id="kiKarte"><h2>KI-Unterstützung<span class="hinweis">freiwillig · für die Suche nach Anschriften</span></h2>
+    <p class="ki-text">Mit einem eigenen API-Schlüssel von Anthropic (console.anthropic.com) schlägt das Programm fehlende Anschriften von Gläubigern im Internet nach –
+      beim Einlesen eines Schreibens von selbst und auf Knopfdruck beim Gläubiger. Abgerechnet wird nach Verbrauch direkt zwischen Ihnen und Anthropic.
+      Verwendet wird das günstigste Claude-Modell (Haiku 5.5): Eine Recherche kostet geschätzt 1 bis 4 US-Cent, vor allem für die Websuche (1 Cent je Suche).</p>
+    ${zeile}${schalterRecherche}
+    <p class="pruef-fuss">${verbrauch}Der Schlüssel wird einmal eingetragen und gilt dann auf allen Geräten, auf denen sich das Büro anmeldet. Er liegt verschlüsselt in Ihrer Online-Ablage
+      und wird von dort nie wieder an ein Gerät herausgegeben. Schreiben werden hier nicht an die KI übertragen – das Lesen ganzer Schreiben durch die KI gibt es nur im installierten Programm.</p></section>`;
   return `<section class="karte" id="kiKarte"><h2>KI-Unterstützung<span class="hinweis">freiwillig · ohne Schlüssel bleibt alles auf diesem Rechner</span></h2>
     <p class="ki-text">Mit einem eigenen API-Schlüssel von Anthropic (console.anthropic.com) kann das Programm fehlende Anschriften im Internet nachschlagen
       und Schreiben zusätzlich von der KI „Claude“ lesen lassen. Abgerechnet wird nach Verbrauch direkt zwischen Ihnen und Anthropic.
       Verwendet wird das günstigste Claude-Modell (Haiku 5.5): Eine Recherche kostet geschätzt 1 bis 4 US-Cent, vor allem für die Websuche (1 Cent je Suche),
       das Lesen eines Schreibens meist weniger als 1 Cent.</p>
-    <p class="ki-zustand">${zustand}</p>
-    <div class="ki-zeile"><input type="password" id="kiSchluessel" class="suche" placeholder="sk-ant-…" autocomplete="off" spellcheck="false" aria-label="API-Schlüssel">
-      <button class="knopf haupt" data-act="kiSchluessel">Schlüssel speichern</button>
-      ${k.schluessel ? '<button class="knopf" data-act="kiTest">Verbindung testen</button><button class="knopf leer" data-act="kiSchluesselWeg">Schlüssel löschen</button>' : ''}</div>
-    <label class="ki-schalter"><input type="checkbox" id="kiRecherche" ${k.recherche ? 'checked' : ''}>
-      <span><b>Fehlende Anschriften im Internet recherchieren</b>Übertragen wird nur der Name des Gläubigers und, falls bekannt, sein Ort – keine Angaben zum Mandanten.
-        Namen von Mandanten werden nie gesucht, Privatpersonen nur nach Rückfrage. Die gefundene Anschrift erscheint mit Quelle als Vorschlag zum Prüfen.</span></label>
+    ${zeile}${schalterRecherche}
     <label class="ki-schalter"><input type="checkbox" id="kiLesen" ${k.lesen ? 'checked' : ''}>
       <span><b>Schreiben zusätzlich von der KI lesen lassen</b>Die KI erkennt Gläubiger, Vertreter, Aktenzeichen und Beträge auch bei ungewohnten Layouts; Abweichungen
         zur lokalen Erkennung werden markiert. <em>Dabei wird das vollständige Schreiben an Anthropic übertragen – mit Name, Anschrift und Schulden des Mandanten.</em>
@@ -1697,7 +1709,7 @@ function kiSchalter(t) {
   const an = t.checked;
   kiSetze({ [lesen ? 'lesen' : 'recherche']: an }).then(() => {
     const wirkt = lesen ? S.ki.lesenAktiv : S.ki.rechercheAktiv;
-    toast(!an ? 'Ausgeschaltet.' : (wirkt ? 'Eingeschaltet.' : 'Vorgemerkt – wirkt, sobald Schlüssel und KI-Bibliothek vorhanden sind.'));
+    toast(!an ? 'Ausgeschaltet.' : (wirkt ? 'Eingeschaltet.' : (S.ki.fern ? 'Vorgemerkt – wirkt, sobald ein Schlüssel hinterlegt ist.' : 'Vorgemerkt – wirkt, sobald Schlüssel und KI-Bibliothek vorhanden sind.')));
   }, (e) => { t.checked = !an; toast(e.message, true); });
 }
 Object.assign(aktionen, {

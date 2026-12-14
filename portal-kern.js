@@ -37,7 +37,10 @@ const bereit = (async () => {
     ABLAGE_ONLINE.einrichten(py.FS, ABLAGE, angaben, () => abgleich(false), postMessage);
     await ABLAGE_ONLINE.erster();          // ohne Verbindung geht es mit dem Stand dieses Geraets weiter, der Abgleich wird nachgeholt
   }
-  await py.runPythonAsync('import sys\nsys.path.insert(0, "/programm")\nimport portal');
+  // Mit Online-Ablage kann das Programm Anschriften im Internet nachschlagen lassen: Die Ablage haelt den KI-Schluessel
+  // des Bueros und fuehrt die Suche aus (ki.py, FERN). Das Programm ruft dafuer KI_RUF.
+  self.KI_RUF = (methode, pfad, koerper) => ABLAGE_ONLINE.ki(methode, pfad, koerper);
+  await py.runPythonAsync('import os, sys\n' + (angaben ? 'os.environ["INSO_KI_FERN"] = "1"\n' : '') + 'sys.path.insert(0, "/programm")\nimport portal');
   const portal = py.globals.get('portal');
   anfrage = portal.anfrage; ocrFertig = portal.ocr_fertig; sichern = portal.sichern; einspielen = portal.einspielen;
 })();
