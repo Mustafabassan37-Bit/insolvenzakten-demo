@@ -659,7 +659,7 @@ function tabGlaeubiger(a) {
         ${feld('Kosten', p + 'kosten', { typ: 'num', b: 2 })}
         ${feld('Forderung tituliert', p + 'tituliert', { typ: 'check', b: 2 })}${feld('Nahestehende Person (§ 138)', p + 'nahestehend', { typ: 'check', b: 2 })}
       </div>
-      <p style="margin:12px 0 0;display:flex;gap:8px;align-items:center">${g.beleg ? `<a class="knopf klein" href="/api/belege/${a.id}/${encodeURIComponent(g.beleg)}" target="_blank" rel="noopener">Schreiben ansehen</a>` : ''}${S.ki.rechercheAktiv && glAnschriftDa(g) ? `<button class="knopf klein" data-act="kiAnschrift" data-pfad="glaeubiger.${i}" title="Übertragen wird nur der Name des Gläubigers">Anschrift im Internet nachprüfen</button>` : ''}<span style="flex:1"></span><button class="knopf leer klein" data-act="glWeg" data-i="${i}">Gläubiger entfernen</button></p></div>
+      <p style="margin:12px 0 0;display:flex;gap:8px;align-items:center">${g.beleg ? `<a class="knopf klein" href="/api/belege/${a.id}/${encodeURIComponent(g.beleg)}" target="_blank" rel="noopener">Schreiben ansehen</a>` : ''}<button class="knopf klein" data-act="glNeuLesen" data-i="${i}" title="Rechnung oder Schreiben dieses Gläubigers noch einmal hochladen und gründlich lesen lassen">Schreiben neu einlesen</button>${S.ki.rechercheAktiv && glAnschriftDa(g) ? `<button class="knopf klein" data-act="kiAnschrift" data-pfad="glaeubiger.${i}" title="Übertragen wird nur der Name des Gläubigers">Anschrift im Internet nachprüfen</button>` : ''}<span style="flex:1"></span><button class="knopf leer klein" data-act="glWeg" data-i="${i}">Gläubiger entfernen</button></p></div>
     </details>`;
   }).join('');
   const vorschlaege = `<datalist id="glStamm">${[...stamm().values()].map((x) => `<option value="${esc(x.name)}">${esc(Z.zeile(x.strasse, Z.plzOrt(x)))}</option>`).join('')}</datalist>`;
@@ -1116,6 +1116,57 @@ function einlesenKarte() {
     : 'Die Schreiben werden auf diesem Rechner gelesen und bei der Akte abgelegt' + (S.ki.rechercheAktiv ? '. Fehlt die Anschrift eines Unternehmens oder einer Behörde, wird nur dessen Name für eine Internetsuche übertragen.' : ', nichts wird ins Internet übertragen.')}${n ? ` Aus Ihren Akten sind ${n} Gläubiger mit Anschrift bekannt; sie werden beim Eintippen des Namens vorgeschlagen.` : ''}</p></section>`;
 }
 
+// Was spricht dagegen, einen Vorschlag zu übernehmen? ('' = nichts)
+function pruefHindernis(v) {
+  if (!String(v.name || '').trim()) return 'Bitte zuerst den Namen des Gläubigers eintragen.';
+  if (istPostfach(v.strasse)) return 'Ein Postfach wird nicht übernommen. Bitte die Hausanschrift eintragen (Straße, Hausnummer, PLZ) oder das Feld leer lassen.';
+  if (istPostfach(vTeile(v).strasse)) return 'Beim Vertreter steht ein Postfach. Bitte dessen Hausanschrift eintragen oder das Feld leer lassen.';
+  return '';
+}
+// Vorschlag Nr. idx aus dem Eingang übernehmen: ziel >= 0 aktualisiert diesen Gläubiger, sonst entsteht ein neuer.
+// -> true, wenn das Schreiben dabei als Antwort auf das Anschreiben vermerkt wurde
+function pruefUebernimm(a, idx, ziel) {
+  const e = a.eingang[idx], v = e.vorschlag;
+  let antwort = false;
+  if (ziel >= 0) {
+    const g = a.glaeubiger[ziel];
+    // Betraege gehoeren zusammen: nennt das neue Schreiben welche, ersetzen sie den alten Stand vollstaendig
+    const betraege = ['haupt', 'zinsen', 'kosten', 'zinsenBis'];
+    const neuerStand = betraege.some((k) => v[k]);
+    // Eine vollständige Anschrift des Vertreters wird nicht durch eine lückenhafte aus einem anderen Schreiben ersetzt
+    const nv = vTeile(v), vertreterBleibt = vertreterDa(g) && !(nv.strasse && nv.ort);
+    Object.keys(v).forEach((k) => {
+      if (vertreterBleibt && (k === 'vertreter' || k === 'vt')) return;
+      if (betraege.includes(k) ? neuerStand : (v[k] !== '' && v[k] !== false && !(k === 'kategorie' && v[k] === 'sonstige'))) g[k] = v[k];
+    });
+    if (String(v.vertreter || '').trim() && !vertreterBleibt) vSetze(g, nv);
+    g.beleg = e.beleg;
+    if (g.erst && !g.antwort && pruefZiel(a, e) < 0) { g.antwort = heute(); antwort = true; }
+    offeneGl.add(ziel);
+  } else {
+    a.glaeubiger.push(Object.assign({}, LEERER_GL, v, { beleg: e.beleg }));
+  }
+  a.eingang.splice(idx, 1);
+  return antwort;
+}
+// Für welchen Gläubiger wurde das Schreiben gezielt neu eingelesen? (-1: für keinen oder er wurde inzwischen entfernt)
+function pruefZiel(a, e) {
+  const f = e && e.fuer;
+  if (!f) return -1;
+  const g = a.glaeubiger[f.i];
+  if (g && (g.name || '') === f.name) return f.i;
+  return f.name ? a.glaeubiger.findIndex((x) => (x.name || '') === f.name) : -1;
+}
+// Was würde sich am Eintrag ändern? -> ['Hauptforderung: bisher 1.200,00, neu 1.250,00', ...]
+function pruefAbweichungen(g, v) {
+  const felder = [['name', 'Name'], ['strasse', 'Straße'], ['plz', 'PLZ'], ['ort', 'Ort'], ['email', 'E-Mail'], ['az', 'Aktenzeichen'], ['grund', 'Forderungsgrund'],
+    ['haupt', 'Hauptforderung'], ['zinsen', 'Zinsen'], ['kosten', 'Kosten'], ['vertreter', 'Vertreter']];
+  const betrag = new Set(['haupt', 'zinsen', 'kosten']);
+  const gleich = (k, x, y) => (betrag.has(k) ? (Z.zahl(x) || 0) === (Z.zahl(y) || 0) : String(x).trim().toLowerCase() === String(y).trim().toLowerCase());
+  const zeige = (k, x) => (betrag.has(k) ? (Z.eur(x) || '0,00') : `„${String(x).trim()}“`);
+  return felder.filter(([k]) => String(v[k] || '').trim() && !gleich(k, g[k] || '', v[k]))
+    .map(([k, l]) => (String(g[k] || '').trim() ? `${l}: bisher ${zeige(k, g[k])}, neu ${zeige(k, v[k])}` : `${l}: bisher leer, neu ${zeige(k, v[k])}`));
+}
 function pruefAnsicht(a) {
   const n = a.eingang.length;
   if (!n) return '';
@@ -1126,12 +1177,20 @@ function pruefAnsicht(a) {
   PRUEF.seite = Math.min(Math.max(1, PRUEF.seite), seiten);
   const uns = new Set(e.unsicher || []);
   const pf = (label, k, o = {}) => feld(label, p + k, o).replace('<label class="', `<label data-st="${k}" class="${uns.has(k) ? 'unsicher ' : ''}`);
-  const dub = findeDublette(a, v);
+  const fuer = pruefZiel(a, e);
+  const dub = fuer >= 0 ? fuer : findeDublette(a, v);
   const hinweise = [...(e.hinweise || [])];
-  if (dub >= 0) hinweise.unshift(`Sieht nach Gläubiger Nr. ${dub + 1} aus (${a.glaeubiger[dub].name}). Sie können ihn mit diesen Angaben aktualisieren oder einen weiteren Gläubiger anlegen.`);
+  if (fuer >= 0) {
+    const ab = pruefAbweichungen(a.glaeubiger[fuer], v);
+    hinweise.unshift(`Neu eingelesen für Gläubiger Nr. ${fuer + 1} (${a.glaeubiger[fuer].name || 'ohne Namen'}). ` + (ab.length
+      ? 'Gegenüber dem bisherigen Eintrag ändert sich: ' + ab.join('; ') + '. Bitte mit dem Schreiben vergleichen, dann aktualisieren.'
+      : 'Die gelesenen Angaben stimmen mit dem bisherigen Eintrag überein.'));
+  } else if (dub >= 0) hinweise.unshift(`Sieht nach Gläubiger Nr. ${dub + 1} aus (${a.glaeubiger[dub].name}). Sie können ihn mit diesen Angaben aktualisieren oder einen weiteren Gläubiger anlegen.`);
   const url = `/api/belege/${a.id}/${encodeURIComponent(e.beleg)}`;
   return `<section class="karte pruef" id="pruef">
-    <h2>Schreiben prüfen<span class="hinweis">${i + 1} von ${n} · ${esc(e.datei)}${e.handy ? ' · vom Handy' : ''}${e.ocr ? ' · per Texterkennung gelesen' : ''}${e.ki ? ' · von der KI mitgelesen' : ''}</span></h2>
+    <h2>Schreiben prüfen<span class="hinweis">${i + 1} von ${n} · ${esc(e.datei)}${e.handy ? ' · vom Handy' : ''}${e.ocr ? ' · per Texterkennung gelesen' : ''}${e.gruendlich ? ' · gründlich gelesen' : ''}${e.ki ? ' · von der KI mitgelesen' : ''}</span></h2>
+    ${n > 1 ? `<div class="pruef-alle"><span><b>${n} Schreiben</b> sind gelesen und warten auf die Übernahme. Sie können jedes einzeln prüfen – oder alle zusammen als Gläubiger anlegen.</span>
+      <button class="knopf haupt" data-act="pruefAlle">Alle ${n} übernehmen</button></div>` : ''}
     <div class="pruef-raster">
       <div class="pruef-blatt">
         <div class="pruef-leiste">
@@ -1194,7 +1253,7 @@ function pruefZeige(k, rollen) {
 }
 // Handyfotos sind oft 5 bis 12 MB gross und manchmal im Format HEIC: auf eine gut lesbare Groesse als JPG verkleinern.
 // Das laedt schneller hoch und liest sich genauso gut. Kann der Browser das Bild nicht oeffnen, geht das Original hoch.
-async function fotoVerkleinern(datei) {
+async function fotoVerkleinern(datei, kante = 2600, guete = 0.88) {
   const bildTyp = (datei.type || '').startsWith('image/') || /\.(heic|heif)$/i.test(datei.name || '');
   if (!bildTyp || /\.(tiff?|bmp)$/i.test(datei.name || '')) return datei;
   if (/\.(png|jpe?g|webp)$/i.test(datei.name || '') && datei.size < 2500000) return datei;      // klein genug und lesbar
@@ -1203,7 +1262,7 @@ async function fotoVerkleinern(datei) {
     const bild = new Image();
     bild.src = url;
     await bild.decode();
-    const f = Math.min(1, 2600 / Math.max(bild.naturalWidth, bild.naturalHeight));
+    const f = Math.min(1, kante / Math.max(bild.naturalWidth, bild.naturalHeight));
     const c = document.createElement('canvas');
     c.width = Math.round(bild.naturalWidth * f);
     c.height = Math.round(bild.naturalHeight * f);
@@ -1211,7 +1270,7 @@ async function fotoVerkleinern(datei) {
     k.fillStyle = '#fff';
     k.fillRect(0, 0, c.width, c.height);
     k.drawImage(bild, 0, 0, c.width, c.height);
-    const blob = await new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.88));
+    const blob = await new Promise((ok) => c.toBlob(ok, 'image/jpeg', guete));
     if (!blob) return datei;
     const z = new Date(), zwei = (n) => String(n).padStart(2, '0');
     const stammName = String(datei.name || '').replace(/\.\w+$/, '') || `Handyfoto_${zwei(z.getHours())}${zwei(z.getMinutes())}${zwei(z.getSeconds())}`;
@@ -1222,7 +1281,8 @@ async function fotoVerkleinern(datei) {
     URL.revokeObjectURL(url);
   }
 }
-async function leseEin(dateien) {
+// opt.fuer: Nummer des Gläubigers, für den das Schreiben neu eingelesen wird; opt.gruendlich: zweiter Durchgang in höherer Auflösung
+async function leseEin(dateien, opt = {}) {
   const a = aktuelleAkte(), liste = [...dateien];
   if (!a || !liste.length) return;
   if (PRUEF.laeuft) return toast('Es werden gerade Schreiben gelesen – bitte einen Moment warten.');
@@ -1236,7 +1296,7 @@ async function leseEin(dateien) {
       let d = liste[k];
       text(`Lese ${k + 1} von ${liste.length}: ${d.name || 'Foto'} …${S.ki.lesenAktiv ? ' (die KI liest mit, das dauert etwas länger)' : ''}`);
       try {
-        d = await fotoVerkleinern(d);
+        d = opt.gruendlich ? await fotoVerkleinern(d, 4200, 0.93) : await fotoVerkleinern(d);
         if (d.size > 40e6) throw new Error('Datei ist größer als 40 MB');
         const daten = await new Promise((ok, nein) => {
           const r = new FileReader();
@@ -1244,8 +1304,10 @@ async function leseEin(dateien) {
           r.onerror = () => nein(new Error('Datei nicht lesbar'));
           r.readAsDataURL(d);
         });
-        const erg = await (await api('POST', '/api/erkennung', { akte: a.id, name: d.name, daten })).json();
+        const erg = await (await api('POST', '/api/erkennung', { akte: a.id, name: d.name, daten, gruendlich: !!opt.gruendlich })).json();
         delete erg.text;
+        const fuer = opt.fuer !== undefined ? a.glaeubiger[opt.fuer] : null;
+        if (fuer) erg.fuer = { i: opt.fuer, name: fuer.name || '' };
         a.eingang.push(erg);
         gut++;
       } catch (err) { toast(`${d.name}: ${err.message}`, true); }
@@ -1260,6 +1322,25 @@ async function leseEin(dateien) {
   }
 }
 Object.assign(aktionen, {
+  // Rechnung oder Schreiben eines Gläubigers noch einmal hochladen: wird gründlich gelesen und diesem Gläubiger zugeordnet
+  glNeuLesen(b) {
+    if (PRUEF.laeuft) return toast('Es werden gerade Schreiben gelesen – bitte einen Moment warten.');
+    const i = +b.dataset.i, wahl = document.createElement('input');
+    wahl.type = 'file';
+    wahl.accept = 'image/*,application/pdf,.pdf,.png,.jpg,.jpeg,.tif,.tiff,.bmp,.webp,.txt';
+    wahl.hidden = true;
+    document.body.appendChild(wahl);          // iPad: nur ein Feld, das im Dokument steht, meldet die Auswahl zuverlässig
+    wahl.addEventListener('change', async () => {
+      const dateien = [...wahl.files];
+      wahl.remove();
+      if (!dateien.length) return;
+      const text = b.textContent;
+      b.disabled = true; b.textContent = 'Wird gründlich gelesen …';
+      toast('Das Schreiben wird gründlich gelesen – das dauert etwas länger.');
+      try { await leseEin(dateien, { fuer: i, gruendlich: true }); } finally { b.disabled = false; b.textContent = text; }
+    });
+    wahl.click();
+  },
   pruefSeite(b) { pruefSeiteSetzen(PRUEF.seite + (+b.dataset.d)); },
   pruefNav(b) { PRUEF.i += +b.dataset.d; PRUEF.seite = 1; zeichne(); },
   pruefWeg() {
@@ -1271,30 +1352,31 @@ Object.assign(aktionen, {
   },
   pruefNimm(b) {
     const a = aktuelleAkte(), e = a.eingang[PRUEF.i], v = e.vorschlag;
-    if (!String(v.name || '').trim()) return toast('Bitte zuerst den Namen des Gläubigers eintragen.', true);
-    if (istPostfach(v.strasse)) return toast('Ein Postfach wird nicht übernommen. Bitte die Hausanschrift eintragen (Straße, Hausnummer, PLZ) oder das Feld leer lassen.', true);
-    if (istPostfach(vTeile(v).strasse)) return toast('Beim Vertreter steht ein Postfach. Bitte dessen Hausanschrift eintragen oder das Feld leer lassen.', true);
+    const nein = pruefHindernis(v);
+    if (nein) return toast(nein, true);
     const ziel = b.dataset.ziel !== undefined ? +b.dataset.ziel : -1;
-    let antwort = false;
-    if (ziel >= 0) {
-      const g = a.glaeubiger[ziel];
-      // Betraege gehoeren zusammen: nennt das neue Schreiben welche, ersetzen sie den alten Stand vollstaendig
-      const betraege = ['haupt', 'zinsen', 'kosten', 'zinsenBis'];
-      const neuerStand = betraege.some((k) => v[k]);
-      Object.keys(v).forEach((k) => {
-        if (betraege.includes(k) ? neuerStand : (v[k] !== '' && v[k] !== false && !(k === 'kategorie' && v[k] === 'sonstige'))) g[k] = v[k];
-      });
-      if (String(v.vertreter || '').trim()) vSetze(g, vTeile(v));
-      g.beleg = e.beleg;
-      if (g.erst && !g.antwort) { g.antwort = heute(); antwort = true; }
-      offeneGl.add(ziel);
-    } else {
-      a.glaeubiger.push(Object.assign({}, LEERER_GL, v, { beleg: e.beleg }));
-    }
-    a.eingang.splice(PRUEF.i, 1);
+    const antwort = pruefUebernimm(a, PRUEF.i, ziel);
     PRUEF.seite = 1;
     K.speichern(); zeichne();
     toast(ziel >= 0 ? `Gläubiger Nr. ${ziel + 1} aktualisiert${antwort ? ' und als Antwort auf das Anschreiben vermerkt' : ''}.` : `${v.name} als Gläubiger Nr. ${a.glaeubiger.length} übernommen.`);
+  },
+  // Alle gelesenen Schreiben auf einmal übernehmen: bekannte Gläubiger werden aktualisiert, alle anderen neu angelegt
+  pruefAlle() {
+    const a = aktuelleAkte(), n = a.eingang.length;
+    if (!confirm(`Alle ${n} gelesenen Schreiben auf einmal übernehmen?\n\nGelb markierte, unsicher gelesene Angaben werden dabei ungeprüft übernommen – sie lassen sich danach beim jeweiligen Gläubiger ansehen und berichtigen.`)) return;
+    let neu = 0, aktualisiert = 0, k = 0;
+    while (k < a.eingang.length) {
+      const e = a.eingang[k], v = e.vorschlag;
+      if (pruefHindernis(v)) { k++; continue; }          // bleibt zur Prüfung stehen
+      const fuer = pruefZiel(a, e), ziel = fuer >= 0 ? fuer : findeDublette(a, v);
+      pruefUebernimm(a, k, ziel);
+      if (ziel >= 0) aktualisiert++; else neu++;
+    }
+    PRUEF.i = 0; PRUEF.seite = 1;
+    K.speichern(); zeichne();
+    const rest = a.eingang.length;
+    toast([neu ? `${neu} Gläubiger neu angelegt` : '', aktualisiert ? `${aktualisiert} aktualisiert` : '',
+      rest ? `${rest} Schreiben ${rest === 1 ? 'bleibt' : 'bleiben'} zur Prüfung stehen (Name fehlt oder Postfach)` : ''].filter(Boolean).join(', ') + '.', !neu && !aktualisiert);
   },
 });
 app.addEventListener('focusin', (e) => {

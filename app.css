@@ -481,6 +481,10 @@ table.aw-tab thead th { padding-top: 7px; padding-bottom: 7px; }
 .gl-fehlt { display: block; font-weight: 500; font-size: 12px; color: #9a5b00; white-space: normal; }
 .gl-fehlt:empty { display: none; }
 
+/* Alle gelesenen Schreiben auf einmal uebernehmen */
+.pruef-alle { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin: 0 0 14px; padding: 10px 14px; border: 1px solid var(--rand2); border-radius: 10px; background: #f4f8f6; font-size: 13.5px; }
+.pruef-alle span { flex: 1; min-width: 220px; }
+
 /* ---- nur Portal: Bilder, die das Programm im Browser erst erzeugt, sollen bis dahin kein Platzhalter-Symbol zeigen */
 img[data-api]:not([src]) { visibility: hidden; }
 /* ---- nur Portal: Anzeige, ob alles in der Online-Ablage liegt */
