@@ -449,6 +449,14 @@ table.aw-tab thead th { padding-top: 7px; padding-bottom: 7px; }
 .verbindung .kreis { display: inline-block; width: 16px; height: 16px; margin-right: 10px; vertical-align: -2px; border: 3px solid #cbd5e1; border-top-color: #2f6f68; border-radius: 50%; animation: verbindungDreh 1s linear infinite; }
 @keyframes verbindungDreh { to { transform: rotate(360deg); } }
 
+/* Drucken */
+.knopf-bild { width: 16px; height: 16px; margin-right: 6px; vertical-align: -3px; }
+.druck-fenster { width: min(520px, 100%); }
+.druck-fenster .handy-schritte { margin: 0; }
+.druck-grund { margin: 0 0 12px; color: var(--leise); }
+.druck-knoepfe { gap: 8px; flex-wrap: wrap; }
+.druck-knoepfe .knopf { min-height: 44px; padding-left: 18px; padding-right: 18px; display: inline-flex; align-items: center; }
+
 /* ---- nur Portal: Bilder, die das Programm im Browser erst erzeugt, sollen bis dahin kein Platzhalter-Symbol zeigen */
 img[data-api]:not([src]) { visibility: hidden; }
 /* ---- nur Portal: Anzeige, ob alles in der Online-Ablage liegt */

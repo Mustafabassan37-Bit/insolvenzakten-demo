@@ -9,6 +9,7 @@ const STATUS = [['aufnahme', 'Aufnahme'], ['unterlagen', 'Unterlagen fehlen'], [
 const TABS = [['person', 'Person & Gericht'], ['unterlagen', 'Unterlagen'], ['insolvenz', 'Insolvenz & Betrieb'], ['glaeubiger', 'Gläubiger'], ['anschreiben', 'Anschreiben'], ['plan', 'Plan'],
   ['vermoegen', 'Vermögen'], ['einkommen', 'Einkommen & Ausgaben'], ['formulare', 'Formulare']];
 const VERFAHREN = [['verbraucher', 'Verbraucherinsolvenz'], ['regel', 'Regelinsolvenz']];
+const DRUCK_BILD = '<svg class="knopf-bild" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 8V3h10v5M7 17H5a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M7 14h10v7H7z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>';
 const FORM_KURZ = { antrag: 'Insolvenzantrag', rsb: 'RSB-Antrag', vks: 'Verfahrenskostenstundung', erklaerung: 'Erklaerung-Verhaeltnisse' };
 let K = { wurzel: null, speichern: () => {} };          // woran die Eingabefelder der aktuellen Ansicht haengen
 const FA = { fid: null, zoom: 1.5, auto: {} };          // Zustand der Formularansicht
@@ -504,7 +505,8 @@ function tabFormulare(a) {
       <div class="stand"><span class="a">${nAuto} automatisch befüllt</span><span class="m">${nMan} von Hand ergänzt</span></div>
       ${nicht ? '<p>In dieser Akte nicht beantragt, kann trotzdem erzeugt werden.</p>' : ''}
       <div class="aktionen"><a class="knopf" href="#/akte/${a.id}/formular/${fm.id}/1">Ansehen und ergänzen</a>
-        <button class="knopf" data-act="pdf" data-fid="${fm.id}">PDF herunterladen</button></div></div>`;
+        <button class="knopf" data-act="pdf" data-fid="${fm.id}">PDF herunterladen</button>
+        <button class="knopf" data-act="druck" data-fid="${fm.id}">${DRUCK_BILD}Drucken</button></div></div>`;
   }).join('');
   const anzGl = Z.glListe(a).length;
   const mehr = a.antrag.verzeichnis !== '1B' && anzGl > 10;
@@ -514,10 +516,12 @@ function tabFormulare(a) {
     (a.verfahren === 'verbraucher' ? '<div class="hinweisbox"><b>Verbraucherinsolvenz:</b> Für den Antrag gilt der amtliche Vordruck für das Verbraucherinsolvenzverfahren. Er ist in diesem Programm noch nicht hinterlegt – die Vordrucke unten sind die der Regelinsolvenz.</div>' : '') +
     (mehr ? `<div class="hinweisbox">Die Anlage 1A des Vordrucks hat nur 10 Zeilen. Eingetragen werden die ersten 10 von ${anzGl} Gläubigern, die vollständige Gläubigerliste wird als eigenes PDF erzeugt und sollte beigefügt werden.</div>` : '') +
     `<div class="kopf" style="margin:18px 0 12px"><h2 style="margin:0">Vordrucke</h2><span class="frei"></span>
+      <button class="knopf" data-act="druck" data-fid="alle">${DRUCK_BILD}Alle Formulare drucken</button>
       <button class="knopf haupt" data-act="alle">Alle Formulare erzeugen und im Aktenordner ablegen</button></div>
     <div class="formulare">${karten}
       <div class="fk"><h2>Gläubiger- und Forderungsverzeichnis</h2><p>Vollständige Liste aller ${anzGl} Gläubiger als Tabelle, zum Beifügen oder für die eigene Akte</p>
-        <div class="aktionen"><button class="knopf" data-act="glListe" ${a.glaeubiger.length ? '' : 'disabled'}>PDF herunterladen</button></div></div>
+        <div class="aktionen"><button class="knopf" data-act="glListe" ${a.glaeubiger.length ? '' : 'disabled'}>PDF herunterladen</button>
+          <button class="knopf" data-act="druck" data-fid="glListe" ${a.glaeubiger.length ? '' : 'disabled'}>${DRUCK_BILD}Drucken</button></div></div>
     </div>`;
 }
 
@@ -585,6 +589,7 @@ function ansichtFormular(a, fid, nr) {
       <span class="legende"><span><i style="background:var(--auto)"></i>aus der Akte</span><span><i style="background:var(--manuell)"></i>von Hand</span></span>
       <span style="flex:1"></span>
       <button class="knopf" data-act="zurueck" title="Handeinträge dieser Seite verwerfen, Werte aus der Akte wiederherstellen">Seite zurücksetzen</button>
+      <button class="knopf" data-act="druck" data-fid="${fid}">${DRUCK_BILD}Drucken</button>
       <button class="knopf haupt" data-act="pdf" data-fid="${fid}">PDF herunterladen</button>
     </div>
     <div class="fa-buehne"><div class="fa-seite" style="width:${(seite.w * s).toFixed(0)}px;height:${(seite.h * s).toFixed(0)}px">
@@ -616,6 +621,88 @@ function herunterladen(blob, name) {
   document.body.appendChild(l); l.click(); l.remove();
   setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
+// ---------------------------------------------------------------- Drucken
+// Am PC öffnet sich gleich der Druckdialog. Tablets und Handys (iPad) können ein PDF nicht aus der Seite heraus drucken;
+// dort führt der Weg über das Teilen-Menü des Geräts, in dem „Drucken“ steht.
+const istMobil = () => /iPad|iPhone|iPod|Android/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const DRUCK = { rahmen: null, datei: null, url: '' };
+function druckSchliessen() {
+  const h = document.getElementById('druckFenster');
+  if (h) h.remove();
+}
+function druckFenster(datei, grund) {
+  druckSchliessen();
+  if (DRUCK.url) URL.revokeObjectURL(DRUCK.url);
+  DRUCK.datei = datei; DRUCK.url = URL.createObjectURL(datei);
+  const teilen = !!(navigator.canShare && navigator.canShare({ files: [datei] }));
+  const h = document.createElement('div');
+  h.id = 'druckFenster'; h.className = 'fenster-huelle';
+  h.innerHTML = `<div class="fenster druck-fenster" role="dialog" aria-modal="true" aria-labelledby="druckTitel">
+    <h2 id="druckTitel">Bereit zum Drucken<span class="hinweis">${esc(datei.name)}</span></h2>
+    ${grund ? `<p class="druck-grund">${esc(grund)}</p>` : ''}
+    ${teilen ? `<ol class="handy-schritte"><li>Unten auf <b>Drucken</b> tippen.</li><li>Im Menü, das sich öffnet, <b>„Drucken“</b> wählen (ggf. etwas nach unten wischen).</li><li>Drucker auswählen und oben rechts auf <b>Drucken</b> tippen.</li></ol>`
+      : '<p>Das PDF öffnet sich in einem neuen Tab. Dort über das Teilen- oder Drucker-Symbol drucken.</p>'}
+    <div class="fenster-knoepfe druck-knoepfe"><button class="knopf" data-druck="zu">Schließen</button>
+      <a class="knopf" href="${DRUCK.url}" target="_blank" rel="noopener">PDF öffnen</a>
+      ${teilen ? '<button class="knopf haupt" data-druck="teilen">Drucken</button>' : ''}</div></div>`;
+  if (!teilen) h.querySelector('a.knopf').classList.add('haupt');
+  h.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-druck]');
+    if (e.target === h || (b && b.dataset.druck === 'zu')) return druckSchliessen();
+    if (!b) return;
+    try { await navigator.share({ files: [DRUCK.datei] }); druckSchliessen(); } catch (f) {
+      if (f.name !== 'AbortError') toast('Das Menü zum Drucken lässt sich nicht öffnen – bitte „PDF öffnen“ nehmen.', true);
+    }
+  });
+  document.body.appendChild(h);
+}
+function druckeAmPc(datei) {
+  if (DRUCK.rahmen) DRUCK.rahmen.remove();
+  if (DRUCK.url) URL.revokeObjectURL(DRUCK.url);
+  const url = DRUCK.url = URL.createObjectURL(datei);
+  const r = DRUCK.rahmen = document.createElement('iframe');
+  r.setAttribute('aria-hidden', 'true'); r.tabIndex = -1;
+  r.style.cssText = 'position:fixed;right:0;bottom:0;width:2px;height:2px;border:0;opacity:0;pointer-events:none';
+  let fertig = false;
+  const notweg = () => { if (!fertig) { fertig = true; druckFenster(datei, 'Der Druckdialog ließ sich nicht direkt öffnen.'); } };
+  r.onload = () => setTimeout(() => {
+    if (fertig) return;
+    try { r.contentWindow.focus(); r.contentWindow.print(); fertig = true; } catch (e) { notweg(); }
+  }, 350);
+  r.onerror = notweg;
+  setTimeout(notweg, 8000);          // Browser, der ein PDF nicht im Rahmen anzeigt (dann lädt nie etwas)
+  r.src = url;
+  document.body.appendChild(r);
+}
+async function drucken(knopf, name, holen) {
+  const inhalt = knopf.innerHTML;
+  knopf.disabled = true; knopf.textContent = 'Wird vorbereitet …';
+  try {
+    await jetztSpeichern();
+    const blob = await holen();
+    const datei = new File([blob], name.replace(/[\\/:*?"<>|]/g, '-'), { type: 'application/pdf' });
+    if (!istMobil()) return druckeAmPc(datei);
+    if (navigator.canShare && navigator.canShare({ files: [datei] })) {
+      try {
+        toast('Im Menü, das sich jetzt öffnet, „Drucken“ wählen.');
+        await navigator.share({ files: [datei] });
+        return;
+      } catch (e) {
+        if (e.name === 'AbortError') return;          // Menü geschlossen, ohne zu drucken
+      }
+    }
+    druckFenster(datei);          // das Gerät verlangt ein eigenes Antippen, oder es kann nicht teilen
+  } catch (e) { toast('Drucken nicht möglich: ' + e.message, true); } finally { knopf.disabled = false; knopf.innerHTML = inhalt; }
+}
+// Die Formulare dieser Akte in der Reihenfolge des Antrags (ohne nicht beantragte), dazu die Gläubigerliste
+function alleDokumente(a) {
+  const dokumente = S.formulare.filter((fm) => !fm.fehlt)
+    .filter((fm) => !((fm.id === 'rsb' && !a.antrag.rsb) || (['vks', 'erklaerung'].includes(fm.id) && !a.antrag.stundung)))
+    .map((fm, i) => ({ formular: fm.id, werte: werte(a, fm.id).alle, name: `${i + 1}_${FORM_KURZ[fm.id]}` }));
+  if (a.glaeubiger.length) dokumente.push({ tabelle: Z.glaeubigerliste(a, S.einst), name: `${dokumente.length + 1}_Glaeubigerliste` });
+  return dokumente;
+}
+
 const dateiBasis = (a) => (Z.zeile(a.person.name, a.person.vorname).replace(/, /g, '_') || 'Akte') + (a.az ? '_' + a.az : '');
 async function pdfLaden(a, fid) {
   try {
@@ -690,6 +777,12 @@ const aktionen = {
     location.hash = '#/';
   },
   pdf(b) { pdfLaden(aktuelleAkte(), b.dataset.fid); },
+  druck(b) {
+    const a = aktuelleAkte(), fid = b.dataset.fid;
+    if (fid === 'alle') return drucken(b, `${dateiBasis(a)}_Formulare.pdf`, async () => (await api('POST', '/api/ausgabe/druck', { dokumente: alleDokumente(a) })).blob());
+    if (fid === 'glListe') return drucken(b, `${dateiBasis(a)}_Glaeubigerliste.pdf`, async () => (await api('POST', '/api/tabelle/pdf', Z.glaeubigerliste(a, S.einst))).blob());
+    return drucken(b, `${dateiBasis(a)}_${FORM_KURZ[fid]}.pdf`, async () => (await api('POST', `/api/formulare/${fid}/pdf`, { werte: werte(a, fid).alle })).blob());
+  },
   async glListe() {
     try {
       const r = await api('POST', '/api/tabelle/pdf', Z.glaeubigerliste(aktuelleAkte(), S.einst));
@@ -701,10 +794,7 @@ const aktionen = {
     b.disabled = true;
     try {
       await jetztSpeichern();
-      const dokumente = S.formulare.filter((fm) => !fm.fehlt)
-        .filter((fm) => !((fm.id === 'rsb' && !a.antrag.rsb) || (['vks', 'erklaerung'].includes(fm.id) && !a.antrag.stundung)))
-        .map((fm, i) => ({ formular: fm.id, werte: werte(a, fm.id).alle, name: `${i + 1}_${FORM_KURZ[fm.id]}` }));
-      if (a.glaeubiger.length) dokumente.push({ tabelle: Z.glaeubigerliste(a, S.einst), name: `${dokumente.length + 1}_Glaeubigerliste` });
+      const dokumente = alleDokumente(a);
       const ordner = dateiBasis(a);
       if (S.status.online) {       // online gibt es keinen Ausgabeordner zum Öffnen: alles als eine ZIP-Datei
         herunterladen(await (await api('POST', '/api/ausgabe/zip', { dokumente })).blob(), ordner + '.zip');
