@@ -650,15 +650,16 @@ function tabGlaeubiger(a) {
         ${feld('Art', p + 'kategorie', { typ: 'select', opt: Z.GL_KATEGORIEN, ohneLeer: true, b: 3 })}
         ${feld('Straße und Hausnummer (kein Postfach)', p + 'strasse', { b: 6 })}${feld('PLZ', p + 'plz', { b: 2 })}${feld('Ort', p + 'ort', { b: 4 })}
         ${istPostfach(g.strasse) ? '<div class="f b12"><ul class="pruef-hinweise" style="margin:0"><li>Hier steht ein Postfach. Für Antrag und Anschreiben wird die Hausanschrift gebraucht – bitte Straße, Hausnummer und die dazugehörige PLZ eintragen.</li></ul></div>' : ''}
+        ${!glAnschriftDa(g) ? `<div class="f b12 pruef-recherche"><button class="knopf klein haupt" data-act="kiAnschrift" data-pfad="glaeubiger.${i}">Anschrift im Internet suchen</button><span>Übertragen wird nur der Name des Gläubigers. Die gefundene Anschrift wird mit Quelle eingetragen – bitte kurz prüfen.</span></div>` : ''}
         ${feld('E-Mail für Anschreiben', p + 'email', { b: 6, ph: a.verfahren === 'verbraucher' ? 'wird für die Privatinsolvenz gebraucht' : 'falls bekannt' })}
         ${vertreterFelder(`glaeubiger.${i}`, g)}
-        ${S.ki.rechercheAktiv && vTeile(g).name && !vertreterDa(g) ? `<div class="f b12"><button class="knopf klein" data-act="kiAnschrift" data-wer="vertreter" data-pfad="glaeubiger.${i}" title="Übertragen wird nur der Name des Vertreters">Anschrift des Vertreters recherchieren</button></div>` : ''}
+        ${vTeile(g).name && !vertreterDa(g) ? `<div class="f b12"><button class="knopf klein" data-act="kiAnschrift" data-wer="vertreter" data-pfad="glaeubiger.${i}" title="Übertragen wird nur der Name des Vertreters">Anschrift des Vertreters recherchieren</button></div>` : ''}
         ${feld('Forderungsgrund', p + 'grund', { b: 6, ph: 'z. B. Darlehen vom 01.03.2021' })}${feld('Forderung gesichert durch', p + 'sicherheit', { b: 6, ph: 'z. B. Sicherungsübereignung Pkw' })}
         ${feld('Hauptforderung', p + 'haupt', { typ: 'num', b: 2 })}${feld('Zinsen', p + 'zinsen', { typ: 'num', b: 2 })}${feld('Zinsen berechnet bis', p + 'zinsenBis', { typ: 'date', b: 2 })}
         ${feld('Kosten', p + 'kosten', { typ: 'num', b: 2 })}
         ${feld('Forderung tituliert', p + 'tituliert', { typ: 'check', b: 2 })}${feld('Nahestehende Person (§ 138)', p + 'nahestehend', { typ: 'check', b: 2 })}
       </div>
-      <p style="margin:12px 0 0;display:flex;gap:8px;align-items:center">${g.beleg ? `<a class="knopf klein" href="/api/belege/${a.id}/${encodeURIComponent(g.beleg)}" target="_blank" rel="noopener">Schreiben ansehen</a>` : ''}${S.ki.rechercheAktiv ? `<button class="knopf klein" data-act="kiAnschrift" data-pfad="glaeubiger.${i}" title="Übertragen wird nur der Name des Gläubigers">Anschrift recherchieren</button>` : ''}<span style="flex:1"></span><button class="knopf leer klein" data-act="glWeg" data-i="${i}">Gläubiger entfernen</button></p></div>
+      <p style="margin:12px 0 0;display:flex;gap:8px;align-items:center">${g.beleg ? `<a class="knopf klein" href="/api/belege/${a.id}/${encodeURIComponent(g.beleg)}" target="_blank" rel="noopener">Schreiben ansehen</a>` : ''}${S.ki.rechercheAktiv && glAnschriftDa(g) ? `<button class="knopf klein" data-act="kiAnschrift" data-pfad="glaeubiger.${i}" title="Übertragen wird nur der Name des Gläubigers">Anschrift im Internet nachprüfen</button>` : ''}<span style="flex:1"></span><button class="knopf leer klein" data-act="glWeg" data-i="${i}">Gläubiger entfernen</button></p></div>
     </details>`;
   }).join('');
   const vorschlaege = `<datalist id="glStamm">${[...stamm().values()].map((x) => `<option value="${esc(x.name)}">${esc(Z.zeile(x.strasse, Z.plzOrt(x)))}</option>`).join('')}</datalist>`;
@@ -1148,7 +1149,7 @@ function pruefAnsicht(a) {
           ${pf('Straße und Hausnummer des Gläubigers (kein Postfach)', 'strasse', { b: 12 })}${pf('PLZ', 'plz', { b: 4 })}${pf('Ort', 'ort', { b: 8 })}
           ${pf('E-Mail für Anschreiben', 'email', { b: 12, ph: 'steht im Schreiben keine, bitte nachtragen' })}
           ${vertreterFelder(`eingang.${i}.vorschlag`, v, { schmal: true, st: true, unsicher: uns.has('vertreter') })}
-          ${S.ki.rechercheAktiv ? `<div class="f pruef-recherche"><button class="knopf klein" data-act="kiAnschrift" data-pfad="eingang.${i}.vorschlag">Anschrift im Internet recherchieren</button><span>übertragen wird nur der Name des Gläubigers</span></div>` : ''}
+          ${S.ki.rechercheAktiv || !glAnschriftDa(v) ? `<div class="f pruef-recherche"><button class="knopf klein" data-act="kiAnschrift" data-pfad="eingang.${i}.vorschlag">Anschrift im Internet suchen</button><span>übertragen wird nur der Name des Gläubigers</span></div>` : ''}
           ${pf('Aktenzeichen des Gläubigers', 'az', { b: 6 })}${pf('Art', 'kategorie', { typ: 'select', opt: Z.GL_KATEGORIEN, ohneLeer: true, b: 6 })}
           ${pf('Forderungsgrund', 'grund', { b: 12 })}
           ${pf('Hauptforderung', 'haupt', { typ: 'num', b: 4 })}${pf('Zinsen', 'zinsen', { typ: 'num', b: 4 })}${pf('Kosten', 'kosten', { typ: 'num', b: 4 })}
@@ -1988,6 +1989,7 @@ Object.assign(aktionen, {
     const ziel = vertr ? Object.assign({}, vTeile(eintrag)) : eintrag;
     const name = String((ziel && ziel.name) || '').trim();
     if (!name) return toast(vertr ? 'Bitte zuerst den Namen des Vertreters eintragen.' : 'Bitte zuerst den Namen des Gläubigers eintragen.', true);
+    if (!(await kiSucheBereit())) return;
     const frage = { name, ort: ziel.strasse ? '' : (ziel.ort || '') }, beschriftung = b.textContent;
     b.disabled = true; b.textContent = 'Suche läuft …';
     try {
@@ -2016,6 +2018,23 @@ Object.assign(aktionen, {
     } finally { b.disabled = false; b.textContent = beschriftung; }
   },
 });
+
+// Ist die Suche nach Anschriften eingerichtet? Wenn nicht: sagen, was fehlt, und auf Wunsch zu den Einstellungen wechseln.
+async function kiSucheBereit() {
+  if (S.ki.rechercheAktiv) return true;
+  try { S.ki = await (await api('GET', '/api/ki')).json(); } catch (e) { /* dann gilt der bisherige Stand */ }
+  const k = S.ki || {};
+  if (k.rechercheAktiv) return true;
+  if (k.fern && !k.verbunden) { toast('Die Suche braucht die Verbindung zur Online-Ablage. Bitte die Internetverbindung prüfen und die Seite neu laden.', true); return false; }
+  const was = !k.bibliothek ? 'Die KI-Bibliothek ist noch nicht eingerichtet – bitte das Programm einmal mit Internetverbindung über start.bat starten.'
+    : (!k.schluessel || k.unlesbar) ? 'Für die Suche im Internet muss einmal ein eigener API-Schlüssel von Anthropic hinterlegt werden. Danach findet das Programm fehlende Anschriften auf Knopfdruck (etwa 1 bis 4 Cent je Suche).'
+      : 'Die Suche nach Anschriften ist in den Einstellungen ausgeschaltet.';
+  if (confirm(was + '\n\nJetzt zu den Einstellungen (KI-Unterstützung) wechseln?')) {
+    location.hash = '#/einstellungen';
+    setTimeout(() => { const el = document.getElementById('kiKarte'); if (el) el.scrollIntoView({ block: 'start' }); }, 350);
+  }
+  return false;
+}
 
 // ---------------------------------------------------------------- Beispielakte
 function beispielAkte() {
