@@ -230,6 +230,21 @@ function vertreterDa(g) {
   if (!(v.name || v.strasse || v.plz || v.ort)) return true;
   return !!(v.name && v.strasse && v.plz && v.ort) && !/^\s*(postfach|postf\.|post\s?box|p\.?\s?o\.?\s?box|pf\.?\s*\d)/i.test(v.strasse);
 }
+// Forderungen der Jobcenter zieht der Inkasso-Service der Bundesagentur für Arbeit ein; im Schreiben steht nur dessen Anschrift („Dienstgebäude“).
+// Beim Einlesen trägt erkennung.py (jobcenter_einzug) sie beim Gläubiger ein, hier dasselbe für Einträge aus der Zeit davor. Einmal je Eintrag:
+// Wer die Anschrift danach löscht, bekommt sie nicht wieder eingesetzt.
+function jobcenterAnschriften(a) {
+  let n = 0;
+  for (const g of a.glaeubiger || []) {
+    const name = String(g.name || '').trim();
+    if (g.vAnschrift || g.strasse || g.plz || g.ort || !/^job-?\s?center/i.test(name)) continue;
+    const v = vTeile(g);
+    if (!(v.name && v.strasse && v.plz && v.ort) || !vertreterDa(g) || !/bundesagentur|agentur für arbeit|inkasso-?\s?service/i.test(v.name)) continue;
+    Object.assign(g, { name: name.replace(/\s*\(.*$/, '') + ' (über Bundesagentur für Arbeit, Inkasso-Service)', strasse: v.strasse, plz: v.plz, ort: v.ort, vAnschrift: true });
+    n++;
+  }
+  return n;
+}
 // Was bei diesem Gläubiger für die gewählte Art des Antrags noch fehlt
 function glFehlt(a, g) {
   const m = [];
@@ -780,6 +795,7 @@ function tabFormulare(a) {
 
 function ansichtAkte(a, tab) {
   K = { wurzel: a, speichern: () => speichereAkte(a) };
+  if (jobcenterAnschriften(a)) K.speichern();
   const inhalt = { person: tabPerson, insolvenz: tabInsolvenz, glaeubiger: tabGlaeubiger, unterlagen: tabUnterlagen, anschreiben: tabAnschreiben, plan: tabPlan, vermoegen: tabVermoegen, einkommen: tabEinkommen, formulare: tabFormulare }[tab](a);
   rahmen(aktenKopf(a, tab) + inhalt +
     (tab === 'person' ? `<p style="text-align:right"><button class="knopf leer" data-act="akteWeg">Akte löschen</button></p>` : ''), a, tab);
@@ -805,6 +821,7 @@ function ausgaben() {
 // ---------------------------------------------------------------- Formularansicht
 function ansichtFormular(a, fid, nr) {
   K = { wurzel: a, speichern: () => speichereAkte(a) };
+  if (jobcenterAnschriften(a)) K.speichern();
   const fm = S.formulare.find((f) => f.id === fid);
   if (!fm || fm.fehlt) { location.hash = `#/akte/${a.id}/formulare`; return; }
   nr = Math.min(Math.max(1, nr || 1), fm.seiten.length);
