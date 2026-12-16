@@ -740,10 +740,139 @@ const Z = (() => {
     erklaerung: ['A–D: Person, Unterhalt', 'E: Einnahmen', 'F–G: Abzüge, Vermögen', 'H–K: Wohnen, Verpflichtungen'],
   };
 
+  // ------------------------------------------------------------ mehrere Schreiben zu einer Forderung
+  const kurzNr = (t) => String(t || '').replace(/^\s*[a-zäöü]+-?\s?(nummer|nr\.?|zeichen|konto)\s*:?\s+(?=\S)/i, '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const kurzName = (t) => String(t || '').toLowerCase().replace(/ß/g, 'ss').replace(/[^a-z0-9äöü]+/g, ' ').trim();
+  const namePasst = (x, y) => { const n = kurzName(x), m = kurzName(y); return n.length >= 5 && m.length >= 5 && (n === m || n.includes(m) || m.includes(n)); };
+  const vertreterName = (g) => kurzName((g.vt && g.vt.name) || String(g.vertreter || '').split(',')[0]);
+  // Wie sicher gehören zwei Forderungen zusammen? Ab 60 gilt: dieselbe. 50: möglich, das entscheidet der Berater. 20: gleicher Gläubiger, aber wohl eine
+  // andere Forderung. Im Zweifel bleiben es zwei Einträge: Eine doppelte Forderung fällt auf, eine verschluckte nicht.
+  function gleicheForderung(x, y) {
+    const seite = (g) => {
+      const briefe = g.briefe || [], az = new Set([g.az, ...briefe.map((b) => (b.v || {}).az)].map(kurzNr).filter((n) => n.length >= 4));
+      const entst = g.entstanden || '', tage = [entst, g.titelVom, ...briefe.map((b) => b.datum)].filter(Boolean).sort();
+      return { az, nr: new Set([...az, ...(g.nummern || []), ...briefe.flatMap((b) => b.nummern || [])]), entst, erst: tage[0] || '',
+        rechnungen: briefe.filter((b) => b.art === 'Rechnung' && b.datum).map((b) => b.datum) };
+    };
+    const a = seite(x), b = seite(y), name = namePasst(x.name, y.name), lang = (n) => name || n.length >= 7;
+    // Widerspruch: zwei verschiedene Rechnungen, oder die eine entstand erst, als es die andere schon gab (60 Tage Spielraum für Fälligkeiten)
+    const spaeter = (e, erst) => !!e && !!erst && (Date.parse(e) - Date.parse(erst)) / 864e5 > 60;
+    const widerspruch = (a.rechnungen.length && b.rechnungen.length && !a.rechnungen.some((d) => b.rechnungen.includes(d))) || spaeter(a.entst, b.erst) || spaeter(b.entst, a.erst);
+    const beideVertreten = !!vertreterName(x) && vertreterName(x) === vertreterName(y);
+    let nr = [...a.az].find((n) => b.az.has(n) && lang(n));
+    if (nr) return { punkte: widerspruch && !beideVertreten ? 50 : 100, nr };          // gleiche Kundennummer, aber verschiedene Rechnungen
+    nr = [...a.az].find((n) => b.nr.has(n) && n.length >= 6 && lang(n)) || [...b.az].find((n) => a.nr.has(n) && n.length >= 6 && lang(n));
+    if (nr) return { punkte: widerspruch ? 50 : 90, nr };
+    if (!name) return { punkte: 0, nr: '' };
+    nr = [...a.nr].find((n) => b.nr.has(n));
+    if (nr) return { punkte: widerspruch ? 50 : 80, nr };
+    if (widerspruch) return { punkte: 20, nr: '' };
+    const hx = zahl(x.haupt) || 0, hy = zahl(y.haupt) || 0;
+    if (!hx || !hy) return { punkte: 60, nr: '' };
+    if (Math.abs(hx - hy) < 0.005) return { punkte: 70, nr: '' };
+    return { punkte: a.az.size && b.az.size && vertreterName(x) === vertreterName(y) ? 20 : 50, nr: '' };
+  }
+  // Passende Forderung für ein neu gelesenes Schreiben -> { i, punkte, nr } (i = -1: keine)
+  function findeForderung(gl, v, brief) {
+    const b = alsBrief(v, brief), neu = Object.assign({}, v, { briefe: [b], entstanden: b.entstanden, titelVom: b.titelVom });
+    let best = { i: -1, punkte: 0, nr: '' };
+    gl.forEach((g, i) => { const t = gleicheForderung(g, neu); if (t.punkte > best.punkte) best = Object.assign({ i }, t); });
+    return best;
+  }
+  const BRIEF_FELDER = ['name', 'vertreter', 'vt', 'strasse', 'plz', 'ort', 'email', 'az', 'grund', 'haupt', 'zinsen', 'zinsenBis', 'kosten', 'tituliert', 'kategorie'];
+  const alsBrief = (v, brief, beleg) => {
+    const b = brief || {}, werte = {};
+    BRIEF_FELDER.forEach((k) => { if (v[k] !== undefined && v[k] !== '' && v[k] !== false) werte[k] = k === 'vt' ? Object.assign({}, v.vt) : v[k]; });
+    return { beleg: beleg || '', datum: b.datum || '', art: b.art || '', entstanden: b.entstanden || '', titelVom: b.titelVom || '', mahnbescheid: b.mahnbescheid || '', zahlung: b.zahlung || '',
+      nummern: (b.nummern || []).slice(0, 40), v: werte };
+  };
+  // nach Datum; ohne Briefdatum zählt der Tag des Einlesens (steht vorn im Dateinamen des Belegs)
+  const briefTag = (b) => b.datum || String(b.beleg || '').replace(/^(\d{4})(\d{2})(\d{2})-.*$|^.*$/, (m, j, mo, t) => (j ? `${j}-${mo}-${t}` : ''));
+  const ordneBriefe = (briefe) => briefe.map((b, i) => [b, i]).sort(([a, i], [b, j]) => briefTag(a).localeCompare(briefTag(b)) || i - j).map(([b]) => b);
+  // Daten für die Verjährung aus einem Schreiben übernehmen: früheste Entstehung, erster Titel, letzte Zahlung
+  function uebernimmDaten(g, b) {
+    const frueher = (x, y) => (!x ? y : !y ? x : (x < y ? x : y));
+    ['entstanden', 'titelVom', 'mahnbescheid'].forEach((k) => { g[k] = frueher(g[k], b[k]) || ''; });
+    if ((b.zahlung || '') > (g.zahlung || '')) g.zahlung = b.zahlung;
+  }
+
+  // ------------------------------------------------------------ Verjährung: nur ein Hinweis, die Prüfung bleibt beim Berater
+  // Quellen: §§ 195, 197, 199, 204, 212, 214, 217, 497 BGB; §§ 228–232 AO; § 25 SGB IV; §§ 50, 52 SGB X; § 34 OWiG (Stand 12/2026)
+  const plusJahre = (iso, n) => {
+    const [j, m, t] = iso.split('-').map(Number), d = new Date(Date.UTC(j + n, m - 1, t));
+    if (d.getUTCMonth() !== m - 1) d.setUTCDate(0);          // 29. Februar
+    return d.toISOString().slice(0, 10);
+  };
+  const plusMonate = (iso, n) => {
+    const [j, m, t] = iso.split('-').map(Number), d = new Date(Date.UTC(j, m - 1 + n, 1));
+    d.setUTCDate(Math.min(t, new Date(Date.UTC(j, m + n, 0)).getUTCDate()));
+    return d.toISOString().slice(0, 10);
+  };
+  // -> { z: 'moeglich' | 'bald' | 'nein' | 'unklar', ende, regel, text: [Sätze], geschaetzt }
+  function verjaehrung(g, heute) {
+    const worte = `${g.name || ''} ${g.grund || ''}`.toLowerCase(), ist = (d) => (/^\d{4}-\d{2}-\d{2}$/.test(d || '') ? d : '');
+    const briefe = (g.briefe || []).map((b) => b.datum).filter(ist).sort();
+    const erst = ist(g.entstanden), grenze = briefe[0] || '', zahlung = ist(g.zahlung), text = [];
+    const fertig = (ende, regel, mehr = {}) => {
+      const z = ende < heute ? 'moeglich' : (ende <= plusMonate(heute, 12) ? 'bald' : 'nein');
+      return Object.assign({ z, ende, regel, text }, mehr);
+    };
+    const busse = /bußgeld|geldbuße|verwarnungsgeld/.test(worte);
+    const sozial = /\b(bg|aok|bkk|ikk|dak|barmer|knappschaft)\b|berufsgenossenschaft|krankenkasse|jobcenter|agentur für arbeit|rentenversicherung|minijob/.test(worte) || g.kategorie === 'sozial';
+    const steuer = !sozial && !busse && (g.kategorie === 'finanz' || /finanzamt|steuer(?!berat)|stadtkasse/.test(worte));
+    const erstattung = /jobcenter|agentur für arbeit|erstattung|überzahl/.test(worte);
+
+    if (g.tituliert && !steuer && !busse) {
+      const regel = 'Titulierte Forderung: 30 Jahre ab Rechtskraft (§ 197 BGB)';
+      if (!ist(g.titelVom)) return { z: 'unklar', ende: '', regel, text: ['Für die Frist wird das Datum des Titels gebraucht (Vollstreckungsbescheid, Urteil).'] };
+      text.push('Zinsen, die erst nach dem Titel fällig wurden, verjähren schon in drei Jahren (§ 197 Abs. 2 BGB).');
+      return fertig(plusJahre(zahlung > g.titelVom ? zahlung : g.titelVom, 30), regel);
+    }
+    const start = erst || grenze, geschaetzt = !erst && !!grenze;
+    if (!start) return { z: 'unklar', ende: '', regel: '', text: ['Bitte eintragen, wann die Forderung entstanden ist (zum Beispiel das Rechnungsdatum).'] };
+    if (geschaetzt) text.push(`Wann die Forderung entstanden ist, ist nicht eingetragen. Gerechnet wird mit dem ältesten Schreiben vom ${datum(grenze)}; die Frist kann schon früher abgelaufen sein.`);
+    const jahresende = (iso, n) => `${+iso.slice(0, 4) + n}-12-31`;
+    let erg;
+    if (busse) {
+      const n = (zahl(g.haupt) || 0) > 1000 ? 5 : 3;
+      text.push('Maßgeblich ist die Rechtskraft des Bußgeldbescheids. Während einer bewilligten Ratenzahlung ruht die Frist.');
+      erg = fertig(plusJahre(start, n), `Geldbuße: ${n} Jahre ab Rechtskraft (§ 34 OWiG)`);
+    } else if (steuer) {
+      const letzte = [start, briefe[briefe.length - 1] || '', zahlung].sort().pop();          // jede schriftliche Zahlungsaufforderung unterbricht
+      text.push('Jede schriftliche Zahlungsaufforderung und jede Vollstreckung lässt die Frist neu beginnen (§ 231 AO). Gerechnet wird ab dem neuesten Schreiben.');
+      erg = fertig(jahresende(letzte, 5), 'Steuern und Abgaben: 5 Jahre ab Jahresende (§§ 228, 229 AO)');
+    } else {
+      const n = sozial ? 4 : 3;
+      let ende = jahresende(start, n);
+      if (zahlung && zahlung <= ende) ende = [ende, plusJahre(zahlung, n)].sort().pop();
+      else if (zahlung) text.push(`Die Zahlung vom ${datum(zahlung)} liegt nach dem Fristablauf. Ob sie als Anerkenntnis gilt, bitte prüfen.`);
+      if (ist(g.mahnbescheid)) {
+        if (g.mahnbescheid <= ende) {
+          ende = [ende, plusMonate(ende, 6)].sort().pop();
+          text.push(`Der Mahnbescheid vom ${datum(g.mahnbescheid)} hält die Frist an (§ 204 BGB), mindestens sechs Monate. Wie lange, hängt vom weiteren Verfahren ab.`);
+        } else text.push(`Der Mahnbescheid vom ${datum(g.mahnbescheid)} kam erst nach dem Fristablauf.`);
+      }
+      const regel = sozial ? (erstattung ? 'Erstattung von Sozialleistungen: 4 Jahre ab Ende des Jahres, in dem der Bescheid bestandskräftig wurde (§ 50 SGB X)' : 'Sozialversicherungsbeiträge: 4 Jahre ab Jahresende (§ 25 SGB IV)')
+        : 'Regelmäßige Frist: 3 Jahre ab Jahresende (§§ 195, 199 BGB)';
+      if (sozial) text.push('Gibt es einen bestandskräftigen Bescheid zur Durchsetzung der Forderung, können 30 Jahre gelten (§ 52 SGB X).');
+      if (!sozial && /darlehen|kredit|dispo|ratenkauf|finanzierung/.test(worte)) {
+        text.push('Bei einem Verbraucherdarlehen steht die Frist ab Verzug bis zu zehn Jahre still (§ 497 Abs. 3 BGB).');
+        erg = fertig(ende, regel);
+        if (erg.z !== 'nein' && plusJahre(ende, 10) >= heute) erg = { z: 'unklar', ende: plusJahre(ende, 10), regel, text, wie: 'bis' };
+        else erg.ende = ende;
+      } else erg = fertig(ende, regel);
+    }
+    // Nur das älteste Schreiben bekannt: Daraus folgt, dass die Frist spätestens dann endet – nicht, dass sie noch läuft
+    if (geschaetzt && erg.z !== 'moeglich' && !steuer) erg = Object.assign(erg, { z: 'unklar', wie: erg.wie || 'spaetestens' });
+    erg.geschaetzt = geschaetzt;
+    return erg;
+  }
+
   return {
     zahl, eur, datum, summe, zeile, voll, plzOrt, glSumme, glListe, glGesamt, label, ortDatum,
     FAMILIENSTAND, LEISTUNGEN, KONTOARTEN, GEGENSTAENDE, FORDERUNGEN, GL_KATEGORIEN, VERSAGUNGSGRUENDE, SEITEN, EIGENSCHAFT,
     formulare: { antrag, antragJp, rsb, vks, erklaerung },
     glaeubigerliste,
+    gleicheForderung, findeForderung, alsBrief, ordneBriefe, uebernimmDaten, verjaehrung, namePasst,
   };
 })();

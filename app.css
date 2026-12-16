@@ -484,6 +484,41 @@ table.aw-tab thead th { padding-top: 7px; padding-bottom: 7px; }
 .pruef-alle { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin: 0 0 14px; padding: 10px 14px; border: 1px solid var(--rand2); border-radius: 10px; background: #f4f8f6; font-size: 13.5px; }
 .pruef-alle span { flex: 1; min-width: 220px; }
 
+@media (max-width: 1000px) {
+  details.gl summary { grid-template-columns: 30px minmax(0, 1fr) auto 14px; }
+  details.gl summary .grund { display: none; }
+  details.gl summary .name { white-space: normal; }
+}
+/* mehrere Schreiben zu einer Forderung, Verjährung */
+.fd-block { margin-top: 16px; padding-top: 12px; border-top: 1px solid #edf0f4; }
+.fd-block h3 { margin: 0 0 8px; font-size: 14px; }
+.fd-briefe { width: 100%; border-collapse: collapse; }
+.fd-briefe td { padding: 7px 10px 7px 0; border-bottom: 1px solid #edf0f4; vertical-align: top; }
+.fd-briefe small, .doppelt-zeile small { display: block; color: var(--leise); font-size: 12px; font-weight: 400; }
+.fd-briefe .zahl { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fd-briefe .neuester .zahl { font-weight: 600; }
+.fd-briefe .tun { text-align: right; padding-right: 0; white-space: nowrap; }
+.fd-briefe .leise { color: var(--leise); }
+.fd-mit { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; color: var(--leise); }
+.fd-mit select { max-width: 320px; min-width: 0; }
+.verj { display: grid; gap: 4px; padding: 11px 14px; margin-bottom: 12px; border: 1px solid var(--rand); border-radius: 10px; background: #f7f9fb; }
+.verj small { color: var(--leise); }
+.verj.moeglich, .verj.bald { background: var(--warn-hell); border-color: #f1d9a8; color: #6b4a08; }
+.verj.moeglich small, .verj.bald small { color: #6b4a08; }
+.doppelt-zeile { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 9px 0; border-top: 1px solid #edf0f4; }
+.doppelt-zeile > span { flex: 1 1 320px; }
+.suchergebnis { margin-bottom: 16px; }
+.suchergebnis ul { margin: 4px 0 10px; padding-left: 20px; }
+@media (max-width: 640px) {
+  .fd-briefe tr { display: grid; grid-template-columns: 1fr auto; padding: 8px 0; border-bottom: 1px solid #edf0f4; }
+  .fd-briefe td { border: 0; padding: 2px 0; }
+  .fd-briefe td:nth-child(1) { grid-area: 1 / 1; color: var(--leise); }
+  .fd-briefe td:nth-child(2) { grid-area: 2 / 1; }
+  .fd-briefe .zahl { grid-area: 1 / 2 / 3 / 3; }
+  .fd-briefe .tun { grid-area: 3 / 1 / 4 / 3; text-align: left; }
+  .fd-mit select { flex: 1 1 100%; max-width: 100%; }
+}
+
 /* ---- nur Portal: Bilder, die das Programm im Browser erst erzeugt, sollen bis dahin kein Platzhalter-Symbol zeigen */
 img[data-api]:not([src]) { visibility: hidden; }
 /* ---- nur Portal: Anzeige, ob alles in der Online-Ablage liegt */

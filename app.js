@@ -641,12 +641,19 @@ function tabInsolvenz(a) {
   karte('Steuerberater (erscheint im Fragebogen unter „steuerlich beraten durch“)', raster(feld('Name', 'betrieb.stbName', { b: 4 }), feld('Anschrift', 'betrieb.stbAnschrift', { b: 4 }), feld('Telefon', 'betrieb.stbTelefon', { b: 4 })));
 }
 
+function suchergebnisKarte(a) {
+  const r = S.suchergebnis;
+  if (!r || r.akte !== a.id) return '';
+  const teil = (titel, l) => (l.length ? `<b>${titel}</b><ul>${l.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : '');
+  return `<section class="karte suchergebnis"><h2>Ergebnis der Anschriftensuche</h2>${teil('Eingetragen – bitte kurz prüfen', r.gefunden)}${teil('Noch offen', r.offen)}
+    <p style="margin:10px 0 0"><button class="knopf klein" data-act="suchergebnisWeg">Ausblenden</button></p></section>`;
+}
 function tabGlaeubiger(a) {
   const gl = a.glaeubiger;
   const karten = gl.map((g, i) => {
     const p = `glaeubiger.${i}.`;
     return `<details class="gl" data-i="${i}" ${offeneGl.has(i) ? 'open' : ''}>
-      <summary><span class="nr">${i + 1}</span><span class="name"><span data-out="gl.${i}.name">${esc(g.name || 'Neuer Gläubiger')}</span><span class="gl-fehlt" data-out="gl.${i}.fehlt">${esc(glFehltText(a, g))}</span></span>
+      <summary><span class="nr">${i + 1}</span><span class="name"><span data-out="gl.${i}.name">${esc(g.name || 'Neuer Gläubiger')}</span><span class="gl-fehlt" data-out="gl.${i}.fehlt">${esc(glFehltText(a, g))}</span><span class="gl-fehlt gl-verj" data-out="gl.${i}.verj">${esc(verjText(g))}</span></span>
         <span class="grund" data-out="gl.${i}.grund">${esc(g.grund)}</span><span class="betrag" data-out="gl.${i}.summe">${Z.eur(Z.glSumme(g)) || '0,00'} €</span><span class="pfeil">›</span></summary>
       <div class="innen"><div class="raster" style="margin-top:12px">
         ${feld('Name / Firma des Gläubigers', p + 'name', { b: 6, liste: 'glStamm' })}${feld('Aktenzeichen des Gläubigers', p + 'az', { b: 3 })}
@@ -661,19 +668,21 @@ function tabGlaeubiger(a) {
         ${feld('Forderungsgrund', p + 'grund', { b: 6, ph: 'z. B. Darlehen vom 01.03.2021' })}${feld('Forderung gesichert durch', p + 'sicherheit', { b: 6, ph: 'z. B. Sicherungsübereignung Pkw' })}
         ${feld('Hauptforderung', p + 'haupt', { typ: 'num', b: 2 })}${feld('Zinsen', p + 'zinsen', { typ: 'num', b: 2 })}${feld('Zinsen berechnet bis', p + 'zinsenBis', { typ: 'date', b: 2 })}
         ${feld('Kosten', p + 'kosten', { typ: 'num', b: 2 })}
-        ${feld('Forderung tituliert', p + 'tituliert', { typ: 'check', b: 2 })}${feld('Nahestehende Person (§ 138)', p + 'nahestehend', { typ: 'check', b: 2 })}
+        ${feld('Forderung tituliert', p + 'tituliert', { typ: 'check', b: 2, neu: true })}${feld('Nahestehende Person (§ 138)', p + 'nahestehend', { typ: 'check', b: 2 })}
       </div>
-      <p style="margin:12px 0 0;display:flex;gap:8px;align-items:center">${g.beleg ? `<a class="knopf klein" href="/api/belege/${a.id}/${encodeURIComponent(g.beleg)}" target="_blank" rel="noopener">Schreiben ansehen</a>` : ''}<button class="knopf klein" data-act="glNeuLesen" data-i="${i}" title="Rechnung oder Schreiben dieses Gläubigers noch einmal hochladen und gründlich lesen lassen">Schreiben neu einlesen</button>${S.ki.rechercheAktiv && glAnschriftDa(g) ? `<button class="knopf klein" data-act="kiAnschrift" data-pfad="glaeubiger.${i}" title="Übertragen wird nur der Name des Gläubigers">Anschrift im Internet nachprüfen</button>` : ''}<span style="flex:1"></span><button class="knopf leer klein" data-act="glWeg" data-i="${i}">Gläubiger entfernen</button></p></div>
+      ${briefeKarte(a, g, i)}${verjKarte(g, i)}
+      <p style="margin:12px 0 0;display:flex;flex-wrap:wrap;gap:8px;align-items:center">${g.beleg ? `<a class="knopf klein" href="/api/belege/${a.id}/${encodeURIComponent(g.beleg)}" target="_blank" rel="noopener">Schreiben ansehen</a>` : ''}<button class="knopf klein" data-act="glNeuLesen" data-i="${i}" title="Rechnung oder Schreiben dieses Gläubigers noch einmal hochladen und gründlich lesen lassen">Schreiben neu einlesen</button>${S.ki.rechercheAktiv && glAnschriftDa(g) ? `<button class="knopf klein" data-act="kiAnschrift" data-pfad="glaeubiger.${i}" title="Übertragen wird nur der Name des Gläubigers">Anschrift im Internet nachprüfen</button>` : ''}<span style="flex:1"></span><button class="knopf leer klein" data-act="glWeg" data-i="${i}">Gläubiger entfernen</button></p></div>
     </details>`;
   }).join('');
   const vorschlaege = `<datalist id="glStamm">${[...stamm().values()].map((x) => `<option value="${esc(x.name)}">${esc(Z.zeile(x.strasse, Z.plzOrt(x)))}</option>`).join('')}</datalist>`;
-  return einlesenKarte() + pruefAnsicht(a) + vorschlaege + `<div class="summenzeile">
+  const ohne = gl.filter((g) => String(g.name || '').trim() && !glAnschriftDa(g)).length;
+  return einlesenKarte() + pruefAnsicht(a) + vorschlaege + doppelteKarte(a) + `<div class="summenzeile">
       <div><span>Gläubiger</span><b data-out="gl.anzahl">${gl.length}</b></div>
       <div><span>Hauptforderungen</span><b data-out="gl.haupt"></b></div><div><span>Zinsen</span><b data-out="gl.zinsen"></b></div>
       <div><span>Kosten</span><b data-out="gl.kosten"></b></div><div><span>Gesamt</span><b data-out="gl.gesamt"></b></div>
-      <span style="flex:1"></span><button class="knopf haupt" data-act="glNeu">＋ Gläubiger</button>
+      <span style="flex:1"></span>${ohne ? `<button class="knopf" data-act="kiAlle" title="Übertragen werden nur die Namen der Gläubiger">${ohne === 1 ? 'Fehlende Anschrift' : `${ohne} fehlende Anschriften`} suchen</button>` : ''}<button class="knopf haupt" data-act="glNeu">＋ Gläubiger</button>
     </div>
-    <div class="zeilen">${karten || '<div class="karte leer-hinweis"><b>Noch keine Gläubiger erfasst</b>Schreiben oben einlesen, einzeln anlegen oder unten eine ganze Liste einfügen.</div>'}</div>
+    ${suchergebnisKarte(a)}<div class="zeilen">${karten || '<div class="karte leer-hinweis"><b>Noch keine Gläubiger erfasst</b>Schreiben oben einlesen, einzeln anlegen oder unten eine ganze Liste einfügen.</div>'}</div>
     <section class="karte" style="margin-top:16px"><h2>Mehrere Gläubiger auf einmal einfügen<span class="hinweis">eine Zeile je Gläubiger, z. B. aus Excel kopiert</span></h2>
       <p style="margin:0 0 8px;color:var(--leise)">Reihenfolge: Name; Straße; PLZ Ort; Forderungsgrund; Hauptforderung; Zinsen; Kosten; Aktenzeichen. Trennzeichen Semikolon oder Tabulator, hintere Spalten dürfen fehlen.</p>
       <textarea id="glImport" class="suche" rows="4" placeholder="Sparkasse Musterstadt; Hauptstr. 1; 12345 Musterstadt; Darlehen; 12.500,00"></textarea>
@@ -789,7 +798,7 @@ function ausgaben() {
     'gl.gesamt': (Z.eur(Z.glGesamt(a)) || '0,00') + ' €' };
   const pe = (a.eingang || [])[PRUEF.i];
   if (pe) o['pruef.summe'] = (Z.eur(Z.glSumme(pe.vorschlag)) || '0,00') + ' €';
-  a.glaeubiger.forEach((g, i) => { o[`gl.${i}.name`] = g.name || 'Neuer Gläubiger'; o[`gl.${i}.grund`] = g.grund || ''; o[`gl.${i}.fehlt`] = glFehltText(a, g); o[`gl.${i}.summe`] = (Z.eur(Z.glSumme(g)) || '0,00') + ' €'; });
+  a.glaeubiger.forEach((g, i) => { o[`gl.${i}.name`] = g.name || 'Neuer Gläubiger'; o[`gl.${i}.grund`] = g.grund || ''; o[`gl.${i}.fehlt`] = glFehltText(a, g); o[`gl.${i}.verj`] = verjText(g); o[`gl.${i}.summe`] = (Z.eur(Z.glSumme(g)) || '0,00') + ' €'; });
   app.querySelectorAll('[data-out]').forEach((el) => { if (el.dataset.out in o) el.textContent = o[el.dataset.out]; });
 }
 
@@ -1075,7 +1084,8 @@ const aktionen = {
 // ---------------------------------------------------------------- Glaeubigerschreiben einlesen und pruefen
 const PRUEF = { i: 0, seite: 1, laeuft: false };
 const LEERER_GL = { name: '', vertreter: '', strasse: '', plz: '', ort: '', az: '', grund: '', haupt: '', zinsen: '', zinsenBis: '', kosten: '',
-  tituliert: false, nahestehend: false, sicherheit: '', kategorie: 'sonstige', email: '', erst: '', erinnerung: '', antwort: '', zweit: '', planAntwort: '' };
+  tituliert: false, nahestehend: false, sicherheit: '', kategorie: 'sonstige', email: '', erst: '', erinnerung: '', antwort: '', zweit: '', planAntwort: '',
+  entstanden: '', zahlung: '', mahnbescheid: '', titelVom: '' };
 const normName = (s) => String(s || '').toLowerCase().replace(/ß/g, 'ss').replace(/[^a-z0-9äöü]+/g, ' ').trim();
 
 // Stammdaten: alle Glaeubiger mit Anschrift aus allen Akten dieses Bueros
@@ -1090,13 +1100,68 @@ function stamm() {
 }
 // Ein Postfach ist keine Anschrift für die Akte (gleiche Regel wie erkennung.ist_postfach)
 const istPostfach = (text) => /^\s*(postfach|postf\.|post\s?box|p\.?\s?o\.?\s?box|pf\.?\s*\d)/i.test(String(text || ''));
-function findeDublette(a, v) {
-  const n = normName(v.name), az = String(v.az || '').replace(/\s/g, '').toLowerCase();
-  return a.glaeubiger.findIndex((g) => {
-    const m = normName(g.name);
-    if (az && az === String(g.az || '').replace(/\s/g, '').toLowerCase()) return true;
-    return n.length >= 5 && m.length >= 5 && (n === m || n.includes(m) || m.includes(n));
-  });
+// Gehört das Schreiben zu einer Forderung, die schon in der Akte steht? -> { i, punkte, nr }; ab 60 Punkten gilt es als dieselbe, ab 50 wird gefragt
+const ZUSAMMEN = 60, FRAGEN = 50;
+const findeForderung = (a, e) => Z.findeForderung(a.glaeubiger, e.vorschlag, e.brief);
+
+// ---------------------------------------------------------------- mehrere Schreiben zu einer Forderung
+const juengster = (briefe) => { const l = Z.ordneBriefe(briefe || []); return l[l.length - 1]; };
+// Das Schreiben, dessen Beträge beim Gläubiger stehen
+const aktuellerBrief = (g) => (g.briefe || []).find((b) => b.beleg && b.beleg === g.beleg) || juengster(g.briefe);
+const briefSumme = (b) => Z.glSumme(b.v || {});
+const BETRAEGE = ['haupt', 'zinsen', 'kosten', 'zinsenBis'];
+// Einträge aus der Zeit vor der Schreiben-Liste: das bisherige Schreiben wird als erstes Glied übernommen
+function briefeVon(g) {
+  if (!Array.isArray(g.briefe)) g.briefe = g.beleg ? [Z.alsBrief(g, {}, g.beleg)] : [];
+  return g.briefe;
+}
+// Welche Einträge der Akte könnten dieselbe Forderung sein? -> [{ i, j, nr }]
+const paarName = (x, y) => [x, y].map((g) => `${normName(g.name)}#${((g.briefe || [])[0] || g).beleg || normName(g.az)}`).sort().join('|');
+function doppelteForderungen(a) {
+  const weg = new Set(a.verschieden || []), paare = [];
+  a.glaeubiger.forEach((x, i) => a.glaeubiger.slice(i + 1).forEach((y, d) => {
+    const t = Z.gleicheForderung(x, y);
+    if (t.punkte >= FRAGEN && !weg.has(paarName(x, y))) paare.push({ i, j: i + 1 + d, nr: t.nr, punkte: t.punkte });
+  }));
+  return paare.sort((x, y) => y.punkte - x.punkte);
+}
+function doppelteKarte(a) {
+  const paare = doppelteForderungen(a);
+  if (!paare.length) return '';
+  const wer = (k) => `Nr. ${k + 1} ${a.glaeubiger[k].name || 'ohne Namen'} (${Z.eur(Z.glSumme(a.glaeubiger[k])) || '0,00'} €)`;
+  return `<section class="karte doppelt"><h2>Vielleicht dieselbe Forderung<span class="hinweis">sonst zählt sie im Verzeichnis doppelt</span></h2>
+    ${paare.slice(0, 6).map((p) => `<div class="doppelt-zeile"><span>${esc(wer(p.i))} und ${esc(wer(p.j))}<small>${p.nr ? `gleiche Nummer ${esc(p.nr)} in den Schreiben` : 'gleicher Gläubiger'}</small></span>
+      <button class="knopf klein haupt" data-act="fdZusammen" data-i="${p.i}" data-j="${p.j}">Zusammenfassen</button><button class="knopf klein" data-act="fdVerschieden" data-i="${p.i}" data-j="${p.j}">Sind verschiedene</button></div>`).join('')}
+    ${paare.length > 6 ? `<p class="pruef-fuss">und ${paare.length - 6} weitere</p>` : ''}</section>`;
+}
+function briefeKarte(a, g, i) {
+  const l = Z.ordneBriefe(g.briefe || []), neu = aktuellerBrief(g);
+  const andere = a.glaeubiger.map((x, j) => [j, x]).filter(([j]) => j !== i);
+  if (!l.length && !andere.length) return '';
+  const zeilen = [...l].reverse().map((b) => `<tr class="${b === neu ? 'neuester' : ''}"><td>${b.datum ? Z.datum(b.datum) : '<span class="leise">ohne Datum</span>'}</td>
+    <td>${esc(b.art || 'Schreiben')}${(b.v || {}).vertreter || (b.v || {}).name ? `<small>${esc(vTeile(b.v).name || b.v.name)}</small>` : ''}</td>
+    <td class="zahl">${Z.eur(briefSumme(b)) || '–'}${briefSumme(b) ? ' €' : ''}${b === neu && l.length > 1 ? '<small>neuester Stand</small>' : ''}</td>
+    <td class="tun">${b.beleg ? `<a class="knopf klein" href="/api/belege/${a.id}/${encodeURIComponent(b.beleg)}" target="_blank" rel="noopener">Ansehen</a>` : ''}${l.length > 1 ? `<button class="knopf klein leer" data-act="fdHeraus" data-i="${i}" data-k="${g.briefe.indexOf(b)}" title="Gehört dieses Schreiben zu einer anderen Forderung? Dann wird daraus ein eigener Eintrag.">Herauslösen</button>` : ''}</td></tr>`).join('');
+  return `<div class="fd-block"><h3>Schreiben zu dieser Forderung</h3>
+    ${l.length ? `<table class="fd-briefe"><tbody>${zeilen}</tbody></table>` : ''}
+    ${andere.length ? `<div class="fd-mit"><label for="fdMit${i}">Dieselbe Forderung steht noch einmal in der Liste?</label><select id="fdMit${i}"><option value="">auswählen …</option>${andere.map(([j, x]) => `<option value="${j}">Nr. ${j + 1} ${esc(x.name || 'ohne Namen')} · ${Z.eur(Z.glSumme(x)) || '0,00'} €</option>`).join('')}</select>
+      <button class="knopf klein" data-act="fdMit" data-i="${i}">Zusammenfassen</button></div>` : ''}</div>`;
+}
+// Verjährung: kurzer Vermerk in der Liste und ausführlich beim Gläubiger
+function verjText(g) {
+  if (!Z.glSumme(g)) return '';
+  const r = Z.verjaehrung(g, heute());
+  return r.z === 'moeglich' ? 'Möglicherweise verjährt – bitte prüfen' : (r.z === 'bald' ? `Verjährt möglicherweise am ${Z.datum(r.ende)}` : '');
+}
+function verjKarte(g, i) {
+  const r = Z.verjaehrung(g, heute()), p = `glaeubiger.${i}.`, tag = Z.datum(r.ende);
+  const kopf = { moeglich: `Möglicherweise verjährt: Frist abgelaufen am ${tag}`, bald: `Frist läuft voraussichtlich am ${tag} ab`, nein: `Voraussichtlich nicht verjährt (Frist bis ${tag})`,
+    unklar: !r.ende ? 'Noch nicht zu beurteilen' : (r.wie === 'bis' ? `Offen: Die Frist kann bis ${tag} laufen` : `Offen: Die Frist endet spätestens am ${tag}, wenn nichts dazwischenkam`) }[r.z];
+  return `<div class="fd-block"><h3>Verjährung</h3><div class="verj ${r.z}"><b>${esc(kopf)}</b>${r.regel ? `<span>${esc(r.regel)}</span>` : ''}${r.text.map((t) => `<span>${esc(t)}</span>`).join('')}
+      ${r.z === 'moeglich' || r.z === 'bald' ? '<span>Bis zur Prüfung keine Zahlung leisten und keine Rate zusagen: Beides kann die Frist neu beginnen lassen (§ 212 BGB). Die Forderung bleibt im Verzeichnis; auf die Verjährung muss sich der Schuldner berufen (§ 214 BGB).</span>' : ''}
+      <small>Automatischer Hinweis, keine Rechtsprüfung. Verhandlungen, Klagen oder Vollstreckungen, die nicht in der Akte stehen, können die Frist verlängern.</small></div>
+    <div class="raster">${feld('Forderung entstanden / fällig am', p + 'entstanden', { typ: 'date', b: 3, neu: true })}${feld('Letzte Zahlung des Schuldners', p + 'zahlung', { typ: 'date', b: 3, neu: true })}
+      ${feld('Mahnbescheid vom', p + 'mahnbescheid', { typ: 'date', b: 3, neu: true })}${g.tituliert ? feld('Titel vom', p + 'titelVom', { typ: 'date', b: 3, neu: true }) : ''}</div></div>`;
 }
 
 function einlesenKarte() {
@@ -1133,9 +1198,23 @@ function pruefUebernimm(a, idx, ziel) {
   const e = a.eingang[idx], v = e.vorschlag;
   let antwort = false;
   if (ziel >= 0) {
-    const g = a.glaeubiger[ziel];
+    const g = a.glaeubiger[ziel], brief = Z.alsBrief(v, e.brief, e.beleg), bisher = briefeVon(g);
+    const doppelt = bisher.findIndex((b) => b.datum && b.datum === brief.datum && b.art === brief.art && briefSumme(b) === briefSumme(brief));          // dasselbe Schreiben noch einmal
+    if (doppelt >= 0) bisher.splice(doppelt, 1);
+    // Ein älteres Schreiben (etwa die ursprüngliche Rechnung) ergänzt nur, was fehlt: Der neueste Stand bleibt gültig
+    const letztes = juengster(bisher.filter((b) => b.datum));
+    if (pruefZiel(a, e) < 0 && brief.datum && letztes && brief.datum < letztes.datum) {
+      bisher.push(brief);
+      ergaenzeForderung(g, v, Z.namePasst(g.name, v.name));
+      Z.uebernimmDaten(g, brief);
+      offeneGl.add(ziel);
+      a.eingang.splice(idx, 1);
+      return false;
+    }
+    // Forderung verkauft: neuer Gläubiger – die Anschrift des alten gilt dann nicht mehr
+    if (String(g.name || '').trim() && !Z.namePasst(g.name, v.name) && !v.strasse) Object.assign(g, { strasse: '', plz: '', ort: '' });
     // Betraege gehoeren zusammen: nennt das neue Schreiben welche, ersetzen sie den alten Stand vollstaendig
-    const betraege = ['haupt', 'zinsen', 'kosten', 'zinsenBis'];
+    const betraege = BETRAEGE;
     const neuerStand = betraege.some((k) => v[k]);
     // Eine vollständige Anschrift des Vertreters wird nicht durch eine lückenhafte aus einem anderen Schreiben ersetzt
     const nv = vTeile(v), vertreterBleibt = vertreterDa(g) && !(nv.strasse && nv.ort);
@@ -1145,13 +1224,43 @@ function pruefUebernimm(a, idx, ziel) {
     });
     if (String(v.vertreter || '').trim() && !vertreterBleibt) vSetze(g, nv);
     g.beleg = e.beleg;
+    bisher.push(brief);
+    Z.uebernimmDaten(g, brief);
     if (g.erst && !g.antwort && pruefZiel(a, e) < 0) { g.antwort = heute(); antwort = true; }
     offeneGl.add(ziel);
   } else {
-    a.glaeubiger.push(Object.assign({}, LEERER_GL, v, { beleg: e.beleg }));
+    const g = Object.assign({}, LEERER_GL, v, { beleg: e.beleg, briefe: [Z.alsBrief(v, e.brief, e.beleg)] });
+    Z.uebernimmDaten(g, g.briefe[0]);
+    a.glaeubiger.push(g);
   }
   a.eingang.splice(idx, 1);
   return antwort;
+}
+// Fehlende Angaben aus einem anderen Schreiben zu derselben Forderung ergänzen (gleicherName: die Anschrift gehört demselben Gläubiger)
+function ergaenzeForderung(g, v, gleicherName) {
+  if (gleicherName && !g.strasse && v.strasse && !istPostfach(v.strasse)) Object.assign(g, { strasse: v.strasse, plz: v.plz || '', ort: v.ort || '' });
+  if (gleicherName && !g.email && v.email) g.email = v.email;
+  ['az', 'grund', 'sicherheit'].forEach((k) => { if (!String(g[k] || '').trim() && v[k]) g[k] = v[k]; });
+  if (!Z.glSumme(g)) BETRAEGE.forEach((k) => { g[k] = v[k] || ''; });
+  if (v.tituliert) g.tituliert = true;
+  if ((!g.kategorie || g.kategorie === 'sonstige') && v.kategorie) g.kategorie = v.kategorie;
+}
+// Zwei Einträge der Akte zu einer Forderung zusammenfassen: j geht in i auf. Es gilt der Stand des neuesten Schreibens.
+function fasseZusammen(a, i, j) {
+  const g = a.glaeubiger[i], h = a.glaeubiger[j];
+  const dg = (juengster(briefeVon(g).filter((b) => b.datum)) || {}).datum || '', dh = (juengster(briefeVon(h).filter((b) => b.datum)) || {}).datum || '';
+  const hNeuer = dg && dh && dg !== dh ? dh > dg : Z.glSumme(h) > Z.glSumme(g);
+  const [vorn, hinten] = hNeuer ? [h, g] : [g, h];
+  const neu = Object.assign({}, LEERER_GL, vorn);
+  ergaenzeForderung(neu, hinten, Z.namePasst(vorn.name, hinten.name));
+  if (!vTeile(neu).name && vTeile(hinten).name) vSetze(neu, vTeile(hinten));
+  ['erst', 'erinnerung', 'antwort', 'zweit', 'planAntwort'].forEach((k) => { if (!neu[k] && hinten[k]) neu[k] = hinten[k]; });
+  if (hinten.nahestehend) neu.nahestehend = true;
+  neu.briefe = [...hinten.briefe, ...vorn.briefe];
+  Z.uebernimmDaten(neu, hinten);
+  a.glaeubiger[i] = neu;
+  a.glaeubiger.splice(j, 1);
+  return neu;
 }
 // Für welchen Gläubiger wurde das Schreiben gezielt neu eingelesen? (-1: für keinen oder er wurde inzwischen entfernt)
 function pruefZiel(a, e) {
@@ -1182,14 +1291,23 @@ function pruefAnsicht(a) {
   const uns = new Set(e.unsicher || []);
   const pf = (label, k, o = {}) => feld(label, p + k, o).replace('<label class="', `<label data-st="${k}" class="${uns.has(k) ? 'unsicher ' : ''}`);
   const fuer = pruefZiel(a, e);
-  const dub = fuer >= 0 ? fuer : findeDublette(a, v);
+  const treffer = fuer >= 0 ? { i: fuer, punkte: 100 } : findeForderung(a, e), dub = treffer.punkte >= ZUSAMMEN ? treffer.i : -1;
+  const wohl = dub < 0 && treffer.i >= 0 ? treffer.i : -1;          // gleicher Gläubiger, aber vielleicht eine andere Forderung
+  if (!e.brief) e.brief = { datum: '', art: '', entstanden: '', nummern: [] };
+  const letztes = dub >= 0 ? juengster((a.glaeubiger[dub].briefe || []).filter((b) => b.datum)) : null;
+  const aelter = fuer < 0 && letztes && e.brief.datum && e.brief.datum < letztes.datum;
   const hinweise = [...(e.hinweise || [])];
   if (fuer >= 0) {
     const ab = pruefAbweichungen(a.glaeubiger[fuer], v);
     hinweise.unshift(`Neu eingelesen für Gläubiger Nr. ${fuer + 1} (${a.glaeubiger[fuer].name || 'ohne Namen'}). ` + (ab.length
       ? 'Gegenüber dem bisherigen Eintrag ändert sich: ' + ab.join('; ') + '. Bitte mit dem Schreiben vergleichen, dann aktualisieren.'
       : 'Die gelesenen Angaben stimmen mit dem bisherigen Eintrag überein.'));
-  } else if (dub >= 0) hinweise.unshift(`Sieht nach Gläubiger Nr. ${dub + 1} aus (${a.glaeubiger[dub].name}). Sie können ihn mit diesen Angaben aktualisieren oder einen weiteren Gläubiger anlegen.`);
+  } else if (dub >= 0) {
+    hinweise.unshift(`Gehört ${treffer.punkte >= 80 ? '' : 'vermutlich '}zur Forderung Nr. ${dub + 1} (${a.glaeubiger[dub].name})${treffer.nr ? `: Die Nummer ${treffer.nr} steht auch dort` : ''}. ` + (aelter
+      ? `Dieses Schreiben ist älter als das vom ${Z.datum(letztes.datum)}: Es wird dazugelegt und ergänzt nur fehlende Angaben, die Beträge bleiben.`
+      : `Beim Dazulegen gilt der Stand dieses Schreibens${letztes && !e.brief.datum ? ' – das Briefdatum wurde nicht erkannt, bitte eintragen, damit nicht ein alter Stand den neuen ersetzt' : ''}.`));
+  } else if (wohl >= 0) hinweise.unshift(treffer.punkte >= FRAGEN ? `Bitte entscheiden: Dieses Schreiben könnte zur Forderung Nr. ${wohl + 1} gehören (${a.glaeubiger[wohl].name || 'ohne Namen'}, ${Z.eur(Z.glSumme(a.glaeubiger[wohl])) || '0,00'} €)${treffer.nr ? ` – die Nummer ${treffer.nr} steht in beiden` : ''}, oder es ist eine weitere Forderung.`
+    : `Vom selben Gläubiger steht schon Nr. ${wohl + 1} in der Akte, nach Datum, Nummer oder Betrag ist dies aber vermutlich eine weitere Forderung.`);
   const url = `/api/belege/${a.id}/${encodeURIComponent(e.beleg)}`;
   return `<section class="karte pruef" id="pruef">
     <h2>Schreiben prüfen<span class="hinweis">${i + 1} von ${n} · ${esc(e.datei)}${e.handy ? ' · vom Handy' : ''}${e.ocr ? ' · per Texterkennung gelesen' : ''}${e.gruendlich ? ' · gründlich gelesen' : ''}${e.ki ? ' · von der KI mitgelesen' : ''}</span></h2>
@@ -1218,11 +1336,12 @@ function pruefAnsicht(a) {
           ${pf('Forderungsgrund', 'grund', { b: 12 })}
           ${pf('Hauptforderung', 'haupt', { typ: 'num', b: 4 })}${pf('Zinsen', 'zinsen', { typ: 'num', b: 4 })}${pf('Kosten', 'kosten', { typ: 'num', b: 4 })}
           ${pf('Zinsen berechnet bis', 'zinsenBis', { typ: 'date', b: 6 })}${pf('Forderung tituliert', 'tituliert', { typ: 'check', b: 6 })}
+          ${feld('Datum des Schreibens', `eingang.${i}.brief.datum`, { typ: 'date', b: 6, neu: true })}${feld('Forderung entstanden / fällig am', `eingang.${i}.brief.entstanden`, { typ: 'date', b: 6 })}
         </div>
         <p class="pruef-summe">Gesamtforderung <b data-out="pruef.summe"></b></p>
         <div class="pruef-knoepfe">
-          ${dub >= 0 ? `<button class="knopf haupt" data-act="pruefNimm" data-ziel="${dub}">Gläubiger Nr. ${dub + 1} aktualisieren</button><button class="knopf" data-act="pruefNimm">Als weiteren Gläubiger anlegen</button>`
-    : '<button class="knopf haupt" data-act="pruefNimm">Gläubiger übernehmen</button>'}
+          ${dub >= 0 ? `<button class="knopf haupt" data-act="pruefNimm" data-ziel="${dub}">${fuer >= 0 ? `Gläubiger Nr. ${dub + 1} aktualisieren` : `Zu Forderung Nr. ${dub + 1} dazulegen`}</button><button class="knopf" data-act="pruefNimm">Als weitere Forderung anlegen</button>`
+    : `<button class="knopf haupt" data-act="pruefNimm">${wohl >= 0 ? 'Als weitere Forderung anlegen' : 'Gläubiger übernehmen'}</button>${wohl >= 0 ? `<button class="knopf" data-act="pruefNimm" data-ziel="${wohl}">Zu Forderung Nr. ${wohl + 1} dazulegen</button>` : ''}`}
           <button class="knopf leer" data-act="pruefWeg">Verwerfen</button>
           <span style="flex:1"></span>
           ${n > 1 ? `<button class="knopf klein" data-act="pruefNav" data-d="-1" ${i ? '' : 'disabled'}>‹ Voriges</button><button class="knopf klein" data-act="pruefNav" data-d="1" ${i < n - 1 ? '' : 'disabled'}>Nächstes ›</button>` : ''}
@@ -1331,6 +1450,48 @@ async function leseEin(dateien, opt = {}) {
   }
 }
 Object.assign(aktionen, {
+  fdZusammen(b) {
+    const a = aktuelleAkte(), i = Math.min(+b.dataset.i, +b.dataset.j), j = Math.max(+b.dataset.i, +b.dataset.j), g = a.glaeubiger[i], h = a.glaeubiger[j];
+    if (!g || !h || i === j) return;
+    const zeige = (x, n) => `Nr. ${n + 1} ${x.name || 'ohne Namen'}: ${Z.eur(Z.glSumme(x)) || '0,00'} €`;
+    if (!confirm(`Diese beiden Einträge zu einer Forderung zusammenfassen?\n\n${zeige(g, i)}\n${zeige(h, j)}\n\nEs gilt danach der Betrag aus dem neuesten Schreiben (ohne Briefdatum: der höhere). Alle Schreiben bleiben erhalten.`)) return;
+    const neu = fasseZusammen(a, i, j);
+    offeneGl.clear(); offeneGl.add(i);
+    K.speichern(); zeichne();
+    toast(`Zusammengefasst zu Nr. ${i + 1}: ${neu.name || 'ohne Namen'}, ${Z.eur(Z.glSumme(neu)) || '0,00'} €.`);
+  },
+  fdMit(b) {
+    const wahl = document.getElementById('fdMit' + b.dataset.i);
+    if (!wahl || wahl.value === '') return toast('Bitte zuerst den zweiten Eintrag auswählen.', true);
+    aktionen.fdZusammen({ dataset: { i: b.dataset.i, j: wahl.value } });
+  },
+  fdVerschieden(b) {
+    const a = aktuelleAkte();
+    a.verschieden = [...(a.verschieden || []), paarName(a.glaeubiger[+b.dataset.i], a.glaeubiger[+b.dataset.j])];
+    K.speichern(); zeichne();
+  },
+  fdHeraus(b) {
+    const a = aktuelleAkte(), g = a.glaeubiger[+b.dataset.i], k = +b.dataset.k, brief = (g.briefe || [])[k];
+    if (!brief || g.briefe.length < 2) return;
+    if (!confirm(`Das Schreiben${brief.datum ? ` vom ${Z.datum(brief.datum)}` : ''} aus dieser Forderung herauslösen?\n\nDaraus wird ein eigener Eintrag am Ende der Liste.`)) return;
+    const warNeuestes = aktuellerBrief(g) === brief;
+    g.briefe.splice(k, 1);
+    const rest = juengster(g.briefe);
+    if (warNeuestes) {          // dann gilt wieder der Stand des nächstjüngeren Schreibens
+      if (briefSumme(rest)) BETRAEGE.forEach((f) => { g[f] = rest.v[f] || ''; });
+      if (rest.v.az) g.az = rest.v.az;
+      g.beleg = rest.beleg;
+    }
+    ['entstanden', 'titelVom', 'mahnbescheid', 'zahlung'].forEach((f) => { if (g[f] && g[f] === brief[f]) g[f] = ''; });
+    g.briefe.forEach((x) => Z.uebernimmDaten(g, x));
+    const neu = Object.assign({}, LEERER_GL, JSON.parse(JSON.stringify(brief.v)), { beleg: brief.beleg, briefe: [brief] });
+    Z.uebernimmDaten(neu, brief);
+    a.glaeubiger.push(neu);
+    a.verschieden = [...(a.verschieden || []), paarName(g, neu)];
+    offeneGl.clear(); offeneGl.add(a.glaeubiger.length - 1);
+    K.speichern(); zeichne();
+    toast(`Herausgelöst: jetzt Nr. ${a.glaeubiger.length}. Bitte beide Einträge kurz prüfen.`);
+  },
   // Rechnung oder Schreiben eines Gläubigers noch einmal hochladen: wird gründlich gelesen und diesem Gläubiger zugeordnet
   glNeuLesen(b) {
     if (PRUEF.laeuft) return toast('Es werden gerade Schreiben gelesen – bitte einen Moment warten.');
@@ -1367,7 +1528,7 @@ Object.assign(aktionen, {
     const antwort = pruefUebernimm(a, PRUEF.i, ziel);
     PRUEF.seite = 1;
     K.speichern(); zeichne();
-    toast(ziel >= 0 ? `Gläubiger Nr. ${ziel + 1} aktualisiert${antwort ? ' und als Antwort auf das Anschreiben vermerkt' : ''}.` : `${v.name} als Gläubiger Nr. ${a.glaeubiger.length} übernommen.`);
+    toast(ziel >= 0 ? `Schreiben zu Forderung Nr. ${ziel + 1} gelegt${antwort ? ' und als Antwort auf das Anschreiben vermerkt' : ''}.` : `${v.name} als Gläubiger Nr. ${a.glaeubiger.length} übernommen.`);
   },
   // Alle gelesenen Schreiben auf einmal übernehmen: bekannte Gläubiger werden aktualisiert, alle anderen neu angelegt
   pruefAlle() {
@@ -1377,14 +1538,14 @@ Object.assign(aktionen, {
     while (k < a.eingang.length) {
       const e = a.eingang[k], v = e.vorschlag;
       if (pruefHindernis(v)) { k++; continue; }          // bleibt zur Prüfung stehen
-      const fuer = pruefZiel(a, e), ziel = fuer >= 0 ? fuer : findeDublette(a, v);
+      const fuer = pruefZiel(a, e), t = findeForderung(a, e), ziel = fuer >= 0 ? fuer : (t.punkte >= ZUSAMMEN ? t.i : -1);
       pruefUebernimm(a, k, ziel);
       if (ziel >= 0) aktualisiert++; else neu++;
     }
     PRUEF.i = 0; PRUEF.seite = 1;
     K.speichern(); zeichne();
     const rest = a.eingang.length;
-    toast([neu ? `${neu} Gläubiger neu angelegt` : '', aktualisiert ? `${aktualisiert} aktualisiert` : '',
+    toast([neu ? `${neu} Gläubiger neu angelegt` : '', aktualisiert ? `${aktualisiert} Schreiben zu vorhandenen Forderungen gelegt` : '',
       rest ? `${rest} Schreiben ${rest === 1 ? 'bleibt' : 'bleiben'} zur Prüfung stehen (Name fehlt oder Postfach)` : ''].filter(Boolean).join(', ') + '.', !neu && !aktualisiert);
   },
 });
@@ -2086,6 +2247,29 @@ Object.assign(aktionen, {
     K.speichern(); zeichne();
     toast('Anschrift des Vertreters beim Gläubiger eingetragen.');
   },
+  // Alle Gläubiger ohne Anschrift nacheinander im Internet suchen; Namen, die nach Privatperson klingen, werden ausgelassen
+  async kiAlle(b) {
+    const a = aktuelleAkte(), liste = a.glaeubiger.filter((g) => String(g.name || '').trim() && !glAnschriftDa(g));
+    if (!liste.length || !(await kiSucheBereit())) return;
+    if (!confirm(`${liste.length === 1 ? 'Die fehlende Anschrift' : `${liste.length} fehlende Anschriften`} im Internet suchen?\n\nÜbertragen werden nur die Namen der Gläubiger. Das kostet etwa 1 bis 4 Cent je Suche.`)) return;
+    const gefunden = [], offen = [];
+    b.disabled = true;
+    for (let k = 0; k < liste.length; k++) {
+      const g = liste[k], knopf = document.querySelector('[data-act="kiAlle"]');
+      if (knopf) { knopf.disabled = true; knopf.textContent = `Suche ${k + 1} von ${liste.length} …`; }
+      try {
+        const r = await (await api('POST', '/api/ki/anschrift', { name: String(g.name).trim(), ort: g.ort || '' })).json();
+        if (r.rueckfrage) offen.push(`${g.name}: könnte eine Privatperson sein, bitte einzeln suchen`);
+        else if (!r.gefunden) offen.push(`${g.name}: ${r.anmerkung || 'nichts Belegtes gefunden'}`);
+        else if (a.glaeubiger.includes(g) && !glAnschriftDa(g)) { Object.assign(g, { strasse: r.strasse, plz: r.plz, ort: r.ort }); gefunden.push(`${g.name}: ${Z.zeile(r.strasse, Z.plzOrt(r))} (${r.quelle.replace(/^https?:\/\/(www\.)?/, '').split('/')[0]})`); }
+      } catch (e) { offen.push(`${g.name}: ${e.message}`); }
+    }
+    S.suchergebnis = { akte: a.id, gefunden, offen };
+    speichereAkte(a);
+    if (aktuelleAkte() === a && location.hash.includes('/glaeubiger')) zeichne();
+    toast(`${gefunden.length} von ${liste.length} Anschriften gefunden.`, !gefunden.length);
+  },
+  suchergebnisWeg() { S.suchergebnis = null; zeichne(); },
   async kiAnschrift(b) {
     const wurzel = K.wurzel, speichern = K.speichern, pfad = b.dataset.pfad, eintrag = hole(wurzel, pfad), vertr = b.dataset.wer === 'vertreter';
     const ziel = vertr ? Object.assign({}, vTeile(eintrag)) : eintrag;
