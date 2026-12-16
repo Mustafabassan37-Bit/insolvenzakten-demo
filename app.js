@@ -2570,11 +2570,12 @@ const DOK_ARTEN = [
   ['gewerbeabmeldung', 'Gewerbeabmeldung', '2 Seiten', 'Beide Seiten der Abmeldung aufnehmen. Erkannt werden Betrieb, Betriebsstätte, Tätigkeit und das Datum der Aufgabe.'],
   ['lohnnachweis', 'Lohnnachweis', 'Lohn- oder Gehaltsabrechnung', 'Die letzte Abrechnung aufnehmen. Erkannt werden Arbeitgeber, Brutto, Netto und Auszahlungsbetrag.'],
   ['handelsregister', 'Handelsregisterauszug', 'aktueller Abdruck', 'Den Auszug als PDF auswählen oder alle Seiten aufnehmen. Erkannt werden Firma, Sitz, Registergericht und Nummer, Geschäftsanschrift, Geschäftsführer und Unternehmensgegenstand.'],
+  ['gewerbemiete', 'Gewerbemietvertrag', 'Miete oder Pacht', 'Den Vertrag als PDF auswählen oder alle Seiten der Reihe nach aufnehmen. Erkannt werden Vermieter, monatliches Entgelt, Mietsicherheit und Laufzeit.'],
 ];
-const DOK_FIRMA = ['handelsregister', 'gewerbeanmeldung', 'gewerbeabmeldung'];          // stehen bei GmbH / UG auch auf „Person & Gericht“
+const DOK_FIRMA = ['handelsregister', 'gewerbeanmeldung', 'gewerbeabmeldung', 'gewerbemiete'];          // stehen bei GmbH / UG auch auf „Person & Gericht“
 const DOK_SOLL = { gewerbeanmeldung: 2, gewerbeabmeldung: 2 };
 const DOK_MAX = 40;
-const DOK_KLAR = { unter8: 'weniger als 8 Jahre', ab8: '8 Jahre und mehr' };
+const DOK_KLAR = { unter8: 'weniger als 8 Jahre', ab8: '8 Jahre und mehr', vorhanden: 'vorhanden', keine: 'nicht mehr vorhanden', miete: 'angemietet', pacht: 'gepachtet' };
 const DOK_REITER = { person: 'Person & Gericht', firma: 'Person & Gericht', insolvenz: 'Insolvenz & Betrieb', betrieb: 'Insolvenz & Betrieb', vermoegen: 'Vermögen', einkommen: 'Einkommen', wohnen: 'Einkommen' };
 const DOK = { akte: null, art: '', seiten: [], erg: null, wahl: new Set(), laeuft: false };
 const dokArt = (k) => DOK_ARTEN.find((x) => x[0] === k);
@@ -2591,10 +2592,10 @@ function dokLeeren() {
 }
 const dokWert = (f, wert) => (f.typ === 'datum' ? Z.datum(wert) : (f.typ === 'betrag' ? wert + ' €' : (DOK_KLAR[wert] || wert)));
 function dokStand(a, f) {          // was steht dazu bisher in der Akte?
-  const reiter = (/^firma\.(beginn|eingestelltSeit)$/.test(dokZiel(f)) ? 'Insolvenz & Betrieb' : DOK_REITER[dokZiel(f).split('.')[0]]) || 'Person & Gericht';
+  const reiter = (/^firma\.(beginn|eingestelltSeit|mietsicherheit)$/.test(dokZiel(f)) ? 'Insolvenz & Betrieb' : DOK_REITER[dokZiel(f).split('.')[0]]) || 'Person & Gericht';
   if (f.teile && f.teile.length) {
     const alt = f.teile.map(([pfad]) => String(hole(a, pfad) || '')), gleich = f.teile.every(([, wert], i) => alt[i] === String(wert));
-    const bisher = f.teile.map(([pfad], i) => (/\.(hr|hrArt)$/.test(pfad) ? '' : alt[i])).filter(Boolean).join(' ');
+    const bisher = f.teile.map(([pfad], i) => (/\.(hr|hrArt)$/.test(pfad) ? '' : DOK_KLAR[alt[i]] || alt[i])).filter(Boolean).join(' ');
     return { gleich, text: gleich ? 'steht schon so in der Akte' : `${bisher ? 'bisher: ' + bisher : 'bisher leer'} · Reiter „${reiter}“` };
   }
   if (f.liste) {
@@ -2602,6 +2603,7 @@ function dokStand(a, f) {          // was steht dazu bisher in der Akte?
     return { gleich: da, text: da ? 'steht schon so in der Akte' : `wird neu eingetragen · Reiter „${reiter}“` };
   }
   const alt = hole(a, f.pfad) || '';
+  if (f.typ === 'ja') return { gleich: !!alt, text: alt ? 'steht schon so in der Akte' : `bisher nicht angehakt · Reiter „${reiter}“` };
   const gleich = f.typ === 'betrag' ? (alt !== '' && Z.zahl(alt) === Z.zahl(f.wert)) : String(alt) === String(f.wert);
   return { gleich, text: gleich ? 'steht schon so in der Akte' : `${alt ? 'bisher: ' + dokWert(f, alt) : 'bisher leer'} · Reiter „${reiter}“` };
 }
@@ -2609,7 +2611,7 @@ function dokStand(a, f) {          // was steht dazu bisher in der Akte?
 function dokKarte(a, nur) {
   const meine = DOK.akte === a.id, art = meine ? DOK.art : '', erg = meine ? DOK.erg : null, n = meine ? DOK.seiten.length : 0;
   const mitKamera = S.status.online || (window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
-  const kacheln = DOK_ARTEN.filter(([k]) => !nur || nur.includes(k)).map(([k, titel, unter]) => `<button type="button" class="dok-art${art === k ? ' an' : ''}" data-act="dokArt" data-art="${k}" aria-pressed="${art === k}"><b>${titel}</b><span>${unter}</span></button>`).join('');
+  const kacheln = DOK_ARTEN.filter(([k]) => (nur ? nur.includes(k) : !(istKapital(a) && k === 'mietvertrag'))).map(([k, titel, unter]) => `<button type="button" class="dok-art${art === k ? ' an' : ''}" data-act="dokArt" data-art="${k}" aria-pressed="${art === k}"><b>${titel.replace(/(?=anmeldung|abmeldung|auszug|mietvertrag)/, '\u00AD')}</b><span>${unter}</span></button>`).join('');
   let unten = '';
   if (erg) {
     const zeilen = erg.felder.map((f) => {
@@ -2617,7 +2619,7 @@ function dokKarte(a, nur) {
       return `<tr class="${st.gleich || !ziel ? 'gleich' : ''}">
         <td class="aw-wahl">${ziel ? `<input type="checkbox" data-dok="${f.k}" ${DOK.wahl.has(f.k) ? 'checked' : ''} ${st.gleich ? 'disabled' : ''} aria-label="${esc(f.label)} übernehmen">` : ''}</td>
         <th scope="row">${esc(f.label)}</th>
-        <td><b>${esc(dokWert(f, f.wert))}</b>${f.geprueft ? ' <span class="aw-ok" title="Kaltmiete, Nebenkosten und Heizkosten ergeben zusammen die Gesamtmiete">geprüft</span>' : ''}</td>
+        <td><b>${esc(dokWert(f, f.wert))}</b>${f.geprueft ? ' <span class="aw-ok" title="' + esc(f.pruef || 'Kaltmiete, Nebenkosten und Heizkosten ergeben zusammen die Gesamtmiete') + '">geprüft</span>' : ''}</td>
         <td class="aw-alt">${esc(st.text)}</td></tr>`;
     }).join('');
     const ziel = `/api/unterlagen/${a.id}/${encodeURIComponent(erg.datei)}`;
@@ -2655,7 +2657,7 @@ function dokKarte(a, nur) {
         <button type="button" class="knopf" data-act="dokWeg">Abbrechen</button>
         ${(S.status.dokumente || {})[dokMuster(a, art)] && !n ? `<button type="button" class="knopf klein" data-act="dokBeispiel">Erfundenes Muster einlesen</button>` : ''}</p></div>`;
   }
-  return `<section class="karte dok" id="dokKarte"><h2>${nur ? 'Handelsregisterauszug und Gewerbeanmeldung einlesen' : 'Unterlagen fotografieren und einlesen'}<span class="hinweis">die Angaben werden erkannt, das PDF liegt danach in der Akte</span></h2>
+  return `<section class="karte dok" id="dokKarte"><h2>${nur ? 'Unterlagen der Gesellschaft einlesen' : 'Unterlagen fotografieren und einlesen'}<span class="hinweis">die Angaben werden erkannt, das PDF liegt danach in der Akte</span></h2>
     <div class="dok-arten">${kacheln}</div>${unten}
     <p class="pruef-fuss">${S.status.test ? 'Die Seiten werden in diesem Browser auf Ihrem eigenen Gerät gelesen und bei der Akte abgelegt. Gespeichert wird auf diesem Gerät und verschlüsselt in der Online-Ablage.'
     : S.status.online ? 'In dieser Online-Vorführung werden die Seiten auf dem Vorführrechner gelesen und abgelegt, im eigenen Büro auf dem eigenen Rechner.'
@@ -2728,7 +2730,8 @@ Object.assign(aktionen, {
       erg = await (await api('POST', '/api/dokument', { akte: a.id, art: DOK.art, verfahren: a.verfahren, dateien: DOK.seiten.map((s) => ({ name: s.name, daten: s.daten })) })).json();
       DOK.seiten.forEach((s) => s.url && URL.revokeObjectURL(s.url));
       Object.assign(DOK, { seiten: [], erg });
-      DOK.wahl = new Set(erg.felder.filter((f) => dokZiel(f) && f.vorwahl !== false && !dokStand(a, f).gleich).map((f) => f.k));
+      const raeumeWeg = hole(a, 'betrieb.raeume') === 'keine';          // Räume laut Akte schon aufgegeben: ein alter Vertrag soll das nicht umstellen
+      DOK.wahl = new Set(erg.felder.filter((f) => dokZiel(f) && f.vorwahl !== false && !dokStand(a, f).gleich && !(raeumeWeg && /^betrieb\.(raeume|miete|vermieter)/.test(dokZiel(f)))).map((f) => f.k));
       await ulHolen(true);
     } catch (err) {
       toast(err.message, true);
@@ -2748,7 +2751,7 @@ Object.assign(aktionen, {
     const gerichtVorher = gerichtFuer(a);
     gewaehlt.forEach((f) => {
       if (f.teile && f.teile.length) return f.teile.forEach(([pfad, wert]) => setze(a, pfad, wert));
-      if (!f.liste) return setze(a, f.pfad, f.wert);
+      if (!f.liste) return setze(a, f.pfad, f.typ === 'ja' ? true : f.wert);
       const l = hole(a, f.liste);
       if (Array.isArray(l)) l.push({ ...f.eintrag });
     });
