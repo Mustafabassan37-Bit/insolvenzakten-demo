@@ -250,6 +250,8 @@ function vertreterFelder(pfad, g, o = {}) {
     ${f('PLZ', 'plz', o.schmal ? 4 : 2)}${f('Ort', 'ort', o.schmal ? 8 : 4)}
     ${/^\s*(postfach|postf\.|post\s?box|p\.?\s?o\.?\s?box|pf\.?\s*\d)/i.test(v.strasse) ? '<div class="f b12"><ul class="pruef-hinweise" style="margin:0"><li>Beim Vertreter steht ein Postfach – bitte dessen Hausanschrift eintragen.</li></ul></div>' : ''}`;
 }
+// Nennt das Schreiben nur die Anschrift des Vertreters, sieht es so aus, als sei sie übersehen worden: sagen, wo sie steht
+const vAnschriftKnopf = (pfad, g) => (vTeile(g).name && vertreterDa(g) ? `<div class="f b12 pruef-recherche"><button class="knopf klein" data-act="vAnschrift" data-pfad="${pfad}">Anschrift des Vertreters übernehmen</button><span>Im Schreiben steht nur die Anschrift des Vertreters (${esc(vTeile(g).name)}). Sie ist unten unter „Vertreten durch“ eingetragen.</span></div>` : '');
 // Art des Antrags: der Umschalter oben auf „Person & Gericht“
 const VERF_TEXT = {
   regel: 'Antrag für natürliche Personen mit Betrieb (Regelinsolvenz). Beim Gläubiger genügt dessen Anschrift.',
@@ -651,6 +653,7 @@ function tabGlaeubiger(a) {
         ${feld('Art', p + 'kategorie', { typ: 'select', opt: Z.GL_KATEGORIEN, ohneLeer: true, b: 3 })}
         ${feld('Straße und Hausnummer (kein Postfach)', p + 'strasse', { b: 6 })}${feld('PLZ', p + 'plz', { b: 2 })}${feld('Ort', p + 'ort', { b: 4 })}
         ${istPostfach(g.strasse) ? '<div class="f b12"><ul class="pruef-hinweise" style="margin:0"><li>Hier steht ein Postfach. Für Antrag und Anschreiben wird die Hausanschrift gebraucht – bitte Straße, Hausnummer und die dazugehörige PLZ eintragen.</li></ul></div>' : ''}
+        ${!glAnschriftDa(g) ? vAnschriftKnopf(`glaeubiger.${i}`, g) : ''}
         ${!glAnschriftDa(g) ? `<div class="f b12 pruef-recherche"><button class="knopf klein haupt" data-act="kiAnschrift" data-pfad="glaeubiger.${i}">Anschrift im Internet suchen</button><span>Übertragen wird nur der Name des Gläubigers. Die gefundene Anschrift wird mit Quelle eingetragen – bitte kurz prüfen.</span></div>` : ''}
         ${feld('E-Mail für Anschreiben', p + 'email', { b: 6, ph: a.verfahren === 'verbraucher' ? 'wird für die Privatinsolvenz gebraucht' : 'falls bekannt' })}
         ${vertreterFelder(`glaeubiger.${i}`, g)}
@@ -1209,6 +1212,7 @@ function pruefAnsicht(a) {
           ${pf('Straße und Hausnummer des Gläubigers (kein Postfach)', 'strasse', { b: 12 })}${pf('PLZ', 'plz', { b: 4 })}${pf('Ort', 'ort', { b: 8 })}
           ${pf('E-Mail für Anschreiben', 'email', { b: 12, ph: 'steht im Schreiben keine, bitte nachtragen' })}
           ${vertreterFelder(`eingang.${i}.vorschlag`, v, { schmal: true, st: true, unsicher: uns.has('vertreter') })}
+          ${!glAnschriftDa(v) ? vAnschriftKnopf(`eingang.${i}.vorschlag`, v) : ''}
           ${S.ki.rechercheAktiv || !glAnschriftDa(v) ? `<div class="f pruef-recherche"><button class="knopf klein" data-act="kiAnschrift" data-pfad="eingang.${i}.vorschlag">Anschrift im Internet suchen</button><span>übertragen wird nur der Name des Gläubigers</span></div>` : ''}
           ${pf('Aktenzeichen des Gläubigers', 'az', { b: 6 })}${pf('Art', 'kategorie', { typ: 'select', opt: Z.GL_KATEGORIEN, ohneLeer: true, b: 6 })}
           ${pf('Forderungsgrund', 'grund', { b: 12 })}
@@ -2074,6 +2078,14 @@ Object.assign(aktionen, {
     } finally { b.disabled = false; }
   },
   // Anschrift eines Glaeubigers im Internet nachschlagen; data-pfad zeigt auf den Glaeubiger oder den Vorschlag
+  vAnschrift(b) {
+    const g = hole(K.wurzel, b.dataset.pfad);
+    if (!g || !vertreterDa(g)) return;
+    const v = vTeile(g);
+    Object.assign(g, { strasse: v.strasse, plz: v.plz, ort: v.ort });
+    K.speichern(); zeichne();
+    toast('Anschrift des Vertreters beim Gläubiger eingetragen.');
+  },
   async kiAnschrift(b) {
     const wurzel = K.wurzel, speichern = K.speichern, pfad = b.dataset.pfad, eintrag = hole(wurzel, pfad), vertr = b.dataset.wer === 'vertreter';
     const ziel = vertr ? Object.assign({}, vTeile(eintrag)) : eintrag;
