@@ -210,7 +210,7 @@ function vAusText(text) {
   const m = /^(\d{5})\s+(\S.*)$/.exec(t[t.length - 1]);
   if (m && t.length > 1) { r.plz = m[1]; r.ort = m[2]; t.pop(); }
   const s = t[t.length - 1];
-  if (t.length > 1 && (/^\s*(postfach|postf\.|post\s?box|p\.?\s?o\.?\s?box)/i.test(s) || /\D\s?\d+\s?[a-zA-Z]?(\s?[-–/]\s?\d+\s?[a-zA-Z]?)?$/.test(s))) r.strasse = t.pop();
+  if (t.length > 1 && (/^\s*(postfach|postbus|postf\.|post\s?box|p\.?\s?o\.?\s?box)/i.test(s) || /\D\s?\d+\s?[a-zA-Z]?(\s?[-–/]\s?\d+\s?[a-zA-Z]?)?$/.test(s))) r.strasse = t.pop();
   r.name = t.join(', ');
   return r;
 }
@@ -223,12 +223,12 @@ function vSetze(g, teile) {
   g.vt = { name: teile.name || '', strasse: teile.strasse || '', plz: teile.plz || '', ort: teile.ort || '' };
   g.vertreter = vText(g.vt);
 }
-const glAnschriftDa = (g) => !!(g.strasse && g.ort) && !/^\s*(postfach|postf\.|post\s?box|p\.?\s?o\.?\s?box|pf\.?\s*\d)/i.test(g.strasse);
+const glAnschriftDa = (g) => !!(g.strasse && g.ort) && !/^\s*(postfach|postbus|postf\.|post\s?box|p\.?\s?o\.?\s?box|pf\.?\s*\d)/i.test(g.strasse);
 // kein Vertreter = in Ordnung; gibt es einen, gehört seine Hausanschrift vollständig dazu
 function vertreterDa(g) {
   const v = vTeile(g);
   if (!(v.name || v.strasse || v.plz || v.ort)) return true;
-  return !!(v.name && v.strasse && v.plz && v.ort) && !/^\s*(postfach|postf\.|post\s?box|p\.?\s?o\.?\s?box|pf\.?\s*\d)/i.test(v.strasse);
+  return !!(v.name && v.strasse && v.plz && v.ort) && !/^\s*(postfach|postbus|postf\.|post\s?box|p\.?\s?o\.?\s?box|pf\.?\s*\d)/i.test(v.strasse);
 }
 // Forderungen der Jobcenter zieht der Inkasso-Service der Bundesagentur für Arbeit ein; im Schreiben steht nur dessen Anschrift („Dienstgebäude“).
 // Beim Einlesen trägt erkennung.py (jobcenter_einzug) sie beim Gläubiger ein, hier dasselbe für Einträge aus der Zeit davor. Einmal je Eintrag:
@@ -263,7 +263,7 @@ function vertreterFelder(pfad, g, o = {}) {
   return `<div class="f b12 vt-kopf">Vertreten durch <span>Inkasso oder Kanzlei – nur ausfüllen, wenn ein Vertreter für den Gläubiger auftritt</span></div>
     ${f('Name des Vertreters', 'name', o.schmal ? 12 : 6)}${f('Straße und Hausnummer (kein Postfach)', 'strasse', o.schmal ? 12 : 6)}
     ${f('PLZ', 'plz', o.schmal ? 4 : 2)}${f('Ort', 'ort', o.schmal ? 8 : 4)}
-    ${/^\s*(postfach|postf\.|post\s?box|p\.?\s?o\.?\s?box|pf\.?\s*\d)/i.test(v.strasse) ? '<div class="f b12"><ul class="pruef-hinweise" style="margin:0"><li>Beim Vertreter steht ein Postfach – bitte dessen Hausanschrift eintragen.</li></ul></div>' : ''}`;
+    ${/^\s*(postfach|postbus|postf\.|post\s?box|p\.?\s?o\.?\s?box|pf\.?\s*\d)/i.test(v.strasse) ? '<div class="f b12"><ul class="pruef-hinweise" style="margin:0"><li>Beim Vertreter steht ein Postfach – bitte dessen Hausanschrift eintragen.</li></ul></div>' : ''}`;
 }
 // Nennt das Schreiben nur die Anschrift des Vertreters, sieht es so aus, als sei sie übersehen worden: sagen, wo sie steht
 const vAnschriftKnopf = (pfad, g) => (vTeile(g).name && vertreterDa(g) ? `<div class="f b12 pruef-recherche"><button class="knopf klein" data-act="vAnschrift" data-pfad="${pfad}">Anschrift des Vertreters übernehmen</button><span>Im Schreiben steht nur die Anschrift des Vertreters (${esc(vTeile(g).name)}). Sie ist unten unter „Vertreten durch“ eingetragen.</span></div>` : '');
@@ -676,17 +676,17 @@ function tabGlaeubiger(a) {
         ${feld('Straße und Hausnummer (kein Postfach)', p + 'strasse', { b: 6 })}${feld('PLZ', p + 'plz', { b: 2 })}${feld('Ort', p + 'ort', { b: 4 })}
         ${istPostfach(g.strasse) ? '<div class="f b12"><ul class="pruef-hinweise" style="margin:0"><li>Hier steht ein Postfach. Für Antrag und Anschreiben wird die Hausanschrift gebraucht – bitte Straße, Hausnummer und die dazugehörige PLZ eintragen.</li></ul></div>' : ''}
         ${!glAnschriftDa(g) ? vAnschriftKnopf(`glaeubiger.${i}`, g) : ''}
-        ${!glAnschriftDa(g) ? `<div class="f b12 pruef-recherche"><button class="knopf klein haupt" data-act="kiAnschrift" data-pfad="glaeubiger.${i}">Anschrift im Internet suchen</button><span>Übertragen wird nur der Name des Gläubigers. Die gefundene Anschrift wird mit Quelle eingetragen – bitte kurz prüfen.</span></div>` : ''}
+        ${!glAnschriftDa(g) ? `<div class="f b12 pruef-recherche"><button class="knopf klein haupt" data-act="kiAnschrift" data-pfad="glaeubiger.${i}">Anschrift im Internet suchen</button><span>Übertragen werden nur Name, Ort und Internetadresse des Gläubigers. Die gefundene Anschrift wird mit Quelle eingetragen – bitte kurz prüfen.</span></div>` : ''}
         ${feld('E-Mail für Anschreiben', p + 'email', { b: 6, ph: a.verfahren === 'verbraucher' ? 'wird für die Privatinsolvenz gebraucht' : 'falls bekannt' })}
         ${vertreterFelder(`glaeubiger.${i}`, g)}
-        ${vTeile(g).name && !vertreterDa(g) ? `<div class="f b12"><button class="knopf klein" data-act="kiAnschrift" data-wer="vertreter" data-pfad="glaeubiger.${i}" title="Übertragen wird nur der Name des Vertreters">Anschrift des Vertreters recherchieren</button></div>` : ''}
+        ${vTeile(g).name && !vertreterDa(g) ? `<div class="f b12"><button class="knopf klein" data-act="kiAnschrift" data-wer="vertreter" data-pfad="glaeubiger.${i}" title="Übertragen werden nur Name, Ort und Internetadresse des Vertreters">Anschrift des Vertreters recherchieren</button></div>` : ''}
         ${feld('Forderungsgrund', p + 'grund', { b: 6, ph: 'z. B. Darlehen vom 01.03.2021' })}${feld('Forderung gesichert durch', p + 'sicherheit', { b: 6, ph: 'z. B. Sicherungsübereignung Pkw' })}
         ${feld('Hauptforderung', p + 'haupt', { typ: 'num', b: 2 })}${feld('Zinsen', p + 'zinsen', { typ: 'num', b: 2 })}${feld('Zinsen berechnet bis', p + 'zinsenBis', { typ: 'date', b: 2 })}
         ${feld('Kosten', p + 'kosten', { typ: 'num', b: 2 })}
         ${feld('Forderung tituliert', p + 'tituliert', { typ: 'check', b: 2, neu: true })}${feld('Nahestehende Person (§ 138)', p + 'nahestehend', { typ: 'check', b: 2 })}
       </div>
       ${briefeKarte(a, g, i)}${verjKarte(g, i)}
-      <p style="margin:12px 0 0;display:flex;flex-wrap:wrap;gap:8px;align-items:center">${g.beleg ? `<a class="knopf klein" href="/api/belege/${a.id}/${encodeURIComponent(g.beleg)}" target="_blank" rel="noopener">Schreiben ansehen</a>` : ''}<button class="knopf klein" data-act="glNeuLesen" data-i="${i}" title="Rechnung oder Schreiben dieses Gläubigers noch einmal hochladen und gründlich lesen lassen">Schreiben neu einlesen</button>${S.ki.rechercheAktiv && glAnschriftDa(g) ? `<button class="knopf klein" data-act="kiAnschrift" data-pfad="glaeubiger.${i}" title="Übertragen wird nur der Name des Gläubigers">Anschrift im Internet nachprüfen</button>` : ''}<span style="flex:1"></span><button class="knopf leer klein" data-act="glWeg" data-i="${i}">Gläubiger entfernen</button></p></div>
+      <p style="margin:12px 0 0;display:flex;flex-wrap:wrap;gap:8px;align-items:center">${g.beleg ? `<a class="knopf klein" href="/api/belege/${a.id}/${encodeURIComponent(g.beleg)}" target="_blank" rel="noopener">Schreiben ansehen</a>` : ''}<button class="knopf klein" data-act="glNeuLesen" data-i="${i}" title="Rechnung oder Schreiben dieses Gläubigers noch einmal hochladen und gründlich lesen lassen">Schreiben neu einlesen</button>${S.ki.rechercheAktiv && glAnschriftDa(g) ? `<button class="knopf klein" data-act="kiAnschrift" data-pfad="glaeubiger.${i}" title="Übertragen werden nur Name, Ort und Internetadresse des Gläubigers">Anschrift im Internet nachprüfen</button>` : ''}<span style="flex:1"></span><button class="knopf leer klein" data-act="glWeg" data-i="${i}">Gläubiger entfernen</button></p></div>
     </details>`;
   }).join('');
   const vorschlaege = `<datalist id="glStamm">${[...stamm().values()].map((x) => `<option value="${esc(x.name)}">${esc(Z.zeile(x.strasse, Z.plzOrt(x)))}</option>`).join('')}</datalist>`;
@@ -695,7 +695,7 @@ function tabGlaeubiger(a) {
       <div><span>Gläubiger</span><b data-out="gl.anzahl">${gl.length}</b></div>
       <div><span>Hauptforderungen</span><b data-out="gl.haupt"></b></div><div><span>Zinsen</span><b data-out="gl.zinsen"></b></div>
       <div><span>Kosten</span><b data-out="gl.kosten"></b></div><div><span>Gesamt</span><b data-out="gl.gesamt"></b></div>
-      <span style="flex:1"></span>${ohne ? `<button class="knopf" data-act="kiAlle" title="Übertragen werden nur die Namen der Gläubiger">${ohne === 1 ? 'Fehlende Anschrift' : `${ohne} fehlende Anschriften`} suchen</button>` : ''}<button class="knopf haupt" data-act="glNeu">＋ Gläubiger</button>
+      <span style="flex:1"></span>${ohne ? `<button class="knopf" data-act="kiAlle" title="Übertragen werden nur Name, Ort und Internetadresse der Gläubiger">${ohne === 1 ? 'Fehlende Anschrift' : `${ohne} fehlende Anschriften`} suchen</button>` : ''}<button class="knopf haupt" data-act="glNeu">＋ Gläubiger</button>
     </div>
     ${suchergebnisKarte(a)}<div class="zeilen">${karten || '<div class="karte leer-hinweis"><b>Noch keine Gläubiger erfasst</b>Schreiben oben einlesen, einzeln anlegen oder unten eine ganze Liste einfügen.</div>'}</div>
     <section class="karte" style="margin-top:16px"><h2>Mehrere Gläubiger auf einmal einfügen<span class="hinweis">eine Zeile je Gläubiger, z. B. aus Excel kopiert</span></h2>
@@ -1116,7 +1116,7 @@ function stamm() {
   return m;
 }
 // Ein Postfach ist keine Anschrift für die Akte (gleiche Regel wie erkennung.ist_postfach)
-const istPostfach = (text) => /^\s*(postfach|postf\.|post\s?box|p\.?\s?o\.?\s?box|pf\.?\s*\d)/i.test(String(text || ''));
+const istPostfach = (text) => /^\s*(postfach|postbus|postf\.|post\s?box|p\.?\s?o\.?\s?box|pf\.?\s*\d)/i.test(String(text || ''));
 // Gehört das Schreiben zu einer Forderung, die schon in der Akte steht? -> { i, punkte, nr }; ab 60 Punkten gilt es als dieselbe, ab 50 wird gefragt
 const ZUSAMMEN = 60, FRAGEN = 50;
 const findeForderung = (a, e) => Z.findeForderung(a.glaeubiger, e.vorschlag, e.brief);
@@ -1348,7 +1348,7 @@ function pruefAnsicht(a) {
           ${pf('E-Mail für Anschreiben', 'email', { b: 12, ph: 'steht im Schreiben keine, bitte nachtragen' })}
           ${vertreterFelder(`eingang.${i}.vorschlag`, v, { schmal: true, st: true, unsicher: uns.has('vertreter') })}
           ${!glAnschriftDa(v) ? vAnschriftKnopf(`eingang.${i}.vorschlag`, v) : ''}
-          ${S.ki.rechercheAktiv || !glAnschriftDa(v) ? `<div class="f pruef-recherche"><button class="knopf klein" data-act="kiAnschrift" data-pfad="eingang.${i}.vorschlag">Anschrift im Internet suchen</button><span>übertragen wird nur der Name des Gläubigers</span></div>` : ''}
+          ${S.ki.rechercheAktiv || !glAnschriftDa(v) ? `<div class="f pruef-recherche"><button class="knopf klein" data-act="kiAnschrift" data-pfad="eingang.${i}.vorschlag">Anschrift im Internet suchen</button><span>übertragen werden nur Name, Ort und Internetadresse des Gläubigers</span></div>` : ''}
           ${pf('Aktenzeichen des Gläubigers', 'az', { b: 6 })}${pf('Art', 'kategorie', { typ: 'select', opt: Z.GL_KATEGORIEN, ohneLeer: true, b: 6 })}
           ${pf('Forderungsgrund', 'grund', { b: 12 })}
           ${pf('Hauptforderung', 'haupt', { typ: 'num', b: 4 })}${pf('Zinsen', 'zinsen', { typ: 'num', b: 4 })}${pf('Kosten', 'kosten', { typ: 'num', b: 4 })}
@@ -2196,7 +2196,7 @@ function kiKarte() {
       <button class="knopf haupt" data-act="kiSchluessel">Schlüssel speichern</button>
       ${k.schluessel ? '<button class="knopf" data-act="kiTest">Verbindung testen</button><button class="knopf leer" data-act="kiSchluesselWeg">Schlüssel löschen</button>' : ''}</div>`;
   const schalterRecherche = `<label class="ki-schalter"><input type="checkbox" id="kiRecherche" ${k.recherche ? 'checked' : ''}>
-      <span><b>Fehlende Anschriften im Internet recherchieren</b>Übertragen wird nur der Name des Gläubigers und, falls bekannt, sein Ort – keine Angaben zum Mandanten.
+      <span><b>Fehlende Anschriften im Internet recherchieren</b>Übertragen werden nur der Name des Gläubigers und, falls bekannt, sein Ort und seine Internetadresse – keine Angaben zum Mandanten.
         Namen von Mandanten werden nie gesucht, Privatpersonen nur nach Rückfrage. Die gefundene Anschrift erscheint mit Quelle als Vorschlag zum Prüfen.
         Gesucht wird immer die Hausanschrift, nie ein Postfach.</span></label>`;
   const schalterLesen = `<label class="ki-schalter"><input type="checkbox" id="kiLesen" ${k.lesen ? 'checked' : ''}>
@@ -2268,17 +2268,17 @@ Object.assign(aktionen, {
   async kiAlle(b) {
     const a = aktuelleAkte(), liste = a.glaeubiger.filter((g) => String(g.name || '').trim() && !glAnschriftDa(g));
     if (!liste.length || !(await kiSucheBereit())) return;
-    if (!confirm(`${liste.length === 1 ? 'Die fehlende Anschrift' : `${liste.length} fehlende Anschriften`} im Internet suchen?\n\nÜbertragen werden nur die Namen der Gläubiger. Das kostet etwa 1 bis 4 Cent je Suche.`)) return;
+    if (!confirm(`${liste.length === 1 ? 'Die fehlende Anschrift' : `${liste.length} fehlende Anschriften`} im Internet suchen?\n\nÜbertragen werden nur Name, Ort und Internetadresse der Gläubiger. Das kostet etwa 1 bis 4 Cent je Suche.`)) return;
     const gefunden = [], offen = [];
     b.disabled = true;
     for (let k = 0; k < liste.length; k++) {
       const g = liste[k], knopf = document.querySelector('[data-act="kiAlle"]');
       if (knopf) { knopf.disabled = true; knopf.textContent = `Suche ${k + 1} von ${liste.length} …`; }
       try {
-        const r = await (await api('POST', '/api/ki/anschrift', { name: String(g.name).trim(), ort: g.ort || '' })).json();
+        const r = await (await api('POST', '/api/ki/anschrift', { name: String(g.name).trim(), ort: g.ort || '', email: g.vertreter ? '' : g.email || '' })).json();
         if (r.rueckfrage) offen.push(`${g.name}: könnte eine Privatperson sein, bitte einzeln suchen`);
         else if (!r.gefunden) offen.push(`${g.name}: ${r.anmerkung || 'nichts Belegtes gefunden'}`);
-        else if (a.glaeubiger.includes(g) && !glAnschriftDa(g)) { Object.assign(g, { strasse: r.strasse, plz: r.plz, ort: r.ort }); gefunden.push(`${g.name}: ${Z.zeile(r.strasse, Z.plzOrt(r))} (${r.quelle.replace(/^https?:\/\/(www\.)?/, '').split('/')[0]})`); }
+        else if (a.glaeubiger.includes(g) && !glAnschriftDa(g)) { Object.assign(g, { strasse: r.strasse, plz: r.plz, ort: r.ort }, r.nameNeu ? { name: r.nameNeu } : {}); gefunden.push(`${g.name}: ${Z.zeile(r.strasse, Z.plzOrt(r))} (${r.quelle.replace(/^https?:\/\/(www\.)?/, '').split('/')[0]})`); }
       } catch (e) { offen.push(`${g.name}: ${e.message}`); }
     }
     S.suchergebnis = { akte: a.id, gefunden, offen };
@@ -2293,7 +2293,7 @@ Object.assign(aktionen, {
     const name = String((ziel && ziel.name) || '').trim();
     if (!name) return toast(vertr ? 'Bitte zuerst den Namen des Vertreters eintragen.' : 'Bitte zuerst den Namen des Gläubigers eintragen.', true);
     if (!(await kiSucheBereit())) return;
-    const frage = { name, ort: ziel.strasse ? '' : (ziel.ort || '') }, beschriftung = b.textContent;
+    const frage = { name, ort: ziel.strasse ? '' : (ziel.ort || ''), email: vertr || !eintrag.vertreter ? eintrag.email || '' : '' }, beschriftung = b.textContent;
     b.disabled = true; b.textContent = 'Suche läuft …';
     try {
       let r = await (await api('POST', '/api/ki/anschrift', frage)).json();
@@ -2305,7 +2305,7 @@ Object.assign(aktionen, {
       if (hole(wurzel, pfad) !== eintrag) return;          // inzwischen entfernt oder umsortiert
       const neu = Z.zeile(r.strasse, Z.plzOrt(r)), bisher = Z.zeile(ziel.strasse, Z.plzOrt(ziel));
       if (bisher && bisher !== neu && !confirm(`Bisher eingetragen:\n${bisher}\n\nGefunden auf ${r.quelle}:\n${neu}\n\nDie Anschrift ersetzen?`)) return;
-      Object.assign(ziel, { strasse: r.strasse, plz: r.plz, ort: r.ort });
+      Object.assign(ziel, { strasse: r.strasse, plz: r.plz, ort: r.ort }, r.nameNeu ? { name: r.nameNeu } : {});
       if (vertr) vSetze(eintrag, ziel);
       const pm = vertr ? null : /^eingang\.(\d+)\.vorschlag$/.exec(pfad);
       if (pm) {
