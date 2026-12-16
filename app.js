@@ -2304,7 +2304,7 @@ Object.assign(aktionen, {
       if (!r.gefunden) return toast('Keine belegte Anschrift gefunden. ' + (r.anmerkung || ''), true);
       if (hole(wurzel, pfad) !== eintrag) return;          // inzwischen entfernt oder umsortiert
       const neu = Z.zeile(r.strasse, Z.plzOrt(r)), bisher = Z.zeile(ziel.strasse, Z.plzOrt(ziel));
-      if (bisher && bisher !== neu && !confirm(`Bisher eingetragen:\n${bisher}\n\nGefunden auf ${r.quelle}:\n${neu}\n\nDie Anschrift ersetzen?`)) return;
+      if (ziel.strasse && bisher !== neu && !confirm(`Bisher eingetragen:\n${bisher}\n\nGefunden auf ${r.quelle}:\n${neu}\n\nDie Anschrift ersetzen?`)) return;
       Object.assign(ziel, { strasse: r.strasse, plz: r.plz, ort: r.ort }, r.nameNeu ? { name: r.nameNeu } : {});
       if (vertr) vSetze(eintrag, ziel);
       const pm = vertr ? null : /^eingang\.(\d+)\.vorschlag$/.exec(pfad);
