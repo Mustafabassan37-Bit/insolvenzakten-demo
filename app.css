@@ -427,6 +427,10 @@ table.aw-tab thead th { padding-top: 7px; padding-bottom: 7px; }
 .dok-sammeln h3 { margin: 0 0 10px; font-size: 15px; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 .dok-sammeln h3 .hinweis { font-weight: 400; font-size: 12.5px; color: var(--leise); }
 .abwurf.dokfeld::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230b6e69' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 3h7l4 4v11a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z'/%3E%3Cpath d='M15 3v4h4M9.5 12h6M9.5 15.5h6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: center; background-size: 24px; }
+.dok-hier { display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; margin: 0 0 16px; }
+.dok-hier .klein { color: var(--leise); font-size: 12.5px; }
+.dok-hier.offen { display: block; padding-bottom: 14px; border-bottom: 1px solid var(--rand); }
+.dok-hier.offen .dok-sammeln, .dok-hier.offen .aw-ergebnis { margin-top: 0; padding-top: 0; border-top: 0; }
 .dok-seiten { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 6px; }
 .dok-seiten li { display: flex; align-items: center; gap: 12px; padding: 6px 10px 6px 6px; border: 1px solid var(--rand); border-radius: 8px; background: #fff; }
 .dok-seiten li > div { flex: 1; min-width: 0; display: flex; flex-direction: column; }

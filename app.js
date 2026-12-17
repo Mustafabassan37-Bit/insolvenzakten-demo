@@ -733,9 +733,9 @@ function tabVermoegen() {
   karte('Abschluss', raster(feld('Vermögen ist vollständig erfasst (übrige Vermögensarten mit „Nein“ ankreuzen)', 'vermoegen.vollstaendig', { typ: 'check', b: 12 })));
 }
 
-function tabEinkommen() {
+function tabEinkommen(a) {
   const u = 'einkommen.arbeit.';
-  return karte('Arbeitseinkommen', raster(
+  return karte('Arbeitseinkommen', dokHier(a, 'lohnnachweis') + raster(
     feld('Berufliche Tätigkeit', u + 'taetigkeit', { b: 4 }), feld('Arbeitgeber (Name / Firma)', u + 'firma', { b: 4 }), feld('Personal-Nr.', u + 'personalnr', { b: 4 }),
     feld('Straße', u + 'strasse', { b: 4 }), feld('Hausnr.', u + 'hausnr', { b: 2 }), feld('PLZ', u + 'plz', { b: 2 }), feld('Ort', u + 'ort', { b: 4 }),
     feld('Netto monatlich', u + 'netto', { typ: 'num', b: 2 }), feld('Brutto monatlich', u + 'brutto', { typ: 'num', b: 2 }), feld('Zulagen mtl.', u + 'zulagen', { typ: 'num', b: 2 }),
@@ -751,7 +751,7 @@ function tabEinkommen() {
     { k: 'einnahmen', label: 'Eigene Einnahmen', typ: 'select', opt: [['nein', 'nein'], ['ja', 'ja'], ['unbekannt', 'nicht bekannt']] }, { k: 'einnahmenBetrag', label: 'netto mtl.', typ: 'num' }],
   { name: '', geb: '', verhaeltnis: 'Kind', art: 'natural', betrag: '', einnahmen: 'nein', einnahmenBetrag: '', anschrift: '' }, 'Angehörigen') +
     `<div class="raster" style="margin-top:14px">${feld('Keine unterhaltsberechtigten Personen', 'unterhaltKeine', { typ: 'check', b: 12 })}</div>`) +
-  karte('Wohnkosten', raster(
+  karte('Wohnkosten', dokHier(a, 'mietvertrag') + raster(
     feld('Wohnfläche in qm', 'wohnen.qm', { b: 2 }), feld('Zimmer', 'wohnen.zimmer', { b: 2 }), feld('Personen im Haushalt', 'wohnen.personen', { b: 2 }),
     feld('Kaltmiete mtl.', 'wohnen.kalt', { typ: 'num', b: 2 }), feld('Heizkosten mtl.', 'wohnen.heizung', { typ: 'num', b: 2 }), feld('Übrige Nebenkosten mtl.', 'wohnen.neben', { typ: 'num', b: 2 }),
     feld('Antragsteller zahlt selbst mtl.', 'wohnen.selbst', { typ: 'num', b: 3 }), feld('Mitbewohner zahlen mtl.', 'wohnen.mitbewohner', { typ: 'num', b: 3 }))) +
@@ -2777,7 +2777,7 @@ app.addEventListener('keydown', (e) => {
 // dann zusammen gelesen und als ein PDF bei der Akte abgelegt. Die erkannten Angaben bleiben als Vorschlag stehen,
 // bis der Berater sie uebernimmt oder schliesst.
 const DOK_ARTEN = [
-  ['mietvertrag', 'Mietvertrag', 'mehrere Seiten', 'Alle Seiten des Vertrags der Reihe nach aufnehmen. Erkannt werden Kaltmiete, Nebenkosten, Heizkosten, Wohnfläche und Mietbeginn.'],
+  ['mietvertrag', 'Mietvertrag', 'mehrere Seiten', 'Alle Seiten des Vertrags der Reihe nach aufnehmen. Erkannt werden Kaltmiete, Nebenkosten, Heizkosten, Gesamtmiete, Wohnfläche, Zimmer und Personen.'],
   ['kfzschein', 'Kfz-Schein', 'Zulassungsbescheinigung Teil I', 'Die aufgeklappte Innenseite aufnehmen. Erkannt werden Kennzeichen, Marke, Erstzulassung und Fahrzeug-Identnummer.'],
   ['gewerbeanmeldung', 'Gewerbeanmeldung', '2 Seiten', 'Beide Seiten der Anmeldung aufnehmen. Erkannt werden Betrieb, Betriebsstätte, Tätigkeit und Beginn.'],
   ['gewerbeabmeldung', 'Gewerbeabmeldung', '2 Seiten', 'Beide Seiten der Abmeldung aufnehmen. Erkannt werden Betrieb, Betriebsstätte, Tätigkeit und das Datum der Aufgabe.'],
@@ -2821,10 +2821,9 @@ function dokStand(a, f) {          // was steht dazu bisher in der Akte?
   return { gleich, text: gleich ? 'steht schon so in der Akte' : `${alt ? 'bisher: ' + dokWert(f, alt) : 'bisher leer'} · Reiter „${reiter}“` };
 }
 
-function dokKarte(a, nur) {
+function dokUnten(a) {
   const meine = DOK.akte === a.id, art = meine ? DOK.art : '', erg = meine ? DOK.erg : null, n = meine ? DOK.seiten.length : 0;
   const mitKamera = S.status.online || (window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
-  const kacheln = DOK_ARTEN.filter(([k]) => (nur ? nur.includes(k) : !(istKapital(a) && k === 'mietvertrag'))).map(([k, titel, unter]) => `<button type="button" class="dok-art${art === k ? ' an' : ''}" data-act="dokArt" data-art="${k}" aria-pressed="${art === k}"><b>${titel.replace(/(?=anmeldung|abmeldung|auszug|mietvertrag)/, '\u00AD')}</b><span>${unter}</span></button>`).join('');
   let unten = '';
   if (erg) {
     const zeilen = erg.felder.map((f) => {
@@ -2833,7 +2832,7 @@ function dokKarte(a, nur) {
         <td class="aw-wahl">${ziel ? `<input type="checkbox" data-dok="${f.k}" ${DOK.wahl.has(f.k) ? 'checked' : ''} ${st.gleich ? 'disabled' : ''} aria-label="${esc(f.label)} übernehmen">` : ''}</td>
         <th scope="row">${esc(f.label)}</th>
         <td><b>${esc(dokWert(f, f.wert))}</b>${f.geprueft ? ' <span class="aw-ok" title="' + esc(f.pruef || 'Kaltmiete, Nebenkosten und Heizkosten ergeben zusammen die Gesamtmiete') + '">geprüft</span>' : ''}</td>
-        <td class="aw-alt">${esc(st.text)}</td></tr>`;
+        <td class="aw-alt">${esc(st.text)}${f.dazu && !st.gleich ? '<br>' + esc(f.dazu) : ''}</td></tr>`;
     }).join('');
     const ziel = `/api/unterlagen/${a.id}/${encodeURIComponent(erg.datei)}`;
     unten = `<div class="aw-ergebnis" id="dokErgebnis">
@@ -2870,11 +2869,26 @@ function dokKarte(a, nur) {
         <button type="button" class="knopf" data-act="dokWeg">Abbrechen</button>
         ${(S.status.dokumente || {})[dokMuster(a, art)] && !n ? `<button type="button" class="knopf klein" data-act="dokBeispiel">Erfundenes Muster einlesen</button>` : ''}</p></div>`;
   }
-  return `<section class="karte dok" id="dokKarte"><h2>${nur ? 'Unterlagen der Gesellschaft einlesen' : 'Unterlagen fotografieren und einlesen'}<span class="hinweis">die Angaben werden erkannt, das PDF liegt danach in der Akte</span></h2>
-    <div class="dok-arten">${kacheln}</div>${unten}
-    <p class="pruef-fuss">${S.status.test ? 'Die Seiten werden in diesem Browser auf Ihrem eigenen Gerät gelesen und bei der Akte abgelegt. Gespeichert wird auf diesem Gerät und verschlüsselt in der Online-Ablage.'
+  return unten;
+}
+const dokFuss = () => `<p class="pruef-fuss">${S.status.test ? 'Die Seiten werden in diesem Browser auf Ihrem eigenen Gerät gelesen und bei der Akte abgelegt. Gespeichert wird auf diesem Gerät und verschlüsselt in der Online-Ablage.'
     : S.status.online ? 'In dieser Online-Vorführung werden die Seiten auf dem Vorführrechner gelesen und abgelegt, im eigenen Büro auf dem eigenen Rechner.'
-    : 'Die Seiten werden auf diesem Rechner gelesen und bei der Akte abgelegt, nichts wird ins Internet übertragen.'}</p></section>`;
+    : 'Die Seiten werden auf diesem Rechner gelesen und bei der Akte abgelegt, nichts wird ins Internet übertragen.'}</p>`;
+
+function dokKarte(a, nur) {
+  const art = DOK.akte === a.id ? DOK.art : '';
+  const kacheln = DOK_ARTEN.filter(([k]) => (nur ? nur.includes(k) : !(istKapital(a) && k === 'mietvertrag'))).map(([k, titel, unter]) => `<button type="button" class="dok-art${art === k ? ' an' : ''}" data-act="dokArt" data-art="${k}" aria-pressed="${art === k}"><b>${titel.replace(/(?=anmeldung|abmeldung|auszug|mietvertrag)/, '\u00AD')}</b><span>${unter}</span></button>`).join('');
+  return `<section class="karte dok" id="dokKarte"><h2>${nur ? 'Unterlagen der Gesellschaft einlesen' : 'Unterlagen fotografieren und einlesen'}<span class="hinweis">die Angaben werden erkannt, das PDF liegt danach in der Akte</span></h2>
+    <div class="dok-arten">${kacheln}</div>${dokUnten(a)}
+    ${dokFuss()}</section>`;
+}
+
+// Einlesen direkt bei den Feldern, die sich daraus füllen (Reiter „Einkommen“): erst ein Knopf, nach dem Antippen das Aufnahmefeld
+function dokHier(a, art) {
+  const titel = dokArt(art)[1];
+  if (DOK.akte === a.id && DOK.art === art) return `<div class="dok-hier offen" id="dokKarte">${dokUnten(a)}${dokFuss()}</div>`;
+  return `<div class="dok-hier"><button type="button" class="knopf" data-act="dokArt" data-art="${art}">${titel} einlesen</button>
+    <span class="klein">Foto, Scan oder PDF – die Felder werden daraus vorgeschlagen.</span></div>`;
 }
 
 async function dokSeitenDazu(dateien) {
