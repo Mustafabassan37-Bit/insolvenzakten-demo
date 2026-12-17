@@ -2849,7 +2849,7 @@ function dokUnten(a) {
         <button type="button" class="knopf" data-act="dokWeg">${erg.felder.length ? 'Nichts übernehmen' : 'Schließen'}</button>
         ${erg.felder.length ? '<span class="klein">Bitte die Angaben mit der Unterlage vergleichen – übernommen wird nur, was angehakt ist.</span>' : ''}`}</p></div>`;
   } else if (art && DOK.laeuft && DOK.liest) {
-    unten = `<div class="dok-sammeln" id="dokSammeln"><p class="dok-liest"><b>${esc(DOK.liest)}</b> wird gelesen – die Angaben stehen gleich hier.</p></div>`;
+    unten = `<div class="dok-sammeln" id="dokSammeln"><p class="dok-liest"><b>${esc(DOK.liest)}</b> wird gelesen – das dauert etwa eine Minute, bei Handschrift auch etwas länger. Bitte diese Seite so lange offen lassen; die Angaben erscheinen dann von selbst hier.</p></div>`;
   } else if (art) {
     const [, titel, , erklaerungAllg] = dokArt(art), soll = DOK_SOLL[art];
     const erklaerung = (istKapital(a) && DOK_KAPITAL[art]) || erklaerungAllg;
@@ -2946,12 +2946,13 @@ async function dokLiesAusAkte(a, art, da, vonSelbst) {
   if (DOK.laeuft) return;
   dokLeeren();
   Object.assign(DOK, { akte: a.id, art, laeuft: true, liest: da.name });
-  const hier = () => aktuelleAkte() === a && ['einkommen', 'unterlagen'].includes(location.hash.split('/')[3]);
+  const hier = () => (aktuelleAkte() || {}).id === a.id && ['einkommen', 'unterlagen'].includes(location.hash.split('/')[3]);
   if (hier()) zeichne();
   let erg = null, fehler = '';
   try {
     erg = await (await api('POST', '/api/dokument', { akte: a.id, art, verfahren: a.verfahren, ausAkte: da.dateien, suchen: da.suchen })).json();
   } catch (err) { fehler = err.message; }
+  a = S.akten.find((x) => x.id === a.id) || a;          // waehrenddessen neu geladen (anderes Geraet): in den aktuellen Stand eintragen
   Object.assign(DOK, { laeuft: false, liest: '' });
   if (fehler || !(erg.ausAkte || []).length || (vonSelbst && da.suchen && !erg.felder.length)) {          // nichts gefunden: von selbst nicht noch einmal versuchen
     dokLeeren();
@@ -3051,7 +3052,8 @@ Object.assign(aktionen, {
     if (i > 0 && DOK.seiten[i]) { [DOK.seiten[i - 1], DOK.seiten[i]] = [DOK.seiten[i], DOK.seiten[i - 1]]; zeichne(); }
   },
   async dokLesen(b) {
-    const a = aktuelleAkte(), n = DOK.seiten.length;
+    let a = aktuelleAkte();
+    const n = DOK.seiten.length;
     if (!a || DOK.akte !== a.id || !n || DOK.laeuft) return;
     DOK.laeuft = true;
     b.disabled = true;
@@ -3059,6 +3061,7 @@ Object.assign(aktionen, {
     let erg = null, direkt = false;
     try {
       erg = await (await api('POST', '/api/dokument', { akte: a.id, art: DOK.art, verfahren: a.verfahren, dateien: DOK.seiten.map((s) => ({ name: s.name, daten: s.daten })) })).json();
+      a = S.akten.find((x) => x.id === a.id) || a;          // waehrenddessen neu geladen: in den aktuellen Stand eintragen
       DOK.seiten.forEach((s) => s.url && URL.revokeObjectURL(s.url));
       dokGelesen(a, erg.art, [erg.datei], !erg.sicher);
       direkt = dokErgebnis(a, erg);
@@ -3067,7 +3070,7 @@ Object.assign(aktionen, {
     } catch (err) {
       toast(err.message, true);
     } finally { DOK.laeuft = false; }
-    if (aktuelleAkte() === a && document.getElementById('dokKarte')) zeichne();
+    if ((aktuelleAkte() || {}).id === a.id && document.getElementById('dokKarte')) zeichne();
     if (erg) {
       if (!direkt) toast(erg.felder.length ? `${erg.titel} abgelegt, ${erg.felder.length} Angaben erkannt – bitte prüfen und übernehmen.` : `${erg.titel} abgelegt. Angaben wurden nicht erkannt.`);
       const el = document.getElementById('dokErgebnis');
