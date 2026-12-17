@@ -801,6 +801,7 @@ function ansichtAkte(a, tab) {
     (tab === 'person' ? `<p style="text-align:right"><button class="knopf leer" data-act="akteWeg">Akte löschen</button></p>` : ''), a, tab);
   ausgaben();
   if (tab === 'unterlagen') ulGesehen(a);
+  if (tab === 'unterlagen' || tab === 'einkommen') dokVonSelbst(a);
   if (tab === 'person' && gerichtFuer(a) && (!a.gericht.amtlich || a.gericht.amtlich.fuer !== gerichtFuer(a))) gerichtSuchen(a);
   if (tab === 'glaeubiger' && a.eingang.length) pruefZeige('name');
 }
@@ -2203,6 +2204,7 @@ function kiKarte() {
       <span><b>Schreiben zusätzlich von der KI lesen lassen</b>Die KI liest jedes eingescannte Schreiben selbst und erkennt Gläubiger, Anschrift, Vertreter, Aktenzeichen und Beträge
         deutlich zuverlässiger als die Texterkennung ${fern ? 'im Browser' : 'des Programms'} – auch bei schrägen Scans, Kleingedrucktem und ungewohnten Layouts. Abweichungen zur eigenen Erkennung werden markiert.
         <em>Dabei wird das vollständige Schreiben an Anthropic übertragen – mit Name, Anschrift und Schulden des Mandanten.</em>
+        Ebenso liest die KI Mietverträge, die das Programm nicht selbst lesen kann, etwa mit der Hand ausgefüllte Vordrucke.
         Nur einschalten, wenn ein Vertrag zur Auftragsverarbeitung mit Anthropic besteht und es mit Ihrer Verschwiegenheitspflicht vereinbar ist.</span></label>`;
   if (fern) return `<section class="karte" id="kiKarte"><h2>KI-Unterstützung<span class="hinweis">freiwillig · für Anschriften und das Lesen von Schreiben</span></h2>
     <p class="ki-text">Mit einem eigenen API-Schlüssel von Anthropic (console.anthropic.com) schlägt das Programm fehlende Anschriften von Gläubigern im Internet nach
@@ -2227,7 +2229,7 @@ async function kiSetze(aenderung) {
 }
 function kiSchalter(t) {
   const lesen = t.id === 'kiLesen';
-  if (lesen && t.checked && !confirm('Schreiben von der KI lesen lassen?\n\nAb jetzt wird jedes eingelesene Schreiben vollständig an Anthropic übertragen – '
+  if (lesen && t.checked && !confirm('Schreiben von der KI lesen lassen?\n\nAb jetzt wird jedes eingelesene Schreiben – und jeder Mietvertrag, den das Programm nicht selbst lesen kann – vollständig an Anthropic übertragen, '
     + 'mit Name, Anschrift und Schulden des Mandanten.\n\nBitte nur bestätigen, wenn ein Vertrag zur Auftragsverarbeitung besteht und '
     + 'Ihre Verschwiegenheitspflicht das zulässt.')) { t.checked = false; return; }
   const an = t.checked;
@@ -2790,7 +2792,7 @@ const DOK_SOLL = { gewerbeanmeldung: 2, gewerbeabmeldung: 2 };
 const DOK_MAX = 40;
 const DOK_KLAR = { unter8: 'weniger als 8 Jahre', ab8: '8 Jahre und mehr', vorhanden: 'vorhanden', keine: 'nicht mehr vorhanden', miete: 'angemietet', pacht: 'gepachtet' };
 const DOK_REITER = { person: 'Person & Gericht', firma: 'Person & Gericht', insolvenz: 'Insolvenz & Betrieb', betrieb: 'Insolvenz & Betrieb', vermoegen: 'Vermögen', einkommen: 'Einkommen', wohnen: 'Einkommen' };
-const DOK = { akte: null, art: '', seiten: [], erg: null, wahl: new Set(), laeuft: false };
+const DOK = { akte: null, art: '', seiten: [], erg: null, wahl: new Set(), laeuft: false, vorher: null, liest: '' };
 const dokArt = (k) => DOK_ARTEN.find((x) => x[0] === k);
 // Wohin eine erkannte Angabe geht: ein Feld (pfad), ein Listeneintrag (liste) oder mehrere Felder auf einmal (teile, z. B. Straße, PLZ, Ort)
 const dokZiel = (f) => f.pfad || f.liste || (f.teile && f.teile.length ? f.teile[0][0] : '');
@@ -2800,7 +2802,7 @@ const dokSeitenText = (n) => (n === 1 ? 'eine Seite' : n + ' Seiten');
 const dokMuster = (a, art) => (istKapital(a) && (S.status.dokumente || {})[art + 'gmbh'] ? art + 'gmbh' : art);
 function dokLeeren() {
   DOK.seiten.forEach((s) => s.url && URL.revokeObjectURL(s.url));
-  Object.assign(DOK, { akte: null, art: '', seiten: [], erg: null });
+  Object.assign(DOK, { akte: null, art: '', seiten: [], erg: null, vorher: null });
   DOK.wahl.clear();
 }
 const dokWert = (f, wert) => (f.typ === 'datum' ? Z.datum(wert) : (f.typ === 'betrag' ? wert + ' €' : (DOK_KLAR[wert] || wert)));
@@ -2838,11 +2840,16 @@ function dokUnten(a) {
     unten = `<div class="aw-ergebnis" id="dokErgebnis">
       <h3>${esc(erg.titel)}${erg.felder.length ? ' – erkannte Angaben' : ''}<span class="hinweis">${dokSeitenText(erg.seiten)} gelesen</span></h3>
       <p class="dok-abgelegt"><span class="ul-art pdf">PDF</span> Die Unterlage liegt bei der Akte: <a href="${ziel}" target="_blank" rel="noopener"><b>${esc(erg.name)}</b></a> (${dokSeitenText(erg.seiten)})</p>
+      ${DOK.vorher ? `<div class="dok-fertig"><b>In die Akte eingetragen:</b> ${esc(DOK.vorher.map((v) => v.label).join(', '))}. Bitte kurz mit der Unterlage vergleichen.</div>` : ''}
       ${erg.hinweise.map((h) => `<div class="hinweisbox">${esc(h)}</div>`).join('')}
       ${erg.felder.length ? `<table class="liste aw-tab"><thead><tr><th></th><th>Angabe</th><th>In der Unterlage</th><th>In der Akte</th></tr></thead><tbody>${zeilen}</tbody></table>` : ''}
-      <p class="aw-knoepfe">${erg.felder.some(dokZiel) ? '<button type="button" class="knopf haupt" data-act="dokNimm">Ausgewählte Angaben übernehmen</button>' : ''}
+      <p class="aw-knoepfe">${DOK.vorher ? `<button type="button" class="knopf haupt" data-act="dokWeg">Fertig</button>
+        ${erg.felder.some((f) => dokZiel(f) && !dokStand(a, f).gleich) ? '<button type="button" class="knopf" data-act="dokNimm">Angehakte Angaben auch übernehmen</button>' : ''}
+        <button type="button" class="knopf leer" data-act="dokZurueck">Rückgängig</button>` : `${erg.felder.some(dokZiel) ? '<button type="button" class="knopf haupt" data-act="dokNimm">Ausgewählte Angaben übernehmen</button>' : ''}
         <button type="button" class="knopf" data-act="dokWeg">${erg.felder.length ? 'Nichts übernehmen' : 'Schließen'}</button>
-        ${erg.felder.length ? '<span class="klein">Bitte die Angaben mit der Unterlage vergleichen – übernommen wird nur, was angehakt ist.</span>' : ''}</p></div>`;
+        ${erg.felder.length ? '<span class="klein">Bitte die Angaben mit der Unterlage vergleichen – übernommen wird nur, was angehakt ist.</span>' : ''}`}</p></div>`;
+  } else if (art && DOK.laeuft && DOK.liest) {
+    unten = `<div class="dok-sammeln" id="dokSammeln"><p class="dok-liest"><b>${esc(DOK.liest)}</b> wird gelesen – die Angaben stehen gleich hier.</p></div>`;
   } else if (art) {
     const [, titel, , erklaerungAllg] = dokArt(art), soll = DOK_SOLL[art];
     const erklaerung = (istKapital(a) && DOK_KAPITAL[art]) || erklaerungAllg;
@@ -2873,7 +2880,7 @@ function dokUnten(a) {
 }
 const dokFuss = () => `<p class="pruef-fuss">${S.status.test ? 'Die Seiten werden in diesem Browser auf Ihrem eigenen Gerät gelesen und bei der Akte abgelegt. Gespeichert wird auf diesem Gerät und verschlüsselt in der Online-Ablage.'
     : S.status.online ? 'In dieser Online-Vorführung werden die Seiten auf dem Vorführrechner gelesen und abgelegt, im eigenen Büro auf dem eigenen Rechner.'
-    : 'Die Seiten werden auf diesem Rechner gelesen und bei der Akte abgelegt, nichts wird ins Internet übertragen.'}</p>`;
+    : 'Die Seiten werden auf diesem Rechner gelesen und bei der Akte abgelegt, ' + (S.ki.lesenAktiv ? 'nichts davon wird ins Internet übertragen – <b>ausgenommen Mietverträge:</b> Kann das Programm einen Vertrag nicht vollständig lesen (z. B. Handschrift), liest ihn die eingeschaltete KI; dafür wird er an Anthropic übertragen.' : 'nichts wird ins Internet übertragen.')}</p>`;
 
 function dokKarte(a, nur) {
   const art = DOK.akte === a.id ? DOK.art : '';
@@ -2883,12 +2890,94 @@ function dokKarte(a, nur) {
     ${dokFuss()}</section>`;
 }
 
-// Einlesen direkt bei den Feldern, die sich daraus füllen (Reiter „Einkommen“): erst ein Knopf, nach dem Antippen das Aufnahmefeld
+// Einlesen direkt bei den Feldern, die sich daraus füllen (Reiter „Einkommen“). Liegt die Unterlage schon bei der Akte,
+// wird sie von dort gelesen (dokVonSelbst); sonst erst ein Knopf, nach dem Antippen das Aufnahmefeld.
 function dokHier(a, art) {
-  const titel = dokArt(art)[1];
-  if (DOK.akte === a.id && DOK.art === art) return `<div class="dok-hier offen" id="dokKarte">${dokUnten(a)}${dokFuss()}</div>`;
+  const titel = dokArt(art)[1], da = dokInAkte(a, art);
+  if (DOK.akte === a.id && DOK.art === art) return `<div class="dok-hier offen" id="dokKarte">${dokUnten(a)}${DOK.erg ? '' : dokFuss()}</div>`;
+  if (da && !da.suchen) {
+    return `<div class="dok-hier"><button type="button" class="knopf" data-act="dokAusAkte" data-art="${art}">${titel} aus der Akte einlesen</button>
+      <button type="button" class="knopf leer" data-act="dokArt" data-art="${art}">Andere Datei wählen</button><span class="klein">In der Akte liegt „${esc(da.name)}“.</span></div>`;
+  }
   return `<div class="dok-hier"><button type="button" class="knopf" data-act="dokArt" data-art="${art}">${titel} einlesen</button>
-    <span class="klein">Foto, Scan oder PDF – die Felder werden daraus vorgeschlagen.</span></div>`;
+    <span class="klein">Foto, Scan oder PDF – die Felder werden daraus ausgefüllt.</span></div>`;
+}
+
+// Mietvertrag und Lohnnachweis: Was hochgeladen ist, wird gleich gelesen und in die leeren Felder eingetragen. Steht dort schon
+// etwas anderes, wird nichts überschrieben, sondern wie bei den übrigen Unterlagen vorgeschlagen.
+const DOK_DIREKT = {
+  mietvertrag: { name: /miet/i, nicht: /gewerb|gesch(ä|ae)ft|pacht|r(ü|ue)ckst|neben|betriebskost|k(ü|ue)ndig|mahn/i, punkt: /mietvertrag/i, felder: ['kalt', 'neben', 'heizung', 'qm', 'zimmer'].map((k) => 'wohnen.' + k), alle: true },
+  lohnnachweis: { name: /lohn|gehalt|verdienst|entgelt/i, nicht: /pf(ä|ae)nd|steuerbesch|krank/i, punkt: /gehalt|lohn/i, felder: ['firma', 'netto', 'brutto'].map((k) => 'einkommen.arbeit.' + k), alle: false },
+};
+// Welche Dateien der Akte sind der Mietvertrag / Lohnnachweis? -> { dateien, name, suchen } oder null. suchen: erst der Inhalt zeigt es.
+function dokInAkte(a, art) {
+  const w = DOK_DIREKT[art], u = ulVon(a), alle = u.dateien || [], neueste = (l) => l[l.length - 1];
+  if (!w || !alle.length) return null;
+  const buero = neueste(alle.filter((d) => d.art === art));
+  if (buero) return { dateien: [buero.datei], name: buero.name, suchen: false };
+  const vomMandanten = alle.filter((d) => !d.buero);
+  const foto = (d) => !/\.pdf$/i.test(d.datei);
+  const benannt = vomMandanten.filter((d) => w.name.test(d.name) && !w.nicht.test(d.name));
+  if (benannt.length) {
+    const letzte = neueste(benannt), seiten = w.alle && foto(letzte) ? benannt.filter((d) => foto(d) && d.token === letzte.token) : [letzte];
+    return { dateien: seiten.map((d) => d.datei), name: letzte.name, suchen: false };
+  }
+  for (const anf of (u.anforderungen || []).slice().reverse()) {          // nach genau dieser Unterlage gefragt
+    const dazu = vomMandanten.filter((d) => d.token === anf.token);
+    if (!dazu.length || !(anf.punkte || []).some((p) => w.punkt.test(p))) continue;
+    const pdf = dazu.filter((d) => !foto(d));
+    if (anf.punkte.length === 1 && (pdf.length === 1 && dazu.length === 1 || (w.alle && !pdf.length))) return { dateien: dazu.map((d) => d.datei), name: neueste(dazu).name, suchen: false };
+    return { dateien: dazu.slice(-DOK_MAX).map((d) => d.datei), name: 'Unterlagen vom Mandanten', suchen: true };
+  }
+  return null;
+}
+// gemerkt wird, was schon gelesen ist – 'leer', wenn nichts zu erkennen war und die KI aus war: dann lohnt mit KI ein neuer Versuch
+const dokGelesen = (a, art, dateien, leer) => { a.gelesen = a.gelesen || {}; dateien.forEach((d) => { a.gelesen[art + ':' + d] = leer && !S.ki.lesenAktiv ? 'leer' : 1; }); };
+const dokOffen = (a, art, d) => { const g = (a.gelesen || {})[art + ':' + d]; return !g || (g === 'leer' && art === 'mietvertrag' && S.ki.lesenAktiv); };
+async function dokVonSelbst(a) {
+  if (DOK.laeuft || (DOK.akte === a.id && DOK.art)) return;
+  for (const art of Object.keys(DOK_DIREKT)) {
+    if (istKapital(a) || DOK_DIREKT[art].felder.some((pfad) => String(hole(a, pfad) || '').trim())) continue;
+    const da = dokInAkte(a, art);
+    if (da && da.dateien.some((d) => dokOffen(a, art, d))) return dokLiesAusAkte(a, art, da, true);
+  }
+}
+async function dokLiesAusAkte(a, art, da, vonSelbst) {
+  if (DOK.laeuft) return;
+  dokLeeren();
+  Object.assign(DOK, { akte: a.id, art, laeuft: true, liest: da.name });
+  const hier = () => aktuelleAkte() === a && ['einkommen', 'unterlagen'].includes(location.hash.split('/')[3]);
+  if (hier()) zeichne();
+  let erg = null, fehler = '';
+  try {
+    erg = await (await api('POST', '/api/dokument', { akte: a.id, art, verfahren: a.verfahren, ausAkte: da.dateien, suchen: da.suchen })).json();
+  } catch (err) { fehler = err.message; }
+  Object.assign(DOK, { laeuft: false, liest: '' });
+  if (fehler || !(erg.ausAkte || []).length || (vonSelbst && da.suchen && !erg.felder.length)) {          // nichts gefunden: von selbst nicht noch einmal versuchen
+    dokLeeren();
+    if (!fehler) { dokGelesen(a, art, da.dateien); speichereAkte(a); }
+    if (!vonSelbst) toast(fehler || 'In den Unterlagen wurde dazu nichts gefunden.', true);
+  } else {
+    dokGelesen(a, art, da.dateien, !erg.sicher);
+    dokErgebnis(a, erg);
+    speichereAkte(a);
+  }
+  const f = document.activeElement;                      // niemandem die Eingabe unterbrechen
+  if (hier() && f && /^(INPUT|TEXTAREA|SELECT)$/.test(f.tagName) && app.contains(f)) f.addEventListener('blur', () => setTimeout(() => { if (hier()) zeichne(); }, 150), { once: true });
+  else if (hier()) zeichne();
+}
+// Ergebnis übernehmen: Sind die Felder noch leer, gleich eintragen und den alten Stand für „Rückgängig“ merken
+function dokErgebnis(a, erg) {
+  const raeumeWeg = hole(a, 'betrieb.raeume') === 'keine';          // Räume laut Akte schon aufgegeben: ein alter Vertrag soll das nicht umstellen
+  const gewaehlt = erg.felder.filter((f) => dokZiel(f) && f.vorwahl !== false && !dokStand(a, f).gleich && !(raeumeWeg && /^betrieb\.(raeume|miete|vermieter)/.test(dokZiel(f))));
+  Object.assign(DOK, { seiten: [], erg, vorher: null, wahl: new Set(gewaehlt.map((f) => f.k)) });
+  if (!DOK_DIREKT[erg.art] || !erg.sicher || !gewaehlt.length || gewaehlt.some((f) => !f.pfad || String(hole(a, f.pfad) || '').trim())) return false;
+  DOK.vorher = gewaehlt.map((f) => ({ pfad: f.pfad, label: f.label.replace(/ monatlich$/, ''), alt: hole(a, f.pfad) || '', neu: f.wert }));
+  gewaehlt.forEach((f) => setze(a, f.pfad, f.wert));
+  DOK.wahl.clear();
+  speichereAkte(a);
+  toast(`Aus „${erg.name}“ eingetragen: ${gewaehlt.length === 1 ? 'eine Angabe' : gewaehlt.length + ' Angaben'}. Bitte kurz vergleichen.`);
+  return true;
 }
 
 async function dokSeitenDazu(dateien) {
@@ -2921,6 +3010,8 @@ async function dokSeitenDazu(dateien) {
     zeichne();
     const knopf = app.querySelector('[data-act="dokLesen"]');
     if (knopf) knopf.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    // Ein PDF ist vollständig: gleich lesen. Bei Fotos kann noch eine Seite folgen.
+    if (knopf && !knopf.disabled && DOK_DIREKT[DOK.art] && DOK.seiten.length && DOK.seiten.every((x) => x.pdf)) await aktionen.dokLesen(knopf);
   }
 }
 Object.assign(aktionen, {
@@ -2936,6 +3027,19 @@ Object.assign(aktionen, {
     if (el) el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   },
   dokWeg() { if (!DOK.laeuft) { dokLeeren(); zeichne(); } },
+  dokZurueck() {
+    const a = aktuelleAkte();
+    if (!a || DOK.akte !== a.id || !DOK.vorher) return;
+    // nur zurücknehmen, was seitdem nicht von Hand geändert wurde
+    DOK.vorher.forEach((v) => { if (String(hole(a, v.pfad) || '') === String(v.neu)) setze(a, v.pfad, v.alt); });
+    dokLeeren();
+    K.speichern(); zeichne();
+    toast('Die eingetragenen Angaben sind wieder entfernt.');
+  },
+  dokAusAkte(b) {
+    const a = aktuelleAkte(), da = a && dokInAkte(a, b.dataset.art);
+    if (da) return dokLiesAusAkte(a, b.dataset.art, da, false);
+  },
 
   dokSeiteWeg(b) {
     const [s] = DOK.seiten.splice(Number(b.dataset.i), 1);
@@ -2952,20 +3056,20 @@ Object.assign(aktionen, {
     DOK.laeuft = true;
     b.disabled = true;
     b.textContent = n === 1 ? 'Die Seite wird gelesen …' : `${n} Seiten werden gelesen …`;
-    let erg = null;
+    let erg = null, direkt = false;
     try {
       erg = await (await api('POST', '/api/dokument', { akte: a.id, art: DOK.art, verfahren: a.verfahren, dateien: DOK.seiten.map((s) => ({ name: s.name, daten: s.daten })) })).json();
       DOK.seiten.forEach((s) => s.url && URL.revokeObjectURL(s.url));
-      Object.assign(DOK, { seiten: [], erg });
-      const raeumeWeg = hole(a, 'betrieb.raeume') === 'keine';          // Räume laut Akte schon aufgegeben: ein alter Vertrag soll das nicht umstellen
-      DOK.wahl = new Set(erg.felder.filter((f) => dokZiel(f) && f.vorwahl !== false && !dokStand(a, f).gleich && !(raeumeWeg && /^betrieb\.(raeume|miete|vermieter)/.test(dokZiel(f)))).map((f) => f.k));
+      dokGelesen(a, erg.art, [erg.datei], !erg.sicher);
+      direkt = dokErgebnis(a, erg);
+      speichereAkte(a);
       await ulHolen(true);
     } catch (err) {
       toast(err.message, true);
     } finally { DOK.laeuft = false; }
     if (aktuelleAkte() === a && document.getElementById('dokKarte')) zeichne();
     if (erg) {
-      toast(erg.felder.length ? `${erg.titel} abgelegt, ${erg.felder.length} Angaben erkannt – bitte prüfen und übernehmen.` : `${erg.titel} abgelegt. Angaben wurden nicht erkannt.`);
+      if (!direkt) toast(erg.felder.length ? `${erg.titel} abgelegt, ${erg.felder.length} Angaben erkannt – bitte prüfen und übernehmen.` : `${erg.titel} abgelegt. Angaben wurden nicht erkannt.`);
       const el = document.getElementById('dokErgebnis');
       if (el) el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
@@ -2997,7 +3101,7 @@ Object.assign(aktionen, {
       const blob = await (await api('GET', '/api/vorfuehrung/dokument/' + muster)).blob();
       await dokSeitenDazu([new File([blob], S.status.dokumente[muster], { type: 'application/pdf' })]);
       const knopf = app.querySelector('[data-act="dokLesen"]');
-      if (knopf && DOK.seiten.length) await aktionen.dokLesen(knopf);
+      if (knopf && DOK.seiten.length && !DOK.laeuft) await aktionen.dokLesen(knopf);
     } catch (err) { toast(err.message, true); b.disabled = false; }
   },
 });
