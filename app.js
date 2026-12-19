@@ -6,7 +6,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const S = { akten: [], einst: {}, formulare: [], ki: {}, status: {}, unterlagen: {} };
 const STATUS = [['aufnahme', 'Aufnahme'], ['unterlagen', 'Unterlagen fehlen'], ['bearbeitung', 'In Bearbeitung'],
   ['fertig', 'Antrag fertig'], ['eingereicht', 'Eingereicht'], ['eroeffnet', 'Verfahren eröffnet']];
-const TABS = [['person', 'Person & Gericht'], ['unterlagen', 'Unterlagen'], ['insolvenz', 'Insolvenz & Betrieb'], ['glaeubiger', 'Gläubiger'], ['anschreiben', 'Anschreiben'], ['plan', 'Plan'],
+const TABS = [['person', 'Person & Gericht'], ['unterlagen', 'Unterlagen'], ['mandant', 'Mandantenpost'], ['insolvenz', 'Insolvenz & Betrieb'], ['glaeubiger', 'Gläubiger'], ['anschreiben', 'Anschreiben'], ['plan', 'Plan'],
   ['vermoegen', 'Vermögen'], ['einkommen', 'Einkommen & Ausgaben'], ['formulare', 'Formulare']];
 const VERFAHREN = [['regel', 'Firmeninsolvenz · Einzelfirma'], ['kapital', 'Firmeninsolvenz · Kapitalgesellschaft'], ['verbraucher', 'Privatinsolvenz']];
 const DRUCK_BILD = '<svg class="knopf-bild" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 8V3h10v5M7 17H5a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M7 14h10v7H7z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>';
@@ -51,6 +51,7 @@ function neueAkte() {
     unterhalt: [], unterhaltKeine: false,
     wohnen: { qm: '', zimmer: '', personen: '', kalt: '', heizung: '', neben: '', selbst: '', mitbewohner: '' },
     verpflichtungen: [],
+    einordnung: { selbst: '', arbeit: '' },          // Entscheidungshilfe Privat- oder Firmeninsolvenz
     overrides: {},
   };
 }
@@ -280,7 +281,28 @@ function verfahrenKarte(a) {
       <div class="verf-gruppe"><div class="verf-titel">Firmeninsolvenz</div><div class="verf-reihe">${knopf('regel', 'Einzelfirma', 'Einzelunternehmer, Selbständige')}${knopf('kapital', 'Kapitalgesellschaft', 'GmbH, UG')}</div></div>
       <div class="verf-gruppe"><div class="verf-titel">Privatinsolvenz</div><div class="verf-reihe">${knopf('verbraucher', 'Privatperson', 'Verbraucher')}</div></div>
     </div>
-    ${a.verfahren ? `<p class="verf-text">${esc(VERF_TEXT[a.verfahren] || '')}</p>` : ''}</section>`;
+    ${a.verfahren ? `<p class="verf-text">${esc(VERF_TEXT[a.verfahren] || '')}</p>` : ''}${a.verfahren === 'kapital' ? '' : verfHilfe(a)}</section>`;
+}
+// Entscheidungshilfe: Wer nie selbständig war, stellt immer den Verbraucherantrag. Wer es früher war, nur bei höchstens 19 Gläubigern
+// und ohne Schulden aus Arbeitsverhältnissen (Löhne, Lohnsteuer, Sozialversicherungsbeiträge der Mitarbeiter) – § 304 InsO.
+function verfEmpfehlung(a) {
+  const e = a.einordnung || {}, n = (a.glaeubiger || []).length;
+  if (!e.selbst) return null;
+  if (e.selbst === 'nie') return { v: 'verbraucher', text: 'Nie selbständig oder freiberuflich tätig gewesen: immer Privatinsolvenz.' };
+  if (e.selbst === 'jetzt') return { v: 'regel', text: 'Zurzeit selbständig oder freiberuflich tätig: Firmeninsolvenz (Regelinsolvenz).' };
+  if (e.arbeit === 'ja') return { v: 'regel', text: 'Früher selbständig und noch Schulden aus Arbeitsverhältnissen (Löhne, Lohnsteuer, Krankenkassenbeiträge der Mitarbeiter): Firmeninsolvenz.' };
+  if (n > 19) return { v: 'regel', text: `Früher selbständig und ${n} Gläubiger in der Akte, also mehr als 19: Firmeninsolvenz.` };
+  if (!e.arbeit) return { v: '', text: 'Bitte noch angeben, ob Schulden aus Arbeitsverhältnissen offen sind.' };
+  return { v: 'verbraucher', text: `Früher selbständig, keine Schulden aus Arbeitsverhältnissen und ${n ? n + ' Gläubiger' : 'bisher keine Gläubiger'} in der Akte: Privatinsolvenz – solange es nicht mehr als 19 Gläubiger werden.` };
+}
+function verfHilfe(a) {
+  ergaenze(a, { einordnung: { selbst: '', arbeit: '' } });
+  const em = verfEmpfehlung(a), passt = em && em.v && a.verfahren === em.v;
+  return `<div class="verf-hilfe"><div class="verf-titel">Welche Art ist die richtige?</div><div class="raster">
+      ${feld('War oder ist der Mandant selbständig oder freiberuflich tätig?', 'einordnung.selbst', { typ: 'select', neu: true, b: 6, opt: [['nie', 'nein, noch nie'], ['frueher', 'ja, früher – Gewerbe abgemeldet oder Tätigkeit eingestellt'], ['jetzt', 'ja, zurzeit']] })}
+      ${(a.einordnung.selbst === 'frueher') ? feld('Offene Löhne, Lohnsteuer oder Krankenkassenbeiträge für Mitarbeiter?', 'einordnung.arbeit', { typ: 'select', neu: true, b: 6, opt: JN }) : ''}
+    </div>
+    ${em ? `<p class="verf-rat${em.v && !passt ? ' offen' : ''}">${passt ? '✓ ' : ''}${esc(em.text)}${em.v && !passt ? ` <button type="button" class="knopf klein" data-act="verfahren" data-v="${em.v}">${a.verfahren ? 'Umstellen auf' : 'Auswählen:'} ${esc(Z.label(VERFAHREN, em.v))}</button>` : ''}</p>` : ''}</div>`;
 }
 
 function pruefe(a) {
@@ -349,6 +371,7 @@ const BILDER = {
   einkommen: '<rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="2.8"/><path d="M6 10v4M18 10v4"/>',
   unterlagen: '<path d="M20.5 11.5 12 20a5 5 0 0 1-7.1-7.1l8.6-8.6a3.4 3.4 0 0 1 4.8 4.8l-8.5 8.5a1.8 1.8 0 0 1-2.5-2.5l7.7-7.7"/>',
   anschreiben: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 7.5 8.5 6 8.5-6"/>',
+  mandant: '<path d="M4 4h16v12H8l-4 4z"/><path d="M8 9h8M8 12.5h5"/>',
   plan: '<circle cx="12" cy="12" r="9"/><path d="M12 3v9l6.4 6.4"/>',
   formulare: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/>',
   einstellungen: '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
@@ -796,7 +819,7 @@ function tabFormulare(a) {
 function ansichtAkte(a, tab) {
   K = { wurzel: a, speichern: () => speichereAkte(a) };
   if (jobcenterAnschriften(a)) K.speichern();
-  const inhalt = { person: tabPerson, insolvenz: tabInsolvenz, glaeubiger: tabGlaeubiger, unterlagen: tabUnterlagen, anschreiben: tabAnschreiben, plan: tabPlan, vermoegen: tabVermoegen, einkommen: tabEinkommen, formulare: tabFormulare }[tab](a);
+  const inhalt = { person: tabPerson, insolvenz: tabInsolvenz, glaeubiger: tabGlaeubiger, unterlagen: tabUnterlagen, anschreiben: tabAnschreiben, mandant: tabMandant, plan: tabPlan, vermoegen: tabVermoegen, einkommen: tabEinkommen, formulare: tabFormulare }[tab](a);
   rahmen(aktenKopf(a, tab) + inhalt +
     (tab === 'person' ? `<p style="text-align:right"><button class="knopf leer" data-act="akteWeg">Akte löschen</button></p>` : ''), a, tab);
   ausgaben();
@@ -1762,7 +1785,7 @@ const BRIEF_STANDARD = {
 const BRIEF_ARTEN = [['erstVerbraucher', 'Erstschreiben – Verbraucherinsolvenz'], ['erstRegel', 'Erstschreiben – Regelinsolvenz'], ['erinnerung', 'Erinnerung, wenn keine Antwort kommt'],
   ['plan', 'Zweitschreiben – Angebot mit Schuldenbereinigungsplan']];
 const PLATZHALTER = ['Mandant', 'Geburtsdatum', 'Mandant-Anschrift', 'Gläubiger', 'Aktenzeichen', 'Forderung', 'Frist', 'Datum', 'Erstschreiben', 'Unser-Zeichen', 'Berater', 'Büro',
-  'Angebot', 'Quote', 'Ihre-Rate', 'Ihr-Betrag', 'Gesamtschulden', 'Gläubigerzahl', 'Laufzeit', 'Planbeginn'];
+  'Angebot', 'Verhältnisse', 'Pfändbar', 'Quote', 'Ihre-Rate', 'Ihr-Betrag', 'Gesamtschulden', 'Gläubigerzahl', 'Laufzeit', 'Planbeginn'];
 const BRIEF_NAME = { erst: ['Erstschreiben', 'Erstschreiben'], erinnerung: ['Erinnerung', 'Erinnerungen'], plan: ['Zweitschreiben', 'Zweitschreiben'] };
 const BRIEF_FELD = { erst: 'erst', erinnerung: 'erinnerung', plan: 'zweit' };
 const briefe = () => ergaenze((S.einst.briefe ??= {}), BRIEF_STANDARD);
@@ -1852,7 +1875,7 @@ function tabAnschreiben(a) {
       <td class="r">${Z.eur(Z.glSumme(g)) || '0,00'} €</td>
       <td>${tag(g, i, 'erst', 'Erstschreiben am')}</td><td>${tag(g, i, 'erinnerung', 'Erinnerung am')}</td><td>${tag(g, i, 'antwort', 'Antwort am')}</td>
       <td><span class="marke-brief ${x.z}">${esc(x.text)}</span></td>
-      <td class="brief-knoepfe">${x.z === 'antwort' ? '' : `<button class="knopf klein" data-act="briefEinzel" data-i="${i}" data-art="${art}" ${mit ? '' : 'disabled'} title="${art === 'erst' ? 'Erstschreiben' : 'Erinnerung'} als PDF ansehen – ändert nichts an der Akte">${art === 'erst' ? 'Brief' : 'Erinnerung'}</button>${g.email ? `<button class="knopf klein" data-act="briefMail" data-i="${i}" data-art="${art}" ${mit ? '' : 'disabled'} title="E-Mail-Entwurf mit dem Brief als PDF im Anhang – öffnet sich im Mailprogramm, versendet wird dort">E-Mail</button>` : ''}`}</td>
+      <td class="brief-knoepfe">${x.z === 'antwort' ? '' : `<button class="knopf klein" data-act="briefEinzel" data-i="${i}" data-art="${art}" ${mit ? '' : 'disabled'} title="${art === 'erst' ? 'Erstschreiben' : 'Erinnerung'} als PDF ansehen – ändert nichts an der Akte">${art === 'erst' ? 'Brief' : 'Erinnerung'}</button>${g.email ? `<button class="knopf klein" data-act="briefMail" data-i="${i}" data-art="${art}" ${mit ? '' : 'disabled'} title="E-Mail-Entwurf mit dem Brief als PDF im Anhang – öffnet sich im Mailprogramm, versendet wird dort">E-Mail</button>` : ''}${postKnopfEinzel(g, i, art, !mit)}`}</td>
     </tr>`;
   }).join('');
   const hinweise = [
@@ -1860,7 +1883,10 @@ function tabAnschreiben(a) {
     !(kz.name && kz.strasse && kz.plzOrt) ? '<div class="hinweisbox">Für den Briefkopf fehlen Name und Anschrift des Büros – bitte unter <a href="#/einstellungen">Einstellungen</a> eintragen.</div>' : '',
     neu.length > neuMit.length ? `<div class="hinweisbox">${neu.length - neuMit.length} Gläubiger ohne vollständige Anschrift – für sie kann noch kein Brief erzeugt werden. <a href="#/akte/${a.id}/glaeubiger">Anschrift ergänzen</a></div>` : '',
   ].join('');
-  return hinweise + `<div class="summenzeile">
+  const stummGl = st.filter((x) => x.z === 'faellig'), planBereit = angeschrieben === st.length && !n('wartet') && !neu.length;
+  const weiter = (stummGl.length ? `<div class="infobox">${stummGl.length === 1 ? 'Ein Gläubiger hat' : stummGl.length + ' Gläubiger haben'} in der Frist nicht geantwortet. Für sie gilt weiter der Betrag aus dem eingelesenen Schreiben – er steht schon in der Gläubigerliste und im Plan.</div>` : '')
+    + (planBereit ? `<div class="infobox">Alle Fristen sind abgelaufen oder beantwortet. Als Nächstes geht der Schuldenbereinigungsplan an die Gläubiger. <a class="knopf haupt klein" href="#/akte/${a.id}/plan">Zum Plan</a></div>` : '');
+  return hinweise + weiter + `<div class="summenzeile">
       <div><span>Angeschrieben</span><b>${angeschrieben} von ${st.length}</b></div>
       <div><span>Antworten</span><b>${antworten} von ${st.length}</b></div>
       <div><span>Frist läuft</span><b>${n('wartet')}</b></div>
@@ -1868,13 +1894,14 @@ function tabAnschreiben(a) {
       <span style="flex:1"></span>
       ${mahnen.length ? `<button class="knopf${neuMit.length ? '' : ' haupt'}" data-act="briefAlle" data-art="erinnerung">${mahnen.length === 1 ? '1 Erinnerung' : mahnen.length + ' Erinnerungen'} erzeugen</button>` : ''}
       ${neuMit.length ? `<button class="knopf haupt" data-act="briefAlle" data-art="erst">${neuMit.length === 1 ? '1 Erstschreiben' : neuMit.length + ' Erstschreiben'} erzeugen</button>` : ''}
+      ${postKnopfAlle(a, 'erinnerung')}${postKnopfAlle(a, 'erst')}
     </div>
     <div class="balken brief-balken" title="${antworten} von ${st.length} Gläubigern haben geantwortet"><i style="width:${Math.round(100 * antworten / st.length)}%"></i></div>
     <section class="karte tabelle"><div class="tabelle-rahmen"><table class="liste briefliste">
       <thead><tr><th>Gläubiger</th><th class="r">Forderung</th><th>Erstschreiben</th><th>Erinnerung</th><th>Antwort</th><th>Stand</th><th></th></tr></thead>
       <tbody>${zeilen}</tbody></table></div></section>
     <p class="pruef-fuss">„Erzeugen“ erstellt alle Briefe als ein PDF zum Drucken – ${esc(Z.label(VERFAHREN, a.verfahren || 'regel'))}, Antwortfrist ${fristTage()} Tage – und trägt das heutige Datum ein. Jedes Datum lässt sich in der Tabelle ändern oder löschen.
-      Wird ein Antwortschreiben unter <a href="#/akte/${a.id}/glaeubiger">Gläubiger</a> eingelesen und dem Gläubiger zugeordnet, wird die Antwort automatisch vermerkt. Brieftexte und Frist: <a href="#/einstellungen">Einstellungen</a>.</p>`;
+      Wird ein Antwortschreiben unter <a href="#/akte/${a.id}/glaeubiger">Gläubiger</a> eingelesen und dem Gläubiger zugeordnet, wird die Antwort automatisch vermerkt. Brieftexte und Frist: <a href="#/einstellungen">Einstellungen</a>.</p>${postHinweis()}`;
 }
 
 Object.assign(aktionen, {
@@ -1922,6 +1949,348 @@ Object.assign(aktionen, {
     K.speichern(); zeichne();
   },
 });
+
+// ---------------------------------------------------------------- Post an den Mandanten nach dem Erstgespraech
+// Rechnung, Glaeubigerliste zum Abgleichen neuer Post, Kopie der Vollmacht und ein Anschreiben zum weiteren Ablauf.
+const MANDANT_STANDARD = {
+  info: {
+    betreff: 'Ihr Entschuldungsverfahren – so geht es weiter',
+    text: 'Guten Tag {Mandant},\n\n'
+      + 'vielen Dank für das Gespräch. Wir haben Ihre Angelegenheit übernommen. So geht es jetzt weiter:\n\n'
+      + '1. Wir schreiben alle Ihre Gläubiger an und bitten sie, uns den aktuellen Stand ihrer Forderungen mitzuteilen. Dafür haben die Gläubiger {Frist-Tage} Tage Zeit.\n\n'
+      + '2. Danach erstellen wir einen Schuldenbereinigungsplan und schicken ihn an alle Gläubiger. Die Gläubiger haben wieder {Frist-Tage} Tage Zeit, zuzustimmen oder abzulehnen.\n\n'
+      + '3. Kommt keine Einigung zustande, stellen wir für Sie den Insolvenzantrag mit dem Antrag auf Restschuldbefreiung.\n\n'
+      + 'Bitte beachten Sie:\n\n'
+      + '– Beigefügt ist die Liste Ihrer Gläubiger, wie sie uns bisher bekannt sind ({Gläubigerzahl} Gläubiger). Bitte vergleichen Sie jede Post, die Sie noch erhalten, mit dieser Liste. Steht der Gläubiger schon darauf, müssen Sie uns das Schreiben nicht mehr schicken. Steht er nicht darauf, senden Sie uns das Schreiben bitte unverzüglich zu.\n\n'
+      + '– Bitte treffen Sie ohne Rücksprache mit uns keine Vereinbarungen mit einzelnen Gläubigern und leisten Sie keine Zahlungen an einzelne Gläubiger.\n\n'
+      + '– Teilen Sie uns bitte sofort mit, wenn sich Ihre Anschrift, Ihre Arbeit, Ihr Einkommen oder Ihr Familienstand ändert.\n\n'
+      + 'Außerdem erhalten Sie unsere Rechnung und eine Kopie der von Ihnen unterschriebenen Vollmacht.\n\n'
+      + 'Mit freundlichen Grüßen\n\n\n{Berater}\n{Büro}',
+  },
+  liste: {
+    betreff: 'Ihre Gläubigerliste – Stand {Datum}',
+    text: 'Guten Tag {Mandant},\n\n'
+      + 'auf der folgenden Seite finden Sie alle Gläubiger, die uns bisher bekannt sind: {Gläubigerzahl} Gläubiger mit zusammen {Gesamtschulden}.\n\n'
+      + 'Bitte vergleichen Sie jede Post, die Sie noch erhalten, mit dieser Liste:\n\n'
+      + '– Der Gläubiger steht schon auf der Liste: Sie müssen uns das Schreiben nicht mehr schicken.\n\n'
+      + '– Der Gläubiger steht nicht auf der Liste: Bitte senden Sie uns das Schreiben unverzüglich zu.\n\n'
+      + 'Mit freundlichen Grüßen\n\n\n{Berater}\n{Büro}',
+  },
+  rechnung: {
+    betreff: 'Rechnung Nr. {Rechnungsnummer}',
+    text: 'Guten Tag {Mandant},\n\n'
+      + 'für unsere Tätigkeit berechnen wir Ihnen:\n\n'
+      + '{Leistung}\n\n'
+      + 'Rechnungsbetrag: {Rechnungsbetrag}\n'
+      + '{Steuerzeile}\n\n'
+      + '{Zahlung}\n\n'
+      + 'Mit freundlichen Grüßen\n\n\n{Berater}\n{Büro}',
+  },
+  vollmacht: {
+    betreff: 'Vollmacht',
+    text: 'Ich, {Mandant}, geboren am {Geburtsdatum}, wohnhaft {Mandant-Anschrift},\n\n'
+      + 'bevollmächtige hiermit\n\n'
+      + '{Büro}, {Büro-Anschrift},\n\n'
+      + 'mich in meiner Schuldenangelegenheit gegenüber allen Gläubigern, deren Vertretern und Inkassounternehmen sowie gegenüber Gerichten, Gerichtsvollziehern und Behörden zu vertreten.\n\n'
+      + 'Die Vollmacht umfasst insbesondere, Auskünfte über Bestand und Höhe der Forderungen einzuholen (§ 305 Abs. 2 InsO), Verhandlungen über eine außergerichtliche Schuldenbereinigung zu führen, Erklärungen abzugeben und entgegenzunehmen sowie den Antrag auf Eröffnung des Insolvenzverfahrens vorzubereiten.\n\n'
+      + 'Die Gläubiger und ihre Vertreter werden gebeten, den Schriftverkehr ausschließlich mit der Bevollmächtigten zu führen. Ich bin damit einverstanden, dass ihr alle Auskünfte zu meinen Verbindlichkeiten erteilt werden.\n\n\n\n'
+      + 'Ort, Datum: ______________________________\n\n\n\n'
+      + 'Unterschrift: ______________________________',
+  },
+};
+const MANDANT_ARTEN = [['info', 'Anschreiben – so geht es weiter'], ['liste', 'Begleittext zur Gläubigerliste'], ['rechnung', 'Rechnung'], ['vollmacht', 'Vollmacht']];
+const MANDANT_PLATZHALTER = ['Mandant', 'Geburtsdatum', 'Mandant-Anschrift', 'Datum', 'Unser-Zeichen', 'Berater', 'Büro', 'Büro-Anschrift', 'Frist-Tage', 'Gläubigerzahl', 'Gesamtschulden',
+  'Rechnungsnummer', 'Rechnungsbetrag', 'Leistung', 'Steuerzeile', 'Zahlung'];
+const RECHNUNG_STANDARD = { betrag: '400,00', ust: '', ustHinweis: '', leistung: 'Beratung und außergerichtlicher Einigungsversuch im Entschuldungsverfahren', steuernr: '', inhaber: '', iban: '', bank: '', naechste: '1' };
+const mandantTexte = () => ergaenze((S.einst.mandant ??= {}), MANDANT_STANDARD);
+const rechnungEinst = () => ergaenze((S.einst.rechnung ??= {}), RECHNUNG_STANDARD);
+const mdAkte = (a) => ergaenze(a, { mandant: { rechnungNr: '', rechnungDatum: '', betrag: '', erhalten: '', erhaltenAm: '', versandt: '' } }).mandant;
+const mdVollmacht = (a) => (ulVon(a).dateien || []).filter((d) => d.art === 'vollmacht').slice(-1)[0] || null;
+const rechnungVorschlag = () => { const n = parseInt(rechnungEinst().naechste, 10); return `${new Date().getFullYear()}-${String(n >= 1 ? n : 1).padStart(3, '0')}`; };
+
+function mdRechnung(a) {
+  const m = mdAkte(a), r = rechnungEinst();
+  const brutto = Z.zahl(m.betrag) ?? Z.zahl(r.betrag) ?? 0, satz = Z.zahl(r.ust) || 0;
+  const netto = satz > 0 ? Math.round(brutto / (1 + satz / 100) * 100) / 100 : brutto, steuer = Math.round((brutto - netto) * 100) / 100;
+  const erhalten = Math.min(brutto, Math.max(0, Z.zahl(m.erhalten) || 0)), offen = Math.round((brutto - erhalten) * 100) / 100;
+  const eur = (x) => (Z.eur(x) || '0,00') + ' EUR';
+  const konto = [r.inhaber ? 'Kontoinhaber: ' + r.inhaber : '', r.iban ? 'IBAN: ' + r.iban : '', r.bank ? 'Bank: ' + r.bank : ''].filter(Boolean).join('\n');
+  const zweck = `Verwendungszweck: Rechnung ${m.rechnungNr || ''}`.trim();
+  let zahlung;
+  if (erhalten > 0 && offen <= 0) zahlung = `Den Betrag haben wir${m.erhaltenAm ? ' am ' + Z.datum(m.erhaltenAm) : ''} dankend erhalten. Die Rechnung ist damit beglichen.`;
+  else zahlung = (erhalten > 0 ? `Davon haben wir${m.erhaltenAm ? ' am ' + Z.datum(m.erhaltenAm) : ''} ${eur(erhalten)} dankend erhalten. Es bleiben ${eur(offen)} offen.\n\n` : '')
+    + `Bitte überweisen Sie ${erhalten > 0 ? 'den offenen Betrag' : 'den Rechnungsbetrag'} sofort${konto ? ' auf folgendes Konto:\n\n' + konto + '\n' + zweck : '.'}`;
+  const steuerzeile = satz > 0 ? `Darin enthalten sind ${String(satz).replace('.', ',')} % Umsatzsteuer: ${eur(steuer)} (netto ${eur(netto)}).` : String(r.ustHinweis || '').trim();
+  return { brutto, erhalten, offen, fehlt: [!m.rechnungNr && 'Rechnungsnummer', !(brutto > 0) && 'Betrag', !r.steuernr && 'Steuernummer (Einstellungen)'].filter(Boolean),
+    werte: { 'rechnungsnummer': m.rechnungNr || '', 'rechnungsbetrag': eur(brutto), 'leistung': r.leistung || '', 'steuerzeile': steuerzeile, 'zahlung': zahlung } };
+}
+function mandantBrief(a, art) {
+  const t = mandantTexte()[art], kz = S.einst.kanzlei || {}, m = mdAkte(a), p = a.person, gl = Z.glListe(a);
+  const wer = firmaName(a) || Z.voll(p), anschrift = firmaName(a) ? [a.firma.strasse, Z.plzOrt(a.firma)] : [p.strasse, Z.plzOrt(p)];
+  const tag = art === 'rechnung' ? (m.rechnungDatum || heute()) : heute();
+  const w = Object.assign({
+    'mandant': wer, 'geburtsdatum': Z.datum(p.geburtsdatum), 'mandant-anschrift': Z.zeile(...anschrift), 'datum': Z.datum(tag), 'unser-zeichen': a.az || '',
+    'berater': kz.berater || '', 'büro': kz.name || '', 'büro-anschrift': Z.zeile(kz.strasse, kz.plzOrt), 'frist-tage': String(fristTage()),
+    'gläubigerzahl': String(gl.length), 'gesamtschulden': (Z.eur(Z.glGesamt(a)) || '0,00') + ' EUR',
+  }, mdRechnung(a).werte);
+  const ein = (x) => String(x || '').replace(/\{([^{}\n]{2,30})\}/g, (alles, k) => (k.trim().toLowerCase() in w ? w[k.trim().toLowerCase()] : alles));
+  const kopf = [kz.name, kz.strasse, kz.plzOrt, kz.telefon ? 'Telefon ' + kz.telefon : '', kz.email].filter((x) => String(x || '').trim());
+  const r = rechnungEinst();
+  const brief = {
+    absender: kopf, ruecksende: [kz.name, kz.strasse, kz.plzOrt].filter(Boolean).join(' · '),
+    empfaenger: art === 'vollmacht' ? [] : [wer, ...anschrift].map((x) => String(x || '').trim()).filter(Boolean),
+    angaben: art === 'vollmacht' ? [] : [['Unser Zeichen', a.az], ...(art === 'rechnung' ? [['Rechnungsnummer', m.rechnungNr], ['Rechnungsdatum', Z.datum(tag)], ['Leistungsdatum', Z.datum(tag)], ['Steuernummer', r.steuernr]] : [['Datum', Z.datum(tag)]]), ['Ansprechpartner/in', kz.berater]],
+    betreff: ein(t.betreff).replace(/\s{2,}/g, ' ').trim(), text: ein(t.text).replace(/[ \t]+\n/g, '\n').trim(),
+    fuss: [kz.name, kz.strasse, kz.plzOrt, art === 'rechnung' && r.steuernr ? 'Steuernummer ' + r.steuernr : ''].filter(Boolean).join(' · '),
+  };
+  if (art === 'liste') brief.anlage = {
+    titel: 'Gläubigerliste', unter: [Z.zeile(wer, ...anschrift), Z.zeile(a.az ? 'Aktenzeichen ' + a.az : '', 'Stand ' + Z.datum(heute()))],
+    kopf: ['Nr.', 'Gläubiger', 'Vertreten durch (Inkasso, Kanzlei)', 'Aktenzeichen des Gläubigers', 'Forderung EUR'], breiten: [3, 26, 22, 14, 9], rechts: [4],
+    zeilen: gl.map((g, i) => [i + 1, Z.zeile(g.name, g.strasse, Z.plzOrt(g)), vTeile(g).name || '', g.az || '', Z.eur(Z.glSumme(g)) || '0,00']),
+    summe: ['', `Summe (${gl.length} Gläubiger)`, '', '', Z.eur(Z.glGesamt(a)) || '0,00'], fuss: Z.zeile(kz.name, kz.strasse, kz.plzOrt),
+  };
+  return brief;
+}
+// Was zur Post gehoert: die drei Schreiben, dahinter die unterschriebene Vollmacht aus den Unterlagen
+function mandantPaket(a) {
+  const vm = mdVollmacht(a), mitListe = Z.glListe(a).length > 0;
+  return { briefe: ['info', ...(mitListe ? ['liste'] : []), 'rechnung'].map((k) => mandantBrief(a, k)), akte: a.id, dateien: vm ? [vm.datei] : [] };
+}
+function tabMandant(a) {
+  const m = mdAkte(a), r = rechnungEinst(), re = mdRechnung(a), vm = mdVollmacht(a), kz = S.einst.kanzlei || {}, gl = Z.glListe(a);
+  const mail = String(a.person.email || '').trim();
+  const punkt = (ok, titel, unter, knopf) => `<div class="md-punkt${ok ? ' ok' : ''}"><span class="md-haken" aria-hidden="true">${ok ? '✓' : ''}</span><div><b>${titel}</b><div class="klein">${unter}</div></div><span class="frei"></span>${knopf}</div>`;
+  return (!(kz.name && kz.strasse && kz.plzOrt) ? '<div class="hinweisbox">Für den Briefkopf fehlen Name und Anschrift des Büros – bitte unter <a href="#/einstellungen">Einstellungen</a> eintragen.</div>' : '') +
+    `<section class="karte"><h2>Rechnung<span class="hinweis">Mustertext und Bankverbindung: <a href="#/einstellungen">Einstellungen</a></span></h2>
+      <div class="raster">
+        ${feld('Rechnungsnummer', 'mandant.rechnungNr', { b: 3, neu: true, ph: 'z. B. ' + rechnungVorschlag() })}
+        ${feld('Rechnungsdatum', 'mandant.rechnungDatum', { typ: 'date', b: 3, neu: true })}
+        ${feld('Rechnungsbetrag', 'mandant.betrag', { typ: 'num', b: 2, neu: true, ph: Z.eur(Z.zahl(r.betrag)) || '0,00' })}
+        ${feld('Davon schon erhalten', 'mandant.erhalten', { typ: 'num', b: 2, neu: true })}
+        ${feld('erhalten am', 'mandant.erhaltenAm', { typ: 'date', b: 2, neu: true })}
+      </div>
+      <p class="pruef-fuss">${re.erhalten > 0 ? (re.offen > 0 ? `Offen sind noch ${Z.eur(re.offen)} €.` : 'Die Rechnung ist bezahlt.') : `Offen: ${Z.eur(re.brutto) || '0,00'} €. Bringt der Mandant das Geld zum Termin mit, hier eintragen – die Rechnung bestätigt dann den Empfang.`}
+        ${m.rechnungNr ? '' : ` <button type="button" class="knopf klein" data-act="mdNummer">Nummer ${esc(rechnungVorschlag())} vergeben</button>`}</p></section>
+    <section class="karte"><h2>Vollmacht</h2>
+      ${vm ? `<p class="md-zeile"><span class="marke-brief antwort">unterschrieben abgelegt</span> <a href="/api/unterlagen/${a.id}/${encodeURIComponent(vm.datei)}" target="_blank" rel="noopener">${esc(vm.name)}</a> <span class="klein">vom ${esc(ulTag(vm.zeit))} – geht als Kopie an den Mandanten und als Anhang an die Gläubiger.</span></p>`
+        : '<p class="md-zeile klein">Noch keine unterschriebene Vollmacht bei der Akte. Vordruck ausdrucken, unterschreiben lassen und hier einscannen oder fotografieren.</p>'}
+      <p class="md-knoepfe"><button class="knopf" data-act="mdPdf" data-art="vollmacht">Vollmacht zum Unterschreiben (PDF)</button>
+        <label class="knopf${vm ? '' : ' haupt'}" tabindex="0"><input type="file" id="mdVollmachtDatei" multiple accept="image/*,application/pdf,.pdf" hidden>${vm ? 'Andere' : 'Unterschriebene'} Vollmacht ablegen</label></p></section>
+    <section class="karte"><h2>Post an den Mandanten<span class="hinweis">gleich nach dem Erstgespräch</span></h2>
+      ${punkt(true, 'Anschreiben – so geht es weiter', 'Ablauf, Fristen und was der Mandant beachten muss', '<button class="knopf klein" data-act="mdPdf" data-art="info">PDF</button>')}
+      ${punkt(gl.length > 0, 'Gläubigerliste zum Abgleichen', gl.length ? `${gl.length} Gläubiger, zusammen ${Z.eur(Z.glGesamt(a)) || '0,00'} € – damit der Mandant neue Post vergleichen kann` : `noch keine Gläubiger erfasst – <a href="#/akte/${a.id}/glaeubiger">zu den Gläubigern</a>`, `<button class="knopf klein" data-act="mdPdf" data-art="liste" ${gl.length ? '' : 'disabled'}>PDF</button>`)}
+      ${punkt(!re.fehlt.length, 'Rechnung', re.fehlt.length ? 'fehlt noch: ' + esc(re.fehlt.join(', ')) : `Nr. ${esc(m.rechnungNr)} über ${Z.eur(re.brutto)} €`, '<button class="knopf klein" data-act="mdPdf" data-art="rechnung">PDF</button>')}
+      ${punkt(!!vm, 'Vollmacht in Kopie', vm ? 'die unterschriebene Vollmacht aus den Unterlagen' : 'noch nicht abgelegt – wird dann automatisch beigefügt', '')}
+      <div class="md-fuss">
+        <button class="knopf haupt" data-act="mdAlles">Alles in einem PDF</button>
+        <button class="knopf" data-act="mdMail" ${mail ? '' : 'disabled title="Beim Mandanten ist keine E-Mail-Adresse eingetragen"'}>Per E-Mail an den Mandanten</button>
+        <label class="f md-versandt"><span>versandt am</span><input type="date" data-p="mandant.versandt" data-neu="1" value="${esc(m.versandt || '')}"></label>
+      </div>
+      <p class="pruef-fuss">${mail ? `E-Mail des Mandanten: ${esc(mail)}.` : `Für den Versand per E-Mail fehlt die E-Mail-Adresse des Mandanten (<a href="#/akte/${a.id}/person">Person &amp; Gericht</a>).`} Die Texte sind Muster und lassen sich unter <a href="#/einstellungen">Einstellungen</a> anpassen.</p></section>`;
+}
+Object.assign(aktionen, {
+  mdNummer() {
+    const a = aktuelleAkte(), m = mdAkte(a), r = rechnungEinst();
+    if (m.rechnungNr) return;
+    m.rechnungNr = rechnungVorschlag();
+    if (!m.rechnungDatum) m.rechnungDatum = heute();
+    r.naechste = String((parseInt(r.naechste, 10) || 1) + 1);
+    api('PUT', '/api/einstellungen', einstZumSpeichern()).catch(() => {});
+    speichereAkte(a); zeichne();
+  },
+  async mdPdf(b) {
+    const a = aktuelleAkte(), art = b.dataset.art;
+    const r = await api('POST', '/api/brief/pdf', { briefe: [mandantBrief(a, art)] });
+    herunterladen(await r.blob(), briefDatei(a, { info: 'Anschreiben-Mandant', liste: 'Glaeubigerliste', rechnung: 'Rechnung_' + (mdAkte(a).rechnungNr || ''), vollmacht: 'Vollmacht' }[art]) + '.pdf');
+  },
+  async mdAlles(b) {
+    const a = aktuelleAkte(), m = mdAkte(a);
+    b.disabled = true;
+    try {
+      const r = await api('POST', '/api/paket/pdf', mandantPaket(a));
+      herunterladen(await r.blob(), briefDatei(a, 'Post-an-Mandant_' + heute()) + '.pdf');
+      if (!m.versandt) { m.versandt = heute(); speichereAkte(a); zeichne(); toast('Post für den Mandanten erzeugt und mit heutigem Datum vermerkt.'); }
+    } catch (e) { toast(e.message, true); } finally { b.disabled = false; }
+  },
+  mandantMuster(b) {
+    const art = b.dataset.art;
+    if (!confirm(`Den Mustertext für „${Z.label(MANDANT_ARTEN, art)}“ wiederherstellen?\n\nIhre Änderungen an Betreff und Text gehen verloren.`)) return;
+    mandantTexte()[art] = JSON.parse(JSON.stringify(MANDANT_STANDARD[art]));
+    K.speichern(); zeichne();
+  },
+});
+const alsBase64 = (d) => new Promise((ok, nein) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = () => nein(new Error('Die Datei konnte nicht gelesen werden.')); r.readAsDataURL(d); });
+app.addEventListener('change', async (e) => {
+  if (e.target.id !== 'mdVollmachtDatei' || !e.target.files.length) return;
+  const a = aktuelleAkte(), dateien = [...e.target.files];
+  e.target.value = '';
+  try {
+    const seiten = [];
+    for (const d of dateien) seiten.push({ name: d.name, daten: await alsBase64(d) });
+    await api('POST', '/api/unterlagen/ablage', { akte: a.id, art: 'vollmacht', dateien: seiten });
+    await ulHolen(true);
+    if ((aktuelleAkte() || {}).id === a.id) zeichne();
+    toast('Vollmacht bei der Akte abgelegt.');
+  } catch (err) { toast(err.message, true); }
+});
+function mandantKarte() {
+  const t = mandantTexte();
+  rechnungEinst();
+  return `<section class="karte" id="mandantKarte"><h2>Post an den Mandanten<span class="hinweis">Rechnung, Vollmacht und Anschreiben nach dem Erstgespräch</span></h2>
+    <div class="hinweisbox" style="margin-bottom:14px">Die Texte sind Muster. Bitte vor dem ersten Versand prüfen – vor allem die Rechnung (Betrag, Umsatzsteuer, Steuernummer) und die Vollmacht.</div>
+    <div class="raster">
+      ${feld('Üblicher Rechnungsbetrag', 'rechnung.betrag', { typ: 'num', b: 3 })}${feld('Umsatzsteuer in % (leer = keine)', 'rechnung.ust', { b: 3, ph: 'z. B. 19' })}${feld('Steuernummer oder USt-IdNr.', 'rechnung.steuernr', { b: 3 })}${feld('Nächste Rechnungsnummer (laufend)', 'rechnung.naechste', { b: 3 })}
+      ${feld('Hinweis statt Umsatzsteuer', 'rechnung.ustHinweis', { b: 12, ph: 'z. B. Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.' })}
+      ${feld('Leistung auf der Rechnung', 'rechnung.leistung', { b: 12 })}
+      ${feld('Kontoinhaber', 'rechnung.inhaber', { b: 4 })}${feld('IBAN', 'rechnung.iban', { b: 4 })}${feld('Bank', 'rechnung.bank', { b: 4 })}
+      <div class="f b12 brief-platzhalter"><span>Platzhalter – werden aus der Akte ersetzt</span><div>${MANDANT_PLATZHALTER.map((p) => `<code>{${esc(p)}}</code>`).join(' ')}</div></div></div>
+    ${MANDANT_ARTEN.map(([k, titel]) => `<details class="brief-vorlage"><summary>${esc(titel)}${JSON.stringify(t[k]) === JSON.stringify(MANDANT_STANDARD[k]) ? '' : '<span class="hinweis">angepasst</span>'}</summary>
+      <div class="raster">${feld('Betreff', `mandant.${k}.betreff`, { b: 12 })}${feld('Text', `mandant.${k}.text`, { typ: 'area', b: 12, zeilen: 14 })}</div>
+      <p style="margin:10px 0 0"><button class="knopf klein" data-act="mandantMuster" data-art="${k}">Mustertext wiederherstellen</button></p></details>`).join('')}
+  </section>`;
+}
+
+// ---------------------------------------------------------------- E-Mail-Versand ueber das eigene Postfach des Bueros
+// Ist das Postfach unter Einstellungen eingetragen, verschickt das Programm die Schreiben selbst: Brief als PDF im Anhang,
+// dazu die unterschriebene Vollmacht aus den Unterlagen. Ohne Postfach bleibt es beim Entwurf fuer das Mailprogramm.
+const postBereit = () => !!(S.post && S.post.eingerichtet && !S.post.aus);
+const mailGruss = () => { const kz = S.einst.kanzlei || {}; return 'Mit freundlichen Grüßen\n\n' + [kz.berater, kz.name].filter(Boolean).join('\n'); };
+const vollmachtAnhang = (a) => { const vm = mdVollmacht(a); return vm ? [{ name: 'Vollmacht', akte: a.id, dateien: [vm.datei] }] : []; };
+function briefPost(a, g, art) {
+  const brief = briefFuer(a, g, art), vm = vollmachtAnhang(a);
+  return { an: String(g.email || '').trim(), betreff: brief.betreff,
+    text: `Sehr geehrte Damen und Herren,\n\nbitte beachten Sie unser Schreiben im Anhang.${vm.length ? ' Die Vollmacht ist beigefügt.' : ''}\n\n` + mailGruss(),
+    anhaenge: [{ name: `${BRIEF_NAME[art][0]}_${g.name}`, briefe: [brief] }, ...vm] };
+}
+const postWer = (a, art) => (art === 'plan' ? planOffen(a)
+  : glStaende(a).filter((x) => (art === 'erst' ? x.z === 'offen' : x.z === 'faellig' && !x.g.erinnerung) && glMitAnschrift(x.g)).map((x) => x.g)).filter((g) => String(g.email || '').trim());
+// Knopf ueber der Tabelle: alle offenen Schreiben dieser Art auf einmal senden
+function postKnopfAlle(a, art, gesperrt) {
+  if (!postBereit()) return '';
+  const n = postWer(a, art).length;
+  return n ? `<button class="knopf haupt" data-act="postAlle" data-art="${art}" ${gesperrt ? 'disabled' : ''} title="Sendet jedes Schreiben als PDF an die E-Mail-Adresse des Gläubigers oder seines Vertreters – über Ihr Postfach ${esc(S.post.von)}">${n} ${BRIEF_NAME[art][n === 1 ? 0 : 1]} per E-Mail senden</button>` : '';
+}
+const postKnopfEinzel = (g, i, art, gesperrt) => (postBereit() && String(g.email || '').trim()
+  ? `<button class="knopf klein" data-act="postEinzel" data-i="${i}" data-art="${art}" ${gesperrt ? 'disabled' : ''} title="Sendet das Schreiben jetzt an ${esc(g.email)} – über Ihr Postfach ${esc(S.post.von)}">Senden</button>` : '');
+const postHinweis = () => (S.post && !S.post.aus && !S.post.eingerichtet
+  ? '<p class="pruef-fuss">Schreiben direkt aus dem Programm per E-Mail senden: dazu einmal das Postfach unter <a href="#/einstellungen">Einstellungen › E-Mail-Versand</a> eintragen.</p>' : '');
+async function postLaden() {
+  try { S.post = await (await api('GET', '/api/post')).json(); } catch (e) { S.post = S.post || { aus: true }; }
+}
+
+Object.assign(aktionen, {
+  async postEinzel(b) {
+    const a = aktuelleAkte(), art = b.dataset.art, g = a.glaeubiger[+b.dataset.i], vm = mdVollmacht(a);
+    if (art === 'plan') { const f = planFehler(planRechnung(a)); if (f) return toast(f, true); }
+    if (!confirm(`${BRIEF_NAME[art][0]} jetzt an ${g.email} senden?\n\nAbsender: ${S.post.von}\n${vm ? 'Die unterschriebene Vollmacht wird angehängt.' : 'Achtung: Es ist keine unterschriebene Vollmacht abgelegt – das Schreiben geht ohne Vollmacht hinaus.'}`)) return;
+    b.disabled = true; b.textContent = 'Sendet …';
+    try {
+      await jetztSpeichern();
+      await api('POST', '/api/post/senden', briefPost(a, g, art));
+      if (!g[BRIEF_FELD[art]]) g[BRIEF_FELD[art]] = heute();
+      speichereAkte(a);
+      toast(`${BRIEF_NAME[art][0]} an ${g.email} gesendet.`);
+    } catch (e) { toast(e.message, true); }
+    if (aktuelleAkte() === a) zeichne();
+  },
+  async postAlle(b) {
+    const a = aktuelleAkte(), art = b.dataset.art, wer = postWer(a, art), vm = mdVollmacht(a);
+    if (!wer.length) return;
+    if (art === 'plan') { const f = planFehler(planRechnung(a)); if (f) return toast(f, true); }
+    if (!confirm(`${wer.length} ${BRIEF_NAME[art][wer.length === 1 ? 0 : 1]} jetzt per E-Mail senden?\n\nAbsender: ${S.post.von}\n`
+      + `${vm ? 'Die unterschriebene Vollmacht wird jedem Schreiben angehängt.' : 'Achtung: Es ist keine unterschriebene Vollmacht abgelegt – die Schreiben gehen ohne Vollmacht hinaus.'}\n\nGläubiger ohne E-Mail-Adresse bleiben offen und können gedruckt werden.`)) return;
+    b.disabled = true;
+    await jetztSpeichern();
+    let gut = 0;
+    const fehler = [];
+    for (const g of wer) {
+      b.textContent = `Sendet ${gut + fehler.length + 1} von ${wer.length} …`;
+      try {
+        await api('POST', '/api/post/senden', briefPost(a, g, art));
+        g[BRIEF_FELD[art]] = heute();
+        gut++;
+        speichereAkte(a);
+      } catch (e) {
+        fehler.push(`${g.name}: ${e.message}`);
+        if (!/Empfänger/.test(e.message)) break;          // Postfach, Passwort, Verbindung: weitere Versuche bringen nichts
+      }
+    }
+    if (aktuelleAkte() === a) zeichne();
+    if (fehler.length) toast(`${gut} gesendet. Nicht gesendet – ${fehler[0]}`, true);
+    else toast(`${gut} ${BRIEF_NAME[art][gut === 1 ? 0 : 1]} per E-Mail gesendet und mit heutigem Datum vermerkt.`);
+  },
+  async mdMail(b) {
+    const a = aktuelleAkte(), m = mdAkte(a), an = String(a.person.email || '').trim(), wer = firmaName(a) || Z.voll(a.person);
+    if (!an) return;
+    const nachricht = { an, von: (S.einst.kanzlei || {}).email || '', betreff: 'Ihre Unterlagen zum Entschuldungsverfahren',
+      text: `Guten Tag ${wer},\n\nim Anhang erhalten Sie unser Anschreiben zum weiteren Ablauf, Ihre Gläubigerliste, unsere Rechnung und eine Kopie Ihrer Vollmacht.\n\n`
+        + 'Bitte vergleichen Sie jede Post, die Sie noch erhalten, mit der Gläubigerliste. Steht der Gläubiger nicht darauf, senden Sie uns das Schreiben bitte unverzüglich zu.\n\n' + mailGruss(),
+      anhaenge: [Object.assign({ name: 'Unterlagen_' + wer }, mandantPaket(a))] };
+    b.disabled = true;
+    try {
+      await jetztSpeichern();
+      if (postBereit()) {
+        if (!confirm(`Die Post jetzt an ${an} senden?\n\nAbsender: ${S.post.von}`)) return;
+        await api('POST', '/api/post/senden', nachricht);
+        toast(`Post an ${an} gesendet.`);
+      } else {
+        const r = await api('POST', '/api/post/eml', nachricht);
+        herunterladen(await r.blob(), briefDatei(a, 'E-Mail_Mandant') + '.eml');
+        toast('E-Mail-Entwurf heruntergeladen. Datei öffnen und im Mailprogramm absenden.');
+      }
+      if (!m.versandt) { m.versandt = heute(); speichereAkte(a); }
+    } catch (e) { toast(e.message, true); } finally { b.disabled = false; if (aktuelleAkte() === a) zeichne(); }
+  },
+  async postSpeichern(b) {
+    const w = (id) => document.getElementById(id), neu = { von: w('postVon').value, name: w('postName').value, host: w('postHost').value, port: w('postPort').value, benutzer: w('postBenutzer').value, kopie: w('postKopie').checked };
+    if (w('postPasswort').value) neu.passwort = w('postPasswort').value;
+    b.disabled = true;
+    try {
+      S.post = await (await api('PUT', '/api/post', neu)).json();
+      if (b.dataset.test) { await api('POST', '/api/post/test', {}); toast('Verbindung steht: Das Postfach hat die Anmeldung angenommen.'); } else toast('E-Mail-Versand gespeichert.');
+      zeichne();
+    } catch (e) { zeichne(); toast(e.message, true); }
+  },
+  async postLeeren() {
+    if (!confirm('Das hinterlegte Passwort des Postfachs löschen?\n\nDanach verschickt das Programm keine E-Mails mehr selbst.')) return;
+    try { S.post = await (await api('PUT', '/api/post', { passwort: '' })).json(); zeichne(); } catch (e) { toast(e.message, true); }
+  },
+});
+app.addEventListener('change', async (e) => {
+  if (e.target.id !== 'postVon') return;
+  const host = document.getElementById('postHost'), port = document.getElementById('postPort');
+  if (!host || host.value.trim()) return;
+  try {
+    const v = await (await api('POST', '/api/post/vorschlag', { von: e.target.value })).json();
+    if (v.host && !host.value.trim()) { host.value = v.host; port.value = String(v.port); }
+  } catch (_) { /* dann traegt das Buero den Server selbst ein */ }
+});
+function postKarte() {
+  const p = S.post || {}, kz = S.einst.kanzlei || {};
+  if (p.aus || !S.post) return `<section class="karte" id="postKarte"><h2>E-Mail-Versand<span class="hinweis">${S.status.vorfuehrung ? 'in der Vorführung abgeschaltet' : 'hier abgeschaltet'}</span></h2>
+    <p class="ki-text" style="margin:0">Im Programm trägt das Büro einmal sein eigenes Postfach ein. Danach gehen Erstschreiben, Erinnerungen, der Schuldenbereinigungsplan und die Post an den Mandanten
+      mit einem Klick als E-Mail hinaus – mit dem Brief als PDF und der Vollmacht im Anhang.${S.status.vorfuehrung ? ' In der Vorführung wird kein Postfach angenommen und nichts versendet.' : ''}</p></section>`;
+  const f = (titel, id, wert, b, mehr = '') => `<label class="f b${b}"><span>${titel}</span><input id="${id}" value="${esc(wert ?? '')}" autocomplete="off" ${mehr}></label>`;
+  return `<section class="karte" id="postKarte"><h2>E-Mail-Versand<span class="hinweis">${p.eingerichtet ? 'eingerichtet – ' + esc(p.von) : 'noch nicht eingerichtet'}</span></h2>
+    <p class="ki-text">Mit dem eigenen Postfach verschickt das Programm Erstschreiben, Erinnerungen, den Schuldenbereinigungsplan und die Post an den Mandanten selbst – als E-Mail mit dem Brief als PDF
+      und der unterschriebenen Vollmacht im Anhang. ${p.fern ? 'Im Browser liegt das Passwort verschlüsselt bei der Online-Ablage; sie übergibt die Nachrichten Ihrem Mailserver und speichert sie nicht.' : 'Das Passwort bleibt auf diesem Rechner, geschützt mit Ihrem Windows-Benutzer.'}
+      Viele Anbieter (Gmail, GMX, Web.de, Outlook) verlangen dafür ein eigenes „App-Passwort“ oder die Freigabe von SMTP in den Einstellungen des Postfachs.</p>
+    ${p.fern && !p.verbunden ? '<div class="hinweisbox">Die Online-Ablage ist gerade nicht erreichbar – der Stand des Postfachs lässt sich nicht anzeigen.</div>' : ''}
+    ${p.unlesbar ? '<div class="hinweisbox">Das hinterlegte Passwort ist nicht mehr lesbar. Bitte neu eintragen.</div>' : ''}
+    <div class="raster">
+      ${f('Absender-Adresse', 'postVon', p.von || '', 6, `type="email" placeholder="${esc(kz.email || 'buero@beispiel.de')}"`)}
+      ${f('Name des Absenders', 'postName', p.name || kz.name || '', 6)}
+      ${f('Mailserver (SMTP)', 'postHost', p.host || '', 6, 'placeholder="z. B. mail.gmx.net – wird bei bekannten Anbietern vorgeschlagen"')}
+      ${f('Port', 'postPort', p.port || 587, 2, 'inputmode="numeric" placeholder="587"')}
+      ${f('Benutzername (leer = Adresse)', 'postBenutzer', p.benutzer || '', 4)}
+      ${f(p.passwort ? 'Passwort – hinterlegt, zum Ändern neu eintragen' : 'Passwort des Postfachs', 'postPasswort', '', 6, `type="password" autocomplete="new-password" placeholder="${p.passwort ? '••••••••' : ''}"`)}
+      <label class="f b6 post-kopie"><span>Kopie</span><span class="post-haken"><input type="checkbox" id="postKopie" ${p.kopie === false ? '' : 'checked'}> Jede gesendete Nachricht auch ans eigene Postfach schicken</span></label>
+    </div>
+    <p class="md-knoepfe" style="margin-top:14px"><button class="knopf haupt" data-act="postSpeichern">Speichern</button>
+      <button class="knopf" data-act="postSpeichern" data-test="1">Speichern und Verbindung prüfen</button>
+      ${p.passwort ? '<button class="knopf" data-act="postLeeren">Passwort löschen</button>' : ''}</p>
+  </section>`;
+}
 
 // ---------------------------------------------------------------- Plan: pfaendbarer Betrag, Angebot, Quote je Glaeubiger
 // Pfaendungsfreigrenzen nach § 850c ZPO, Monatsbetraege. Quelle: Pfaendungsfreigrenzenbekanntmachungen (BGBl. 2025 I Nr. 110, 2026 I Nr. 80).
@@ -2008,6 +2377,13 @@ function planSatz(a, pr) {
   if (pr.art === 'einmal') return `Einmalzahlung von insgesamt ${eurC(pr.gesamt)} EUR, fällig am ${Z.datum(pr.beginn)} (Quote ${prozent(pr.quote)} %)`;
   return `Nullplan: derzeit keine Zahlungen; pfändbare Beträge, die innerhalb von ${pr.laufzeit} Monaten ab ${Z.datum(pr.beginn)} entstehen, werden nach Quote verteilt`;
 }
+// Persoenliche Verhaeltnisse des Schuldners in einem Satz, fuer den Plan und das Zweitschreiben
+function planVerhaeltnisse(a, pr) {
+  const p = a.person, fam = Z.label(Z.FAMILIENSTAND, p.familienstand);
+  return [fam, `${pr.personen} unterhaltsberechtigte ${pr.personen === 1 ? 'Person' : 'Personen'}`, p.erwerbslos ? 'zurzeit erwerbslos' : (p.taetigAls ? 'tätig als ' + p.taetigAls : ''),
+    `Nettoeinkommen monatlich ${Z.eur(pr.netto) || '0,00'} EUR`].filter(Boolean).join(', ');
+}
+const planPfaendbar = (pr) => (pr.pf > 0 ? `${Z.eur(pr.pf)} EUR monatlich` : 'kein pfändbarer Betrag');
 // Werte fuer die Platzhalter des Zweitschreibens
 function planWerte(a, pr, g) {
   const z = pr.zeilen.find((x) => x.g === g) || { forderung: 0, anteil: 0, mtl: 0, gesamt: 0 }, wer = Z.voll(a.person);
@@ -2022,7 +2398,7 @@ function planWerte(a, pr, g) {
     angebot = `${wer} verfügt derzeit weder über pfändbares Einkommen noch über verwertbares Vermögen. Zahlungen können deshalb zurzeit nicht angeboten werden (Nullplan). `
       + `Entstehen innerhalb von ${pr.laufzeit} Monaten ab dem ${Z.datum(pr.beginn)} pfändbare Einkommensanteile, werden sie im Verhältnis der Forderungen an die Gläubiger verteilt.`;
   }
-  return { 'angebot': angebot, 'quote': prozent(pr.quote), 'ihre-rate': eurC(z.mtl) + ' EUR', 'ihr-betrag': eurC(z.gesamt) + ' EUR', 'forderung': eurC(z.forderung) + ' EUR',
+  return { 'verhältnisse': planVerhaeltnisse(a, pr), 'pfändbar': planPfaendbar(pr), 'angebot': angebot, 'quote': prozent(pr.quote), 'ihre-rate': eurC(z.mtl) + ' EUR', 'ihr-betrag': eurC(z.gesamt) + ' EUR', 'forderung': eurC(z.forderung) + ' EUR',
     'gesamtschulden': eurC(pr.summe) + ' EUR', 'gläubigerzahl': String(pr.zeilen.length), 'laufzeit': String(pr.laufzeit), 'planbeginn': Z.datum(pr.beginn) };
 }
 // Der Plan als Tabelle (PDF): eigene Datei und Anlage zu jedem Zweitschreiben
@@ -2032,7 +2408,8 @@ function planTabelle(a, pr) {
   return {
     titel: 'Außergerichtlicher Schuldenbereinigungsplan',
     unter: [firmaName(a) ? Z.zeile(a.firma.name, a.firma.strasse, Z.plzOrt(a.firma)) : Z.zeile(Z.voll(a.person), a.person.geburtsdatum ? 'geb. ' + Z.datum(a.person.geburtsdatum) : '', a.person.strasse, Z.plzOrt(a.person)),
-      Z.zeile(a.az ? 'Aktenzeichen ' + a.az : '', 'Stand ' + Z.datum(heute())), planSatz(a, pr)],
+      Z.zeile(a.az ? 'Aktenzeichen ' + a.az : '', 'Stand ' + Z.datum(heute())), planSatz(a, pr),
+      ...(firmaName(a) ? [] : [`Persönliche Verhältnisse: ${planVerhaeltnisse(a, pr)}. Pfändbar nach § 850c ZPO: ${planPfaendbar(pr)}.`])],
     kopf: spalte(['Nr.', 'Gläubiger, Anschrift', 'Aktenzeichen des Gläubigers', 'Forderung EUR', 'Anteil %', 'monatlich EUR', 'Zahlung gesamt EUR'], 5),
     breiten: spalte([3, 24, 13, 10, 7, 9, 10], 5),
     rechts: raten ? [3, 4, 5, 6] : [3, 4, 5],
@@ -2064,13 +2441,23 @@ function tabPlan(a) {
       <td><input type="date" class="tagfeld" data-p="glaeubiger.${i}.zweit" data-neu="1" value="${esc(z.g.zweit || '')}" aria-label="Plan versandt am – ${esc(z.g.name)}">${frist ? `<div class="klein${frist < heute() ? ' fehlt' : ''}">Frist ${esc(Z.datum(frist))}</div>` : ''}</td>
       <td><select class="tagfeld antwort-${esc(z.g.planAntwort || 'offen')}" data-p="glaeubiger.${i}.planAntwort" data-neu="1" aria-label="Antwort auf den Plan – ${esc(z.g.name)}">
         ${[['', '–'], ['ja', 'stimmt zu'], ['nein', 'lehnt ab']].map(([k, l]) => `<option value="${k}" ${(z.g.planAntwort || '') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></td>
-      <td class="brief-knoepfe"><button class="knopf klein" data-act="briefEinzel" data-i="${i}" data-art="plan" ${mit && !fehler ? '' : 'disabled'} title="Zweitschreiben mit Plan als PDF ansehen – ändert nichts an der Akte">Brief</button>${z.g.email ? `<button class="knopf klein" data-act="briefMail" data-i="${i}" data-art="plan" ${mit && !fehler ? '' : 'disabled'} title="E-Mail-Entwurf mit Schreiben und Plan im Anhang">E-Mail</button>` : ''}</td>
+      <td class="brief-knoepfe"><button class="knopf klein" data-act="briefEinzel" data-i="${i}" data-art="plan" ${mit && !fehler ? '' : 'disabled'} title="Zweitschreiben mit Plan als PDF ansehen – ändert nichts an der Akte">Brief</button>${z.g.email ? `<button class="knopf klein" data-act="briefMail" data-i="${i}" data-art="plan" ${mit && !fehler ? '' : 'disabled'} title="E-Mail-Entwurf mit Schreiben und Plan im Anhang">E-Mail</button>` : ''}${postKnopfEinzel(z.g, i, 'plan', !(mit && !fehler))}</td>
     </tr>`;
   }).join('');
   let ergebnis = '';
   if (nein.length) ergebnis = `<div class="hinweisbox">${nein.length === 1 ? 'Ein Gläubiger hat' : nein.length + ' Gläubiger haben'} den Plan abgelehnt. Die außergerichtliche Einigung kommt nur zustande, wenn alle Gläubiger zustimmen.</div>`;
   else if (ja.length === pr.zeilen.length) ergebnis = '<div class="infobox">Alle Gläubiger haben dem Plan zugestimmt.</div>';
   else if (ueber.length) ergebnis = `<div class="hinweisbox">Bei ${ueber.length === 1 ? 'einem Gläubiger' : ueber.length + ' Gläubigern'} ist die Frist ohne Antwort abgelaufen.</div>`;
+  // Zusaetzlich: Wie steht der Einigungsversuch, und kann der Antrag gestellt werden?
+  const alleRaus = versandt.length === pr.zeilen.length, entschieden = alleRaus && stumm.length === ueber.length;
+  const halbKopf = ja.length * 2 > pr.zeilen.length, halbSumme = jaSumme * 2 > pr.summe;
+  if (pr.zeilen.length && (nein.length || (entschieden && ja.length < pr.zeilen.length))) {
+    ergebnis += `<div class="infobox plan-fazit"><b>Der außergerichtliche Einigungsversuch ist gescheitert${entschieden ? '' : ' (es steht schon fest, auch wenn noch Antworten fehlen)'}.</b>
+      Zugestimmt haben ${ja.length} von ${pr.zeilen.length} Gläubigern (${prozent(pr.summe ? jaSumme / pr.summe : 0)} % der Forderungssumme)${halbKopf && halbSumme ? '' : ' – weniger als die Hälfte'}.
+      Der Insolvenzantrag kann jetzt gestellt werden; Gläubiger, Forderungen, Einkommen und Wohnkosten stehen schon in den Formularen.
+      ${halbKopf && halbSumme ? 'Weil mehr als die Hälfte nach Köpfen und Summe zugestimmt hat, kann im Antrag die Ersetzung der fehlenden Zustimmungen beantragt werden (§ 309 InsO).' : ''}
+      <a class="knopf haupt klein" href="#/akte/${a.id}/formulare">Zum Insolvenzantrag</a></div>`;
+  }
   return (pfVeraltet(g) ? `<div class="hinweisbox">Die hinterlegten Pfändungsfreigrenzen gelten seit ${esc(Z.datum(g.ab))} und sind inzwischen wahrscheinlich überholt (Anpassung jedes Jahr zum 1. Juli). Bitte die neuen Werte unter <a href="#/einstellungen">Einstellungen</a> eintragen.</div>` : '') +
     `<section class="karte"><h2>Pfändbarer Betrag<span class="hinweis">§ 850c ZPO · Freigrenzen ${g.eigen ? 'aus den Einstellungen' : 'gültig seit ' + esc(Z.datum(g.ab))}</span></h2>
       <div class="raster">
@@ -2098,6 +2485,7 @@ function tabPlan(a) {
       <span style="flex:1"></span>
       <button class="knopf" data-act="planPdf" ${fehler ? 'disabled' : ''}>Plan als PDF</button>
       ${offen.length ? `<button class="knopf haupt" data-act="briefAlle" data-art="plan" ${fehler ? 'disabled' : ''}>${offen.length} Zweitschreiben erzeugen</button>` : ''}
+      ${postKnopfAlle(a, 'plan', !!fehler)}
     </div>
     <section class="karte tabelle"><div class="tabelle-rahmen"><table class="liste briefliste">
       <thead><tr><th>Gläubiger</th><th class="r">Forderung</th><th class="r">Anteil</th>${raten ? '<th class="r">monatlich</th>' : ''}<th class="r">Zahlung gesamt</th><th>Plan versandt</th><th>Antwort</th><th></th></tr></thead>
@@ -2137,6 +2525,11 @@ function einstZumSpeichern() {
     Object.keys(BRIEF_STANDARD).forEach((k) => { if (JSON.stringify(b[k]) === JSON.stringify(BRIEF_STANDARD[k])) delete b[k]; });
     if (!Object.keys(b).length) delete e.briefe;
   }
+  if (e.mandant) {
+    Object.keys(MANDANT_STANDARD).forEach((k) => { if (JSON.stringify(e.mandant[k]) === JSON.stringify(MANDANT_STANDARD[k])) delete e.mandant[k]; });
+    if (!Object.keys(e.mandant).length) delete e.mandant;
+  }
+  if (e.rechnung && JSON.stringify(e.rechnung) === JSON.stringify(RECHNUNG_STANDARD)) delete e.rechnung;
   if (e.pfaendung && !Object.values(e.pfaendung).some((v) => String(v || '').trim())) delete e.pfaendung;
   return e;
 }
@@ -2170,7 +2563,7 @@ function ansichtEinstellungen() {
         ? 'Das Programm läuft vollständig in diesem Browser auf Ihrem eigenen Gerät, gelesen und gerechnet wird nur dort. Akten, Schreiben und Unterlagen werden zusätzlich verschlüsselt in der Online-Ablage gespeichert und sind auf jedem Gerät da, auf dem Sie sich anmelden. Der Schlüssel entsteht aus Ihrem Passwort und verlässt den Browser nicht. Erzeugte PDF-Dateien landen im Download-Ordner. Nur wenn unten die Suche nach Anschriften eingeschaltet ist, geht dafür der Name eines Gläubigers an die KI. Für das zuständige Gericht werden Postleitzahl und Wohnort beim Gerichtsverzeichnis der Justiz abgefragt.'
         : S.status.online
         ? 'Im eigenen Büro läuft das Programm nur auf dem eigenen Rechner und überträgt nichts ins Internet, solange die KI-Unterstützung ausgeschaltet ist. Nur diese Vorführung ist online erreichbar.'
-        : 'Das Programm läuft nur auf diesem Rechner und überträgt nichts ins Internet, solange die KI-Unterstützung ausgeschaltet ist. Einzige Ausnahme: Für das zuständige Gericht werden Postleitzahl und Wohnort beim Gerichtsverzeichnis der Justiz abgefragt.'}</p></section>` + (typeof portalKarte === 'function' ? portalKarte() : '') + briefKarte() + pfKarte() + kiKarte());
+        : 'Das Programm läuft nur auf diesem Rechner und überträgt nichts ins Internet, solange die KI-Unterstützung ausgeschaltet ist. Einzige Ausnahme: Für das zuständige Gericht werden Postleitzahl und Wohnort beim Gerichtsverzeichnis der Justiz abgefragt.'}</p></section>` + postKarte() + mandantKarte() + (typeof portalKarte === 'function' ? portalKarte() : '') + briefKarte() + pfKarte() + kiKarte());
 }
 
 // ---------------------------------------------------------------- KI-Unterstuetzung (freiwillig, eigener Schluessel des Bueros)
@@ -2383,7 +2776,14 @@ function beispielAkte() {
 // ---------------------------------------------------------------- Unterlagen vom Mandanten (Upload-Link)
 // Das Buero erzeugt einen Link, der Mandant laedt am Handy hoch (Seite web/mandant.html), die Dateien erscheinen hier.
 const UL_PUNKTE = ['Kontoauszüge der letzten 3 Monate', 'Gehaltsabrechnungen der letzten 3 Monate', 'Schreiben von Gläubigern, Inkasso und Gerichtsvollzieher',
-  'Bescheide (Jobcenter, Rente, Kindergeld)', 'Mietvertrag', 'Personalausweis (Vorder- und Rückseite)'];
+  'Bescheide (Jobcenter, Rente, Kindergeld)', 'Mietvertrag', 'Personalausweis (Vorder- und Rückseite)',
+  'Die letzten 2 Lohnnachweise', 'ALG-I-Bescheid (Arbeitslosengeld)', 'Bescheid vom Jobcenter (Bürgergeld / ALG II)', 'Belege über Kindergeld, Wohngeld, Pflegegeld oder andere Sozialleistungen',
+  'Kfz-Schein (auch wenn das Auto finanziert ist)', 'Lebens-, Renten- oder Riester-Versicherung', 'Nachweise über sonstiges Vermögen'];
+// Was das Büro für eine Privatinsolvenz immer braucht (ein Klick wählt alles aus). Der Mietvertrag nur, wenn der Mandant selbst im Vertrag steht.
+const UL_PRIVAT = ['Schreiben von Gläubigern, Inkasso und Gerichtsvollzieher', 'Die letzten 2 Lohnnachweise', 'ALG-I-Bescheid (Arbeitslosengeld)', 'Bescheid vom Jobcenter (Bürgergeld / ALG II)',
+  'Belege über Kindergeld, Wohngeld, Pflegegeld oder andere Sozialleistungen', 'Kontoauszüge der letzten 3 Monate', 'Mietvertrag', 'Kfz-Schein (auch wenn das Auto finanziert ist)',
+  'Lebens-, Renten- oder Riester-Versicherung', 'Nachweise über sonstiges Vermögen'];
+const UL_PRIVAT_HINWEIS = 'Bitte alles möglichst als PDF-Datei. Lohnnachweis, ALG-I- oder Jobcenter-Bescheid: nur was auf Sie zutrifft. Mietvertrag nur, wenn Sie selbst im Vertrag stehen.';
 const UL = { gewaehlt: new Set([UL_PUNKTE[0]]), hinweis: '', stand: '' };
 const ulVon = (a) => S.unterlagen[a.id] || { anforderungen: [], dateien: [] };
 const ulLink = (t) => `${location.origin}/u/${t}`;
@@ -2444,6 +2844,7 @@ function tabUnterlagen(a) {
     <p style="margin:0;color:var(--leise)">Im installierten Programm erzeugen Sie hier einen Link, über den der Mandant seine Unterlagen am Handy fotografiert und hochlädt. Dafür muss ein Rechner des Büros die Dateien annehmen. Im Portal läuft alles in Ihrem Browser, deshalb gibt es den Link hier nicht – Unterlagen lesen Sie oben selbst ein.</p></section>`;
   const anfordernImProgramm = `<section class="karte"><h2>Unterlagen vom Mandanten anfordern</h2>
     <div class="ul-wahl">${UL_PUNKTE.map((p) => `<button type="button" class="ul-chip${UL.gewaehlt.has(p) ? ' an' : ''}" data-act="ulWahl" data-punkt="${esc(p)}" aria-pressed="${UL.gewaehlt.has(p)}">${esc(p)}</button>`).join('')}</div>
+    <p class="ul-paket"><button type="button" class="knopf klein" data-act="ulPrivat">Alles für die Privatinsolvenz auswählen</button><span>Wählt die Unterlagen aus, die für eine Privatinsolvenz gebraucht werden, und bittet um PDF-Dateien.</span></p>
     <label class="f ul-hinweis"><span>Weitere Unterlagen oder Hinweis für den Mandanten</span><input type="text" id="ulHinweis" maxlength="300" value="${esc(UL.hinweis)}" placeholder="z. B. bitte auch den letzten Rentenbescheid"></label>
     <div class="ul-fuss"><button class="knopf haupt" data-act="ulNeu">Upload-Link erzeugen</button>
       <span>Der Link gilt 14 Tage und nur für diese Akte. Der Mandant kann darüber ausschließlich hochladen, nichts einsehen.</span></div></section>`;
@@ -2493,6 +2894,11 @@ Object.assign(aktionen, {
     if (UL.gewaehlt.has(p)) UL.gewaehlt.delete(p); else UL.gewaehlt.add(p);
     b.classList.toggle('an', UL.gewaehlt.has(p));
     b.setAttribute('aria-pressed', UL.gewaehlt.has(p));
+  },
+  ulPrivat() {
+    UL.gewaehlt = new Set(UL_PRIVAT);
+    if (!UL.hinweis.trim()) UL.hinweis = UL_PRIVAT_HINWEIS;
+    zeichne();
   },
   async ulNeu(b) {
     const a = aktuelleAkte();
@@ -3208,6 +3614,7 @@ window.addEventListener('hashchange', () => { offeneGl.clear(); zeichne(); });
   try {
     const [akten, einst, formulare, kiStand] = await Promise.all(['/api/akten', '/api/einstellungen', '/api/formulare', '/api/ki'].map((u) => api('GET', u).then((r) => r.json())));
     S.einst = einst; S.formulare = formulare; S.ki = kiStand;
+    postLaden().then(() => { if (/einstellungen|anschreiben|plan|mandant/.test(location.hash)) zeichne(); });
     S.status = await api('GET', '/api/status').then((r) => r.json()).catch(() => ({}));
     // Akten aus der Zeit vor der Auswahl der Verfahrensart wurden mit den Vordrucken der Regelinsolvenz angelegt
     S.akten = akten.map((a) => ergaenze(Object.assign({ verfahren: 'regel' }, a), neueAkte()));
