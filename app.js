@@ -1747,13 +1747,16 @@ window.addEventListener('pagehide', () => { if (HANDY.akte) fetch(`/api/handy/${
 const BRIEF_STANDARD = {
   fristTage: '14',
   erstVerbraucher: {
-    betreff: 'Forderungsaufstellung – {Mandant}, geb. {Geburtsdatum} – Ihr Zeichen: {Aktenzeichen}',
+    betreff: 'Ihre Forderung gegen {Mandant} | Außergerichtlicher Einigungsversuch im Rahmen der Insolvenzordnung (InsO)',
     text: 'Sehr geehrte Damen und Herren,\n\n'
-      + 'wir vertreten {Mandant}, {Mandant-Anschrift}. Eine Vollmacht ist beigefügt.\n\n'
-      + '{Mandant} ist zahlungsunfähig und beabsichtigt, in naher Zukunft einen Antrag auf Eröffnung des Insolvenzverfahrens zu stellen. Zuvor soll eine außergerichtliche Einigung mit allen Gläubigern auf der Grundlage eines Plans versucht werden (§ 305 Abs. 1 Nr. 1 InsO).\n\n'
-      + 'Zur Vorbereitung des Forderungsverzeichnisses bitten wir Sie gemäß § 305 Abs. 2 Satz 2 InsO, uns bis zum {Frist} eine schriftliche Aufstellung Ihrer Forderungen zu übersenden – aufgegliedert nach Hauptforderung, Zinsen und Kosten. Bitte teilen Sie uns dabei auch mit, ob die Forderung tituliert ist und ob Sicherheiten bestehen, und fügen Sie Kopien vorhandener Titel bei.\n\n'
-      + 'Wir bitten Sie, den Schriftverkehr in dieser Sache ausschließlich mit uns zu führen und bis zum Abschluss der Verhandlungen von Vollstreckungsmaßnahmen abzusehen.\n\n'
-      + 'Mit freundlichen Grüßen\n\n\n{Berater}\n{Büro}',
+      + '{Kurzname}{Geboren} wird von uns bei der Durchführung eines außergerichtlichen Einigungsversuchs im Rahmen des Verbraucherinsolvenzverfahrens gemäß § 305 Abs. 1 Nr. 1 InsO vertreten. {Kurzname} strebt eine Schuldenbereinigung auf der Grundlage der **Insolvenzordnung** (InsO) an. Erster Schritt ist die Durchführung eines außergerichtlichen Einigungsversuches mit den Gläubigern.\n\n'
+      + 'Hierzu benötigen wir zunächst einen Überblick über die gesamte Schuldensituation. Aus diesem Grunde bitten wir Sie, uns den aktuellen Forderungssaldo per\n\n'
+      + '**{Datum}**\n\n'
+      + 'mitzuteilen, aufgeschlüsselt nach Hauptforderung, Zinsen und Kosten und unter Herausrechnung der verjährten Zinsen (§ 197 Abs. 2 BGB). Zwecks Vergleichbarkeit ist der Forderungsstand zum genannten Datum wichtig, da auf dieser Basis die Quotierung erfolgen wird. Wenn Ihnen ein Titel oder eine Lohnabtretung vorliegt, bitten wir Sie, uns hiervon eine Kopie zukommen zu lassen. Sollten noch weitere Verfahren in Ihrem Hause anhängig sein, so bitten wir ebenfalls um Mitteilung aller weiteren Forderungssalden.\n\n'
+      + 'Wir bitten Sie, vorerst keine weiteren Vollstreckungsmaßnahmen in der Angelegenheit zu veranlassen. Erfahrungsgemäß dauert es einige Zeit, bis uns alle relevanten Daten vorliegen. Sobald dies der Fall ist, kommen wir unaufgefordert wieder auf Sie zu. Für Ihre Antwort bis zum\n\n'
+      + '**{Frist}**\n\n'
+      + 'wären wir Ihnen dankbar.\n\n'
+      + 'Mit freundlichen Grüßen\n\n\n{Berater}',
   },
   erstRegel: {
     betreff: 'Forderungsaufstellung – {Mandant}, geb. {Geburtsdatum} – Ihr Zeichen: {Aktenzeichen}',
@@ -1784,7 +1787,7 @@ const BRIEF_STANDARD = {
 };
 const BRIEF_ARTEN = [['erstVerbraucher', 'Erstschreiben – Verbraucherinsolvenz'], ['erstRegel', 'Erstschreiben – Regelinsolvenz'], ['erinnerung', 'Erinnerung, wenn keine Antwort kommt'],
   ['plan', 'Zweitschreiben – Angebot mit Schuldenbereinigungsplan']];
-const PLATZHALTER = ['Mandant', 'Geburtsdatum', 'Mandant-Anschrift', 'Gläubiger', 'Aktenzeichen', 'Forderung', 'Frist', 'Datum', 'Erstschreiben', 'Unser-Zeichen', 'Berater', 'Büro',
+const PLATZHALTER = ['Mandant', 'Kurzname', 'Geboren', 'Geburtsdatum', 'Mandant-Anschrift', 'Gläubiger', 'Aktenzeichen', 'Forderung', 'Frist', 'Datum', 'Erstschreiben', 'Unser-Zeichen', 'Berater', 'Büro',
   'Angebot', 'Verhältnisse', 'Pfändbar', 'Quote', 'Ihre-Rate', 'Ihr-Betrag', 'Gesamtschulden', 'Gläubigerzahl', 'Laufzeit', 'Planbeginn'];
 const BRIEF_NAME = { erst: ['Erstschreiben', 'Erstschreiben'], erinnerung: ['Erinnerung', 'Erinnerungen'], plan: ['Zweitschreiben', 'Zweitschreiben'] };
 const BRIEF_FELD = { erst: 'erst', erinnerung: 'erinnerung', plan: 'zweit' };
@@ -1838,6 +1841,8 @@ function briefFuer(a, g, art) {
     'gläubiger': g.name || '', 'aktenzeichen': g.az || '', 'forderung': Z.glSumme(g) ? Z.eur(Z.glSumme(g)) + ' EUR' : '',
     'frist': Z.datum(fristNach(heute())), 'datum': Z.datum(heute()), 'erstschreiben': Z.datum(g.erst), 'unser-zeichen': a.az || '',
     'berater': kz.berater || '', 'büro': kz.name || '',
+    'kurzname': firmaName(a) || (['frau', 'herr'].includes(gbAkte(a).anrede) ? `${gbAkte(a).anrede === 'frau' ? 'Frau' : 'Herr'} ${String(a.person.name || '').trim()}` : Z.voll(a.person)),
+    'geboren': !firmaName(a) && a.person.geburtsdatum ? ', geb. am ' + Z.datum(a.person.geburtsdatum) + ',' : '',
   };
   if (pr) Object.assign(werteP, planWerte(a, pr, g));
   const setzeEin = (t) => String(t || '').replace(/\{([^{}\n]{2,30})\}/g, (alles, k) => (k.trim().toLowerCase() in werteP ? werteP[k.trim().toLowerCase()] : alles));
@@ -1853,12 +1858,12 @@ function briefFuer(a, g, art) {
     text: setzeEin(vorlage.text).replace(/[ \t]+\n/g, '\n').trim(),
     fuss: [kz.name, kz.strasse, kz.plzOrt].filter(Boolean).join(' · '),
     anlage: pr ? planTabelle(a, pr) : undefined,
-    ...bueroBild(a, g, betreff + (anVertreter ? ` – Gläubiger: ${g.name}` : '')),
+    ...bueroBild(a, g, betreff, anVertreter),
   };
 }
 // Briefbild des Bueros fuer die Anschreiben an Glaeubiger: Name gross links, Angaben des Bueros rechts, Datum rechts,
 // Betreff mit Aktenzeichen des Glaeubigers darunter, unten Sprechzeiten und Bankverbindung (server.py: _brief_buero)
-function bueroBild(a, g, betreff) {
+function bueroBild(a, g, betreff, anVertreter) {
   const kz = S.einst.kanzlei || {}, r = rechnungEinst(), sauber = (l) => l.map((x) => String(x || '').trim()).filter(Boolean);
   const az = String(g.az || '').trim();
   // steht das Zeichen des Glaeubigers schon im Betreff, kommt es in die Zeile darunter
@@ -1873,7 +1878,7 @@ function bueroBild(a, g, betreff) {
     },
     ruecksende: sauber([kz.name, kz.strasse, kz.plzOrt]).join(', '),
     angaben: [['Datum', Z.datum(heute())], ['Unser Zeichen', a.az]],
-    betreff: sauber([ohneAz, az ? 'Az.: ' + az : '']).join('\n'),
+    betreff: sauber([ohneAz.split(/\s+\|\s+/)[0], anVertreter ? 'Gläubiger: ' + g.name : '', az ? 'Az.: ' + az : '', ...ohneAz.split(/\s+\|\s+/).slice(1)]).join('\n'),
   };
 }
 const briefDatei = (a, text) => `${dateiBasis(a)}_${text}`.replace(/[\\/:*?"<>|]/g, '-');
@@ -1907,7 +1912,9 @@ function tabAnschreiben(a) {
   const stummGl = st.filter((x) => x.z === 'faellig'), planBereit = angeschrieben === st.length && !n('wartet') && !neu.length;
   const weiter = (stummGl.length ? `<div class="infobox">${stummGl.length === 1 ? 'Ein Gläubiger hat' : stummGl.length + ' Gläubiger haben'} in der Frist nicht geantwortet. Für sie gilt weiter der Betrag aus dem eingelesenen Schreiben – er steht schon in der Gläubigerliste und im Plan.</div>` : '')
     + (planBereit ? `<div class="infobox">Alle Fristen sind abgelaufen oder beantwortet. Als Nächstes geht der Schuldenbereinigungsplan an die Gläubiger. <a class="knopf haupt klein" href="#/akte/${a.id}/plan">Zum Plan</a></div>` : '');
-  return hinweise + weiter + `<div class="summenzeile">
+  gbAkte(a);
+  const anredeFeld = a.verfahren === 'verbraucher' && !firmaName(a) ? `<div class="raster" style="margin-bottom:12px">${feld('Anrede des Mandanten (für „Frau …“ / „Herr …“ im Brief)', 'gerichtBrief.anrede', { typ: 'select', opt: ANREDEN, b: 4, neu: true })}</div>` : '';
+  return hinweise + weiter + anredeFeld + `<div class="summenzeile">
       <div><span>Angeschrieben</span><b>${angeschrieben} von ${st.length}</b></div>
       <div><span>Antworten</span><b>${antworten} von ${st.length}</b></div>
       <div><span>Frist läuft</span><b>${n('wartet')}</b></div>
