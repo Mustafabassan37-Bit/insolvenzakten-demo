@@ -2827,7 +2827,7 @@ function planRechnung(a) {
   const grenzen = pfGrenzen(), pf = pfaendbar(netto, personen, grenzen);
   const rate = Math.max(0, Z.zahl(p.rate) ?? pf), einmal = Math.max(0, Z.zahl(p.einmal) || 0);
   const art = p.art || (rate > 0 ? 'raten' : 'null');
-  const lz = parseInt(p.laufzeit, 10), laufzeit = lz >= 1 && lz <= 120 ? lz : 36;
+  const lz = parseInt(p.laufzeit, 10), laufzeit = lz >= 1 ? Math.min(lz, 36) : 36;   // hoechstens 36 Monate, wie das Insolvenzverfahren
   const t = new Date(), beginn = p.beginn || isoTag(new Date(t.getFullYear(), t.getMonth() + 2, 1));
   const gl = Z.glListe(a), forderung = gl.map((g) => Math.round(Z.glSumme(g) * 100)), summe = forderung.reduce((s, x) => s + x, 0);
   const mtl = art === 'raten' ? verteile(Math.round(rate * 100), forderung) : forderung.map(() => 0);
@@ -2981,7 +2981,7 @@ function tabPlan(a) {
         ${feld('Art des Plans', 'plan.art', { typ: 'select', ohneLeer: true, neu: true, b: 4, opt: [['', `automatisch – derzeit ${raten ? 'Ratenplan' : (pr.art === 'einmal' ? 'Einmalzahlung' : 'Nullplan')}`], ...PLAN_ARTEN] })}
         ${raten ? feld('Monatliche Rate für alle Gläubiger', 'plan.rate', { typ: 'num', b: 3, neu: true, ph: Z.eur(pr.pf) || '0,00' }) : ''}
         ${pr.art === 'einmal' ? feld('Einmalzahlung für alle Gläubiger', 'plan.einmal', { typ: 'num', b: 3, neu: true }) : ''}
-        ${pr.art !== 'einmal' ? feld('Laufzeit in Monaten', 'plan.laufzeit', { b: 2, neu: true, ph: '36' }) : ''}
+        ${pr.art !== 'einmal' ? feld('Laufzeit in Monaten (höchstens 36)', 'plan.laufzeit', { b: 2, neu: true, ph: '36' }) : ''}
         ${feld(pr.art === 'einmal' ? 'Fällig am' : 'Beginn', 'plan.beginn', { typ: 'date', b: 3, neu: true })}
       </div>
       <p class="pruef-fuss">${esc(planSatz(a, pr))}.${a.plan.beginn ? '' : ' Ohne Eintrag gilt als Beginn der Erste des übernächsten Monats.'}</p></section>
