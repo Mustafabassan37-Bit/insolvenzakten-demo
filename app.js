@@ -2215,13 +2215,17 @@ const gbArt = (a) => (['verbraucher', 'regel'].includes(gbAkte(a).art) ? gbAkte(
 // Was dem Antrag beiliegt, als Vorschlag: bei der Privatinsolvenz die Anlagen des amtlichen Vordrucks, sonst die Vordrucke der Akte
 function gbAnlagenVorschlag(a) {
   if (gbArt(a) === 'verbraucher') return ['Antrag auf Eröffnung des Insolvenzverfahrens gem. § 305 InsO',
-    ...['1', '2', '2 A', '3', '4', '5', '6', '7', '7 A', '7 B'].map((n) => `Anlage ${n} zum Eröffnungsantrag`),
-    ...(a.antrag.stundung ? ['Antrag auf Verfahrenskostenstundung'] : []),
-    ...(a.antrag.rsb ? ['Antrag auf Erteilung der Restschuldbefreiung (nebst Anlagen)'] : [])];
+    ...['1', '2', '2 A', '3', '4', '5'].map((n) => `Anlage ${n} zum Eröffnungsantrag`),
+    ...['5 A', '5 G', '5 J'].map((n) => `Ergänzungsblatt ${n} zum Vermögensverzeichnis`),
+    ...['6', '7', '7 A', '7 B'].map((n) => `Anlage ${n} zum Eröffnungsantrag`),
+    'Antrag auf Verfahrenskostenstundung', 'Antrag auf Erteilung der Restschuldbefreiung (nebst Anlagen)'];
+  return gbAnlagenRegel(a);
+}
+function gbAnlagenRegel(a) {
   return [...formulareFuer(a).filter((fm) => !fm.fehlt && !((fm.id === 'rsb' && !a.antrag.rsb) || (['vks', 'erklaerung'].includes(fm.id) && !a.antrag.stundung))).map((fm) => fm.titel),
     ...(Z.glListe(a).length ? ['Gläubiger- und Forderungsverzeichnis'] : [])];
 }
-const gbAnlagen = (a) => { const eigen = String(gbAkte(a).anlagen || '').split('\n').map((z) => z.replace(/^\s*\d+[.)]\s*/, '').replace(/[,.;]\s*$/, '').trim()).filter(Boolean); return eigen.length ? eigen : gbAnlagenVorschlag(a); };
+const gbAnlagen = (a) => { const eigen = String(gbAkte(a).anlagen || '').split('\n').map((z) => z.replace(/^\s*\d+[.)]\s*/, '').replace(/[,.;]\s*$/, '').trim()).filter(Boolean); const alt = gbArt(a) === 'verbraucher' && eigen.join('|') === gbAnlagenRegel(a).map((z) => z.replace(/[,.;]\s*$/, '').trim()).join('|'); return eigen.length && !alt ? eigen : gbAnlagenVorschlag(a); };
 // Das Gericht der Akte; fehlt dort etwas, hilft das schon ermittelte zustaendige Gericht (gericht.amtlich) aus
 function gbGericht(a) {
   const g = a.gericht || {}, m = g.amtlich, passt = !!(m && m.gefunden && m.fuer === gerichtFuer(a)), klein = (x) => String(x || '').trim().toLowerCase();
@@ -2277,7 +2281,7 @@ function gerichtBriefKarte(a) {
       ${feld('Anlagen – eine je Zeile (leer = Vorschlag unten)', 'gerichtBrief.anlagen', { typ: 'area', b: 12, zeilen: eigen ? Math.min(20, liste.length + 2) : 3, neu: true })}
     </div>
     ${eigen ? '' : `<div class="klein" style="margin:10px 0 0"><b>Vorschlag für die Anlagen:</b><ol style="margin:6px 0 0 18px;padding:0">${liste.map((z) => `<li>${esc(z)}</li>`).join('')}</ol>
-      <p style="margin:8px 0 0">${gbArt(a) === 'verbraucher' ? 'Ergänzungsblätter zum Vermögensverzeichnis (5 A bis 5 K) unterscheiden sich je Akte – bitte die Liste übernehmen und ergänzen. ' : ''}<button type="button" class="knopf klein" data-act="gbListe">Liste zum Bearbeiten übernehmen</button></p></div>`}
+      <p style="margin:8px 0 0">${gbArt(a) === 'verbraucher' ? 'Vorgeschlagen sind die Ergänzungsblätter 5 A, 5 G und 5 J. Welche Ergänzungsblätter (5 A bis 5 K) beiliegen, unterscheidet sich je Akte – bitte die Liste übernehmen und anpassen. ' : ''}<button type="button" class="knopf klein" data-act="gbListe">Liste zum Bearbeiten übernehmen</button></p></div>`}
     <p class="md-knoepfe" style="margin-top:14px"><button class="knopf haupt" data-act="gbPdf">Anschreiben als PDF</button></p>
     <p class="pruef-fuss">Der Text ist ein Muster und lässt sich unter <a href="#/einstellungen">Einstellungen</a> anpassen.</p></section>`;
 }
