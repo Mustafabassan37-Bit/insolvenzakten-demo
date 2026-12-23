@@ -1790,6 +1790,34 @@ const BRIEF_STANDARD = {
       + 'Mit freundlichen Grüßen\n\n\n{Berater}\n{Büro}',
   },
   plan: {
+    betreff: '{Gläubiger} gegen {Mandant} | Außergerichtlicher Einigungsversuch im Rahmen der Insolvenzordnung (InsO)',
+    text: 'Sehr geehrte Damen und Herren,\n\n'
+      + 'mittlerweile liegen uns alle relevanten Daten vor, so dass wir Ihnen nun einen außergerichtlichen Einigungsvorschlag unterbreiten können:\n\n'
+      + '{Kurzname} ist bei Ihnen mit insgesamt {Forderung} verschuldet.\n\n'
+      + 'Die familiäre und wirtschaftliche Situation stellt sich wie folgt dar:\n\n'
+      + '{Kurzname} ist {Alter}{Familie}. {Kurzname} {Einkommen}.\n\n'
+      + '**{Pfändbar-Satz}**\n\n'
+      + '{Kurzname} möchte ein Insolvenzverfahren vermeiden. Wir unterbreiten Ihnen folgendes Vergleichsangebot:\n\n'
+      + '{Angebot}\n\n'
+      + 'Für Ihre Entscheidung geben wir zu bedenken, dass im gerichtlichen Verfahren geringere Beträge zur Verteilung kommen, als von uns jetzt angeboten werden. Auch hier wird eine Veränderung der pfändbaren Beträge entsprechend berücksichtigt. Allerdings werden dann hiervon die Gerichtskosten sowie die Kosten des Insolvenzverwalters in Abzug gebracht. Im gerichtlichen Verfahren sind Sie somit aller Voraussicht nach schlechter gestellt.\n\n'
+      + 'Wir bitten Sie daher im Interesse aller Beteiligten um Ihre Zustimmung zu unserem Vergleichsvorschlag bis spätestens zum\n\n'
+      + '**{Frist}**\n\n'
+      + 'Sollten Sie noch Fragen haben, stehen wir Ihnen gerne zur Verfügung.\n\n'
+      + 'Mit freundlichen Grüßen\n\n\n{Berater}',
+  },
+};
+// Fruehere Mustertexte: Steht einer davon unveraendert in den Einstellungen, tritt das neue Muster an seine Stelle. Eigene Texte bleiben.
+const BRIEF_FRUEHER = {
+  erstVerbraucher: {
+    betreff: 'Forderungsaufstellung – {Mandant}, geb. {Geburtsdatum} – Ihr Zeichen: {Aktenzeichen}',
+    text: 'Sehr geehrte Damen und Herren,\n\n'
+      + 'wir vertreten {Mandant}, {Mandant-Anschrift}. Eine Vollmacht ist beigefügt.\n\n'
+      + '{Mandant} ist zahlungsunfähig und beabsichtigt, in naher Zukunft einen Antrag auf Eröffnung des Insolvenzverfahrens zu stellen. Zuvor soll eine außergerichtliche Einigung mit allen Gläubigern auf der Grundlage eines Plans versucht werden (§ 305 Abs. 1 Nr. 1 InsO).\n\n'
+      + 'Zur Vorbereitung des Forderungsverzeichnisses bitten wir Sie gemäß § 305 Abs. 2 Satz 2 InsO, uns bis zum {Frist} eine schriftliche Aufstellung Ihrer Forderungen zu übersenden – aufgegliedert nach Hauptforderung, Zinsen und Kosten. Bitte teilen Sie uns dabei auch mit, ob die Forderung tituliert ist und ob Sicherheiten bestehen, und fügen Sie Kopien vorhandener Titel bei.\n\n'
+      + 'Wir bitten Sie, den Schriftverkehr in dieser Sache ausschließlich mit uns zu führen und bis zum Abschluss der Verhandlungen von Vollstreckungsmaßnahmen abzusehen.\n\n'
+      + 'Mit freundlichen Grüßen\n\n\n{Berater}\n{Büro}',
+  },
+  plan: {
     betreff: 'Schuldenbereinigungsplan – {Mandant}, geb. {Geburtsdatum} – Ihr Zeichen: {Aktenzeichen}',
     text: 'Sehr geehrte Damen und Herren,\n\n'
       + 'in der Schuldenangelegenheit {Mandant}, {Mandant-Anschrift}, unterbreiten wir Ihnen den folgenden Vorschlag zur außergerichtlichen Schuldenbereinigung.\n\n'
@@ -1803,11 +1831,11 @@ const BRIEF_STANDARD = {
 const BRIEF_ARTEN = [['erstVerbraucher', 'Erstschreiben – Verbraucherinsolvenz'], ['erstRegel', 'Erstschreiben – Regelinsolvenz'], ['erinnerung', 'Erinnerung, wenn keine Antwort kommt'],
   ['plan', 'Zweitschreiben – Angebot mit Schuldenbereinigungsplan']];
 const PLATZHALTER = ['Mandant', 'Kurzname', 'Geboren', 'Geburtsdatum', 'Mandant-Anschrift', 'Gläubiger', 'Aktenzeichen', 'Forderung', 'Frist', 'Datum', 'Erstschreiben', 'Unser-Zeichen', 'Berater', 'Büro',
-  'Angebot', 'Verhältnisse', 'Pfändbar', 'Quote', 'Ihre-Rate', 'Ihr-Betrag', 'Gesamtschulden', 'Gläubigerzahl', 'Laufzeit', 'Planbeginn'];
+  'Angebot', 'Alter', 'Familie', 'Einkommen', 'Pfändbar-Satz', 'Rate', 'Nummer', 'Laufzeit-Text', 'Verhältnisse', 'Pfändbar', 'Quote', 'Ihre-Rate', 'Ihr-Betrag', 'Gesamtschulden', 'Gläubigerzahl', 'Laufzeit', 'Planbeginn'];
 const BRIEF_NAME = { erst: ['Erstschreiben', 'Erstschreiben'], erinnerung: ['Erinnerung', 'Erinnerungen'], plan: ['Zweitschreiben', 'Zweitschreiben'] };
 const BRIEF_FELD = { erst: 'erst', erinnerung: 'erinnerung', plan: 'zweit' };
 // Antwortfrist: Vorgabe 21 Tage; die fruehere Vorgabe 14 wird einmal umgestellt (frist21 merkt das), eine eigene Zahl bleibt
-const briefe = () => { const b = (S.einst.briefe ??= {}); if (!b.frist21) { if (b.fristTage === '14' || b.fristTage === 14) b.fristTage = '21'; b.frist21 = true; } return ergaenze(b, BRIEF_STANDARD); };
+const briefe = () => { const b = (S.einst.briefe ??= {}); const gl = (x, y) => String(x || '').replace(/\r/g, '').trim() === y.trim(); for (const k of Object.keys(BRIEF_FRUEHER)) if (b[k] && gl(b[k].text, BRIEF_FRUEHER[k].text) && gl(b[k].betreff, BRIEF_FRUEHER[k].betreff)) delete b[k]; if (!b.frist21) { if (b.fristTage === '14' || b.fristTage === 14) b.fristTage = '21'; b.frist21 = true; } return ergaenze(b, BRIEF_STANDARD); };
 
 // Tage als JJJJ-MM-TT in Ortszeit
 const isoTag = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -2831,20 +2859,42 @@ function planVerhaeltnisse(a, pr) {
 const planPfaendbar = (pr) => (pr.pf > 0 ? `${Z.eur(pr.pf)} EUR monatlich` : 'kein pfändbarer Betrag');
 // Werte fuer die Platzhalter des Zweitschreibens
 function planWerte(a, pr, g) {
-  const z = pr.zeilen.find((x) => x.g === g) || { forderung: 0, anteil: 0, mtl: 0, gesamt: 0 }, wer = Z.voll(a.person);
+  const z = pr.zeilen.find((x) => x.g === g) || { forderung: 0, anteil: 0, mtl: 0, gesamt: 0 };
+  const anrede = gbAkte(a).anrede, wer = firmaName(a) || (['frau', 'herr'].includes(anrede) ? `${anrede === 'frau' ? 'Frau' : 'Herr'} ${String(a.person.name || '').trim()}` : Z.voll(a.person));
+  const eur = (cent) => eurC(cent) + ' €', nummer = pr.zeilen.findIndex((x) => x.g === g) + 1;
+  const dauer = pr.laufzeit % 12 === 0 ? (pr.laufzeit === 12 ? 'einem Jahr' : `${pr.laufzeit / 12} Jahren`) : `${pr.laufzeit} Monaten`;
+  const beginn = `beginnt am ${Z.datum(pr.beginn)}, vorausgesetzt, dass bis dahin eine Einigung zustande kommt`;
+  const zurueck = `erhält ${wer} den entwerteten Vollstreckungstitel zurück, eine Bewilligung zur Löschung bei der Schufa und ein Erledigungsschreiben.`;
   let angebot;
   if (pr.art === 'raten') {
-    angebot = `${wer} bietet an, ${pr.laufzeit} Monate lang, beginnend am ${Z.datum(pr.beginn)}, monatlich insgesamt ${Z.eur(pr.rate)} EUR an alle Gläubiger zu zahlen – zusammen ${eurC(pr.gesamt)} EUR. `
-      + `Der Betrag wird im Verhältnis der Forderungen verteilt (Quote ${prozent(pr.quote)} %). Auf Ihre Forderung entfallen monatlich ${eurC(z.mtl)} EUR, insgesamt ${eurC(z.gesamt)} EUR.`;
+    angebot = `Analog zur Wohlverhaltensperiode im gerichtlichen Verfahren sieht unser außergerichtlicher Einigungsvorschlag eine Laufzeit von ${dauer} vor. Während der Laufzeit zahlt ${wer} eine **monatliche feste Gesamtrate von ${Z.eur(pr.rate)} €**. Diese Beträge werden nach der sich für jeden Gläubiger errechnenden Quote auf alle beteiligten Gläubiger verteilt.\n\n`
+      + `Auf Ihre Forderung errechnet sich ein Gesamttilgungsangebot von ${eur(z.gesamt)}, nähere Einzelheiten entnehmen Sie bitte dem beigefügten Zahlungsplan. Ihre Forderung ist die laufende Nummer ${nummer}.\n\n`
+      + 'Diese Beträge gelten für den Zeitpunkt der Erstellung des Schuldenbereinigungsplans.\n\n'
+      + 'Bei einer wesentlichen Verbesserung der Einkommenssituation von dauerhaft mindestens 10 % oder bei einem Wegfall von Unterhaltspflichten erfolgt eine Anhebung der Rate entsprechend dem dann pfändbaren Betrag gem. § 850c ZPO.\n\n'
+      + `Der Zahlungsplan ${beginn}. Die Raten sind jeweils zum 05. des Monats fällig.\n\n`
+      + `Nach Zahlung der letzten Rate ${zurueck}`;
   } else if (pr.art === 'einmal') {
-    angebot = `${wer} bietet an, zur Abgeltung aller Forderungen einmalig insgesamt ${eurC(pr.gesamt)} EUR zu zahlen, fällig am ${Z.datum(pr.beginn)}. `
-      + `Der Betrag wird im Verhältnis der Forderungen verteilt (Quote ${prozent(pr.quote)} %). Auf Ihre Forderung entfallen ${eurC(z.gesamt)} EUR.`;
+    angebot = `${wer} bietet an, zur Abgeltung aller Forderungen **einmalig insgesamt ${eur(pr.gesamt)}** zu zahlen. Der Betrag wird nach der sich für jeden Gläubiger errechnenden Quote auf alle beteiligten Gläubiger verteilt.\n\n`
+      + `Auf Ihre Forderung errechnet sich ein Tilgungsangebot von ${eur(z.gesamt)}, nähere Einzelheiten entnehmen Sie bitte dem beigefügten Zahlungsplan. Ihre Forderung ist die laufende Nummer ${nummer}.\n\n`
+      + `Die Zahlung ist am ${Z.datum(pr.beginn)} fällig, vorausgesetzt, dass bis dahin eine Einigung zustande kommt.\n\n`
+      + `Nach der Zahlung ${zurueck}`;
   } else {
     angebot = `${wer} verfügt derzeit weder über pfändbares Einkommen noch über verwertbares Vermögen. Zahlungen können deshalb zurzeit nicht angeboten werden (Nullplan). `
-      + `Entstehen innerhalb von ${pr.laufzeit} Monaten ab dem ${Z.datum(pr.beginn)} pfändbare Einkommensanteile, werden sie im Verhältnis der Forderungen an die Gläubiger verteilt.`;
+      + `Entstehen innerhalb von ${pr.laufzeit} Monaten ab dem ${Z.datum(pr.beginn)} pfändbare Einkommensanteile, werden sie nach der sich für jeden Gläubiger errechnenden Quote an die Gläubiger verteilt. Ihre Forderung ist die laufende Nummer ${nummer} des beigefügten Plans.`;
   }
-  return { 'verhältnisse': planVerhaeltnisse(a, pr), 'pfändbar': planPfaendbar(pr), 'angebot': angebot, 'quote': prozent(pr.quote), 'ihre-rate': eurC(z.mtl) + ' EUR', 'ihr-betrag': eurC(z.gesamt) + ' EUR', 'forderung': eurC(z.forderung) + ' EUR',
-    'gesamtschulden': eurC(pr.summe) + ' EUR', 'gläubigerzahl': String(pr.zeilen.length), 'laufzeit': String(pr.laufzeit), 'planbeginn': Z.datum(pr.beginn) };
+  // Alter, Familie und Einkommen in den Worten der Vorlage
+  const geb = tagVon(a.person.geburtsdatum), jetzt = new Date();
+  const jahre = geb ? jetzt.getFullYear() - geb.getFullYear() - (jetzt.getMonth() < geb.getMonth() || (jetzt.getMonth() === geb.getMonth() && jetzt.getDate() < geb.getDate()) ? 1 : 0) : 0;
+  const fam = Z.label(Z.FAMILIENSTAND, a.person.familienstand) || '';
+  const unterhalt = pr.personen ? `${pr.personen === 1 ? 'einer Person' : pr.personen + ' Personen'} gegenüber zum Unterhalt verpflichtet` : 'niemandem zum Unterhalt verpflichtet';
+  const familie = [jahre > 0 && jahre < 120 ? `${jahre} Jahre alt` : '', fam].filter(Boolean);
+  const quellen = pr.mit.map((t) => (t[0] === 'Arbeitseinkommen' ? 'Erwerbstätigkeit' : t[0]));
+  const einkommen = pr.netto > 0 ? `verfügt über Einkommen${quellen.length ? ' aus ' + quellen.join(' und ') : ''} von monatlich netto ${Z.eur(pr.netto)} €` : 'verfügt derzeit über kein eigenes Einkommen';
+  const beiUnterhalt = pr.personen ? `bei ${pr.personen === 1 ? 'einer Unterhaltsverpflichtung' : pr.personen + ' Unterhaltsverpflichtungen'}` : 'ohne Unterhaltsverpflichtung';
+  return { 'verhältnisse': planVerhaeltnisse(a, pr), 'pfändbar': planPfaendbar(pr), 'angebot': angebot, 'quote': prozent(pr.quote), 'ihre-rate': eur(z.mtl), 'ihr-betrag': eur(z.gesamt), 'forderung': eur(z.forderung),
+    'gesamtschulden': eur(pr.summe), 'gläubigerzahl': String(pr.zeilen.length), 'laufzeit': String(pr.laufzeit), 'planbeginn': Z.datum(pr.beginn),
+    'alter': familie.length ? familie.join(', ') + ' und ' : '', 'familie': unterhalt, 'einkommen': einkommen, 'rate': Z.eur(pr.rate) + ' €', 'nummer': String(nummer), 'laufzeit-text': dauer,
+    'pfändbar-satz': pr.pf > 0 ? `Somit ergibt sich ${beiUnterhalt} ein pfändbarer Betrag nach der Tabelle zu § 850c ZPO von ${Z.eur(pr.pf)} € monatlich.` : `Somit ergibt sich ${beiUnterhalt} nach der Tabelle zu § 850c ZPO kein pfändbarer Betrag.` };
 }
 // Der Plan als Tabelle (PDF): eigene Datei und Anlage zu jedem Zweitschreiben
 function planTabelle(a, pr) {
