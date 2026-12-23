@@ -1935,7 +1935,7 @@ function tabAnschreiben(a) {
   const weiter = (stummGl.length ? `<div class="infobox">${stummGl.length === 1 ? 'Ein Gläubiger hat' : stummGl.length + ' Gläubiger haben'} in der Frist nicht geantwortet. Für sie gilt weiter der Betrag aus dem eingelesenen Schreiben – er steht schon in der Gläubigerliste und im Plan.</div>` : '')
     + (planBereit ? `<div class="infobox">Alle Fristen sind abgelaufen oder beantwortet. Als Nächstes geht der Schuldenbereinigungsplan an die Gläubiger. <a class="knopf haupt klein" href="#/akte/${a.id}/plan">Zum Plan</a></div>` : '');
   gbAkte(a);
-  const anredeFeld = `<div class="raster" style="margin-bottom:12px">${a.verfahren === 'verbraucher' && !firmaName(a) ? feld('Anrede des Mandanten (für „Frau …“ / „Herr …“ im Brief)', 'gerichtBrief.anrede', { typ: 'select', opt: ANREDEN, b: 4, neu: true }) : ''}${feld(`Rechtsanwalt im Briefkopf (leer = ${kopfName(S.einst.kanzlei || {}) || 'Büro aus den Einstellungen'})`, 'gerichtBrief.kopf', { typ: 'select', opt: briefkoepfe().map((k) => [kopfName(k), kopfName(k)]), b: 5, neu: true })}<div class="f b3" style="align-self:end"><button type="button" class="knopf" data-act="kopfAnlegen" style="width:100%">＋ Rechtsanwalt anlegen</button></div></div>`;
+  const anredeFeld = `<div class="raster" style="margin-bottom:12px">${a.verfahren === 'verbraucher' && !firmaName(a) ? feld('Anrede des Mandanten (für „Frau …“ / „Herr …“ im Brief)', 'gerichtBrief.anrede', { typ: 'select', opt: ANREDEN, b: 4, neu: true }) : ''}${feld(`Rechtsanwalt im Briefkopf (leer = ${kopfName(S.einst.kanzlei || {}) || 'Büro aus den Einstellungen'})`, 'gerichtBrief.kopf', { typ: 'select', opt: briefkoepfe().map((k) => [kopfName(k), kopfName(k)]), b: 5, neu: true })}<div class="f b3" style="align-self:end;display:flex;gap:8px"><button type="button" class="knopf" data-act="kopfBearbeiten" style="flex:1" title="Den gewählten Rechtsanwalt in den Einstellungen ändern">Bearbeiten</button><button type="button" class="knopf" data-act="kopfAnlegen" style="flex:1" title="Einen weiteren Rechtsanwalt anlegen">＋ Neu</button></div></div>`;
   return hinweise + weiter + anredeFeld + `<div class="summenzeile">
       <div><span>Angeschrieben</span><b>${angeschrieben} von ${st.length}</b></div>
       <div><span>Antworten</span><b>${antworten} von ${st.length}</b></div>
@@ -2262,6 +2262,7 @@ function gbGericht(a) {
 const MONATE = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 const datumLang = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || '')); return m ? `${parseInt(m[3], 10)}. ${MONATE[parseInt(m[2], 10) - 1] || ''} ${m[1]}` : Z.datum(iso); };
 // Mehrere Anwaelte: jeder mit eigenem Briefkopf (Einstellungen); in der Akte wird gewaehlt, wessen Kopf auf dem Anschreiben steht
+let KOPF_OFFEN = -1;          // welcher Anwalt in den Einstellungen aufgeklappt gezeigt wird
 const KOPF_LEER = { name: '', zusatz: '', berater: '', strasse: '', plzOrt: '', telefon: '', telefax: '', email: '', web: '', bank: '', iban: '', bic: '' };
 const kopfName = (k) => [String(k.berater || '').trim(), String(k.name || '').trim()].filter(Boolean).join(' – ');
 const briefkoepfe = () => (S.einst.briefkoepfe || []).filter((k) => kopfName(k));
@@ -2312,7 +2313,7 @@ function gerichtBriefKarte(a) {
       ${feld('Datum des Schreibens (leer = heute)', 'gerichtBrief.datum', { typ: 'date', b: 3, neu: true })}
       ${feld(`Text (leer = ${Z.label(GERICHT_ARTEN, a.verfahren === 'regel' || a.verfahren === 'kapital' ? 'regel' : 'verbraucher')})`, 'gerichtBrief.art', { typ: 'select', opt: GERICHT_ARTEN, b: 6, neu: true })}
       ${feld(`Rechtsanwalt im Briefkopf (leer = ${kopfName(S.einst.kanzlei || {}) || 'Büro aus den Einstellungen'})`, 'gerichtBrief.kopf', { typ: 'select', opt: briefkoepfe().map((k) => [kopfName(k), kopfName(k)]), b: 9, neu: true })}
-      <div class="f b3" style="align-self:end"><button type="button" class="knopf" data-act="kopfAnlegen" style="width:100%">＋ Rechtsanwalt anlegen</button></div>
+      <div class="f b3" style="align-self:end;display:flex;gap:8px"><button type="button" class="knopf" data-act="kopfBearbeiten" style="flex:1" title="Den gewählten Rechtsanwalt in den Einstellungen ändern">Bearbeiten</button><button type="button" class="knopf" data-act="kopfAnlegen" style="flex:1" title="Einen weiteren Rechtsanwalt anlegen">＋ Neu</button></div>
       ${feld('Anlagen – eine je Zeile (leer = Vorschlag unten)', 'gerichtBrief.anlagen', { typ: 'area', b: 12, zeilen: eigen ? Math.min(20, liste.length + 2) : 3, neu: true })}
     </div>
     ${eigen ? '' : `<div class="klein" style="margin:10px 0 0"><b>Vorschlag für die Anlagen:</b><ol style="margin:6px 0 0 18px;padding:0">${liste.map((z) => `<li>${esc(z)}</li>`).join('')}</ol>
@@ -2322,10 +2323,20 @@ function gerichtBriefKarte(a) {
 }
 Object.assign(aktionen, {
   // neuen Anwalt anlegen: in die Einstellungen springen, dort eine leere Karte aufklappen und hinrollen
+  // den in der Akte gewaehlten Anwalt in den Einstellungen aufklappen (ohne Auswahl: die Karte mit allen Anwaelten)
+  async kopfBearbeiten() {
+    await jetztSpeichern();
+    const a = aktuelleAkte(), wahl = a ? kopfGewaehlt(a) : null;
+    if (!briefkoepfe().length) return aktionen.kopfAnlegen();
+    KOPF_OFFEN = wahl ? (S.einst.briefkoepfe || []).indexOf(wahl) : (briefkoepfe().length === 1 ? (S.einst.briefkoepfe || []).indexOf(briefkoepfe()[0]) : -1);
+    location.hash = '#/einstellungen';
+    setTimeout(() => { const k = document.getElementById('briefkoepfe'); if (k) { (k.querySelector('details[open]') || k).scrollIntoView({ block: 'start' }); const e = k.querySelector('details[open] input'); if (e) e.focus(); } }, 400);
+  },
   async kopfAnlegen() {
     await jetztSpeichern();
     const arr = S.einst.briefkoepfe || (S.einst.briefkoepfe = []);
     if (!arr.some((k) => !kopfName(k))) arr.push(Object.assign({}, KOPF_LEER));
+    KOPF_OFFEN = arr.findIndex((k) => !kopfName(k));
     location.hash = '#/einstellungen';
     setTimeout(() => { const k = document.getElementById('briefkoepfe'); if (k) { k.scrollIntoView({ block: 'start' }); const e = k.querySelector('details[open] input'); if (e) e.focus(); } }, 400);
   },
@@ -2360,9 +2371,9 @@ function briefkopfKarte() {
   arr.forEach((k) => ergaenze(k, KOPF_LEER));
   return `<section class="karte" id="briefkoepfe"><h2>Anwälte und Briefköpfe<span class="hinweis">für das Anschreiben an das Insolvenzgericht – in der Akte unter „Formulare“ wird gewählt, wessen Briefkopf erscheint</span></h2>
     ${arr.length ? '' : '<p class="md-zeile klein">Noch kein weiterer Anwalt eingetragen. Ohne Eintrag steht das Büro von oben im Briefkopf.</p>'}
-    ${arr.map((k, i) => `<details class="brief-vorlage"${kopfName(k) ? '' : ' open'}><summary>${esc(kopfName(k) || 'Neuer Anwalt')}</summary>
+    ${arr.map((k, i) => `<details class="brief-vorlage"${kopfName(k) && i !== KOPF_OFFEN ? '' : ' open'}><summary>${esc(kopfName(k) || 'Neuer Anwalt')}<span class="hinweis">antippen zum Bearbeiten</span></summary>
       <div class="raster">
-        ${feld('Name der Kanzlei (groß im Briefkopf)', `briefkoepfe.${i}.name`, { b: 6, neu: true, ph: 'z. B. Anwaltskanzlei Beispiel – Insolvenzberatung' })}${feld('Anwalt/Anwältin', `briefkoepfe.${i}.berater`, { b: 6, neu: true, ph: 'z. B. Rechtsanwältin Erika Beispiel' })}
+        ${feld('Name der Kanzlei (groß im Briefkopf)', `briefkoepfe.${i}.name`, { b: 6, ph: 'z. B. Anwaltskanzlei Beispiel – Insolvenzberatung' })}${feld('Anwalt/Anwältin', `briefkoepfe.${i}.berater`, { b: 6, ph: 'z. B. Rechtsanwältin Erika Beispiel' })}
         ${feld('Zusatz unter dem Namen (Gläubiger-Anschreiben)', `briefkoepfe.${i}.zusatz`, { b: 12, ph: 'z. B. Geeignete Person im Sinne des § 305 Abs. 1 Nr. 1 InsO – kann leer bleiben' })}
         ${feld('Straße und Hausnummer', `briefkoepfe.${i}.strasse`, { b: 6 })}${feld('PLZ und Ort', `briefkoepfe.${i}.plzOrt`, { b: 6 })}
         ${feld('Telefon', `briefkoepfe.${i}.telefon`, { b: 3 })}${feld('Telefax', `briefkoepfe.${i}.telefax`, { b: 3 })}${feld('E-Mail', `briefkoepfe.${i}.email`, { b: 3 })}${feld('Internetseite', `briefkoepfe.${i}.web`, { b: 3 })}
