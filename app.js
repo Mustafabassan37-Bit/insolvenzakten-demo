@@ -389,10 +389,10 @@ const istKapital = (a) => a.verfahren === 'kapital';
 const firmaName = (a) => (istKapital(a) && a.firma && String(a.firma.name || '').trim()) || '';
 const aktenName = (a) => firmaName(a) || Z.zeile(a.person.name, a.person.vorname) || 'Neue Akte';
 // Welche Vordrucke zu dieser Akte gehören: die Gesellschaft hat ihren eigenen Antrag, RSB und Stundung gibt es für sie nicht
-// Die Verbraucherinsolvenz hat ihren eigenen amtlichen Vordruck (mit Antrag auf Restschuldbefreiung und Abtretung) statt des Antrags der Regelinsolvenz
+// Die Verbraucherinsolvenz hat ihren eigenen amtlichen Vordruck statt des Antrags der Regelinsolvenz
 const istVerbraucher = (a) => a.verfahren === 'verbraucher';
 const formulareFuer = (a) => S.formulare.filter((fm) => (istKapital(a) ? fm.id === 'antragJp' : fm.id !== 'antragJp')
-  && (istVerbraucher(a) ? !['antrag', 'rsb'].includes(fm.id) : fm.id !== 'vinso'));
+  && (istVerbraucher(a) ? fm.id !== 'antrag' : fm.id !== 'vinso'));          // der eigene RSB-Antrag bleibt auch bei der Privatinsolvenz dabei (Wunsch des Bueros)
 const kuerzel = (a) => (firmaName(a) ? firmaName(a).replace(/[^A-Za-zÄÖÜäöü ]/g, '').split(/\s+/).filter(Boolean).slice(0, 2).map((x) => x.charAt(0)).join('') : (a.person.vorname || '').trim().charAt(0) + (a.person.name || '').trim().charAt(0)).toUpperCase() || '–';
 
 // Kleine Strichzeichnungen fuer Navigation und Kennzahlen (im Programm enthalten, nichts wird nachgeladen)
