@@ -286,15 +286,30 @@ function verfahrenKarte(a) {
 // Entscheidungshilfe: Wer nie selbständig war, stellt immer den Verbraucherantrag. Wer es früher war, nur bei höchstens 19 Gläubigern
 // und ohne Schulden aus Arbeitsverhältnissen (Löhne, Lohnsteuer, Sozialversicherungsbeiträge der Mitarbeiter) – § 304 InsO.
 function verfEmpfehlung(a) {
-  const e = a.einordnung || {}, n = (a.glaeubiger || []).length;
-  // Frage noch nicht beantwortet, aber ein laufender Betrieb steht in der Akte: Einzelunternehmer
-  if (!e.selbst) return betriebLaeuft(a) ? { v: 'regel', text: 'In der Akte ist ein Betrieb eingetragen (Einzelunternehmen): Firmeninsolvenz (Regelinsolvenz).' } : null;
+  const em = verfEmpfehlung0(a);
+  // aus den Betriebsdaten nur abgeleitet (Frage nicht beantwortet): bleibt ein Rat, umgestellt wird damit nicht von selbst
+  if (em && !(a.einordnung || {}).selbst && !betriebLaeuft(a)) em.nurRat = true;
+  return em;
+}
+function verfEmpfehlung0(a) {
+  let e = a.einordnung || {};
+  const n = (a.glaeubiger || []).length;
+  if (!e.selbst) {
+    // Frage noch nicht beantwortet, aber ein laufender Betrieb steht in der Akte: Einzelunternehmer
+    if (betriebLaeuft(a)) return { v: 'regel', text: 'In der Akte ist ein Betrieb eingetragen (Einzelunternehmen): Firmeninsolvenz (Regelinsolvenz).' };
+    // Eingestellter Betrieb: frueher selbstaendig; ob Schulden aus Arbeitsverhaeltnissen offen sind, steht unter „Insolvenz & Betrieb“
+    const b = a.betrieb || {}, ins = a.insolvenz || {};
+    if (!(b.besteht === 'nein' && String(b.name || '').trim())) return null;
+    const ja = b.lohn === 'ja' || b.sv === 'ja' || ins.arbeitsverbindlichkeiten === 'ja';
+    const nein = !ja && ((b.lohn && b.sv) || ins.arbeitsverbindlichkeiten === 'nein');
+    e = { selbst: 'frueher', arbeit: ja ? 'ja' : (nein ? 'nein' : '') };
+  }
   if (e.selbst === 'nie') return { v: 'verbraucher', text: 'Nie selbständig oder freiberuflich tätig gewesen: immer Privatinsolvenz.' };
   if (e.selbst === 'jetzt') return { v: 'regel', text: 'Zurzeit selbständig oder freiberuflich tätig: Firmeninsolvenz (Regelinsolvenz).' };
   if (e.arbeit === 'ja') return { v: 'regel', text: 'Früher selbständig und noch Schulden aus Arbeitsverhältnissen (Löhne, Lohnsteuer, Krankenkassenbeiträge der Mitarbeiter): Firmeninsolvenz.' };
   if (n > 19) return { v: 'regel', text: `Früher selbständig und ${n} Gläubiger in der Akte, also mehr als 19: Firmeninsolvenz.` };
   if (!e.arbeit) return { v: '', text: 'Bitte noch angeben, ob Schulden aus Arbeitsverhältnissen offen sind.' };
-  return { v: 'verbraucher', text: `Früher selbständig, keine Schulden aus Arbeitsverhältnissen und ${n ? n + ' Gläubiger' : 'bisher keine Gläubiger'} in der Akte: Privatinsolvenz – solange es nicht mehr als 19 Gläubiger werden.` };
+  return { v: 'verbraucher', text: `Früher selbständig (Betrieb eingestellt), keine Schulden aus Arbeitsverhältnissen und ${n ? n + ' Gläubiger' : 'bisher keine Gläubiger'} in der Akte: Privatinsolvenz – solange es nicht mehr als 19 Gläubiger werden.` };
 }
 const betriebLaeuft = (a) => { const b = a.betrieb || {}; return b.besteht !== 'nein' && !!(String(b.name || '').trim() || b.besteht === 'ja'); };
 // Die Art des Antrags folgt der Entscheidungshilfe von selbst: Sobald sie ein klares Ergebnis hat, wird umgestellt - und damit
@@ -303,7 +318,7 @@ const betriebLaeuft = (a) => { const b = a.betrieb || {}; return b.besteht !== '
 function verfahrenAbgleich(a) {
   if (istKapital(a)) return false;
   const em = verfEmpfehlung(a);
-  if (!em || !em.v) return false;
+  if (!em || !em.v || em.nurRat) return false;
   ergaenze(a, { einordnung: { selbst: '', arbeit: '', auto: '' } });
   if (a.einordnung.auto === em.v) return false;
   a.einordnung.auto = em.v;
