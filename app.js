@@ -2209,8 +2209,9 @@ const GERICHT_ARTEN = [['verbraucher', 'Privatinsolvenz (§ 305 InsO)'], ['regel
 const GERICHT_PLATZHALTER = ['Mandant', 'Der-Frau', 'Frau', 'Kurzname', 'ihrer', 'Geboren', 'Mandant-Anschrift', 'Anlagen', 'Bitte', 'Datum', 'Berater', 'Unterschrift', 'Büro'];
 const ANREDEN = [['frau', 'Frau'], ['herr', 'Herr']];
 const gerichtTexte = () => ergaenze((S.einst.gerichtBrief ??= {}), GERICHT_STANDARD);
-const gbAkte = (a) => ergaenze(a, { gerichtBrief: { anrede: '', datum: '', anlagen: '' } }).gerichtBrief;
-const gbArt = (a) => (a.verfahren === 'verbraucher' ? 'verbraucher' : 'regel');
+const gbAkte = (a) => ergaenze(a, { gerichtBrief: { anrede: '', datum: '', anlagen: '', art: '' } }).gerichtBrief;
+// Welcher Text: von Hand gewaehlt, sonst nach der Verfahrensart; ohne Verfahrensart der Text der Privatinsolvenz
+const gbArt = (a) => (['verbraucher', 'regel'].includes(gbAkte(a).art) ? gbAkte(a).art : (a.verfahren === 'regel' || a.verfahren === 'kapital' ? 'regel' : 'verbraucher'));
 // Was dem Antrag beiliegt, als Vorschlag: bei der Privatinsolvenz die Anlagen des amtlichen Vordrucks, sonst die Vordrucke der Akte
 function gbAnlagenVorschlag(a) {
   if (gbArt(a) === 'verbraucher') return ['Antrag auf Eröffnung des Insolvenzverfahrens gem. § 305 InsO',
@@ -2272,6 +2273,7 @@ function gerichtBriefKarte(a) {
     <div class="raster">
       ${firmaName(a) ? '' : feld('Anrede des Mandanten', 'gerichtBrief.anrede', { typ: 'select', opt: ANREDEN, b: 3, neu: true })}
       ${feld('Datum des Schreibens (leer = heute)', 'gerichtBrief.datum', { typ: 'date', b: 3, neu: true })}
+      ${feld(`Text (leer = ${Z.label(GERICHT_ARTEN, a.verfahren === 'regel' || a.verfahren === 'kapital' ? 'regel' : 'verbraucher')})`, 'gerichtBrief.art', { typ: 'select', opt: GERICHT_ARTEN, b: 6, neu: true })}
       ${feld('Anlagen – eine je Zeile (leer = Vorschlag unten)', 'gerichtBrief.anlagen', { typ: 'area', b: 12, zeilen: eigen ? Math.min(20, liste.length + 2) : 3, neu: true })}
     </div>
     ${eigen ? '' : `<div class="klein" style="margin:10px 0 0"><b>Vorschlag für die Anlagen:</b><ol style="margin:6px 0 0 18px;padding:0">${liste.map((z) => `<li>${esc(z)}</li>`).join('')}</ol>
