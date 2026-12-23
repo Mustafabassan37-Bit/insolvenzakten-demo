@@ -1878,7 +1878,7 @@ function bueroBild(a, g, betreff, anVertreter) {
     },
     ruecksende: sauber([kz.name, kz.strasse, kz.plzOrt]).join(', '),
     angaben: [['Datum', Z.datum(heute())], ['Unser Zeichen', a.az]],
-    betreff: sauber([ohneAz.split(/\s+\|\s+/)[0], anVertreter ? 'Gläubiger: ' + g.name : '', az ? 'Az.: ' + az : '', ...ohneAz.split(/\s+\|\s+/).slice(1)]).join('\n'),
+    betreff: sauber([ohneAz.split(/\s+\|\s+/)[0], anVertreter ? 'Gläubiger: ' + g.name : '', az ? 'Az.: ' + az.split(/\s*(?:[,;]|\s\/\s|\s+und\s+|\s+u\.\s+)\s*/).filter(Boolean).join(' u. ') : '', ...ohneAz.split(/\s+\|\s+/).slice(1)]).join('\n'),
   };
 }
 const briefDatei = (a, text) => `${dateiBasis(a)}_${text}`.replace(/[\\/:*?"<>|]/g, '-');
