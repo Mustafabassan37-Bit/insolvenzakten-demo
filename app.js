@@ -287,13 +287,28 @@ function verfahrenKarte(a) {
 // und ohne Schulden aus Arbeitsverhältnissen (Löhne, Lohnsteuer, Sozialversicherungsbeiträge der Mitarbeiter) – § 304 InsO.
 function verfEmpfehlung(a) {
   const e = a.einordnung || {}, n = (a.glaeubiger || []).length;
-  if (!e.selbst) return null;
+  // Frage noch nicht beantwortet, aber ein laufender Betrieb steht in der Akte: Einzelunternehmer
+  if (!e.selbst) return betriebLaeuft(a) ? { v: 'regel', text: 'In der Akte ist ein Betrieb eingetragen (Einzelunternehmen): Firmeninsolvenz (Regelinsolvenz).' } : null;
   if (e.selbst === 'nie') return { v: 'verbraucher', text: 'Nie selbständig oder freiberuflich tätig gewesen: immer Privatinsolvenz.' };
   if (e.selbst === 'jetzt') return { v: 'regel', text: 'Zurzeit selbständig oder freiberuflich tätig: Firmeninsolvenz (Regelinsolvenz).' };
   if (e.arbeit === 'ja') return { v: 'regel', text: 'Früher selbständig und noch Schulden aus Arbeitsverhältnissen (Löhne, Lohnsteuer, Krankenkassenbeiträge der Mitarbeiter): Firmeninsolvenz.' };
   if (n > 19) return { v: 'regel', text: `Früher selbständig und ${n} Gläubiger in der Akte, also mehr als 19: Firmeninsolvenz.` };
   if (!e.arbeit) return { v: '', text: 'Bitte noch angeben, ob Schulden aus Arbeitsverhältnissen offen sind.' };
   return { v: 'verbraucher', text: `Früher selbständig, keine Schulden aus Arbeitsverhältnissen und ${n ? n + ' Gläubiger' : 'bisher keine Gläubiger'} in der Akte: Privatinsolvenz – solange es nicht mehr als 19 Gläubiger werden.` };
+}
+const betriebLaeuft = (a) => { const b = a.betrieb || {}; return b.besteht !== 'nein' && !!(String(b.name || '').trim() || b.besteht === 'ja'); };
+// Die Art des Antrags folgt der Entscheidungshilfe von selbst: Sobald sie ein klares Ergebnis hat, wird umgestellt - und damit
+// auch die Vordrucke unter „Formulare“. Gemerkt wird das zuletzt angewandte Ergebnis (einordnung.auto): Wer danach von Hand
+// etwas anderes waehlt, behaelt das, bis sich das Ergebnis aendert. Eine Gesellschaft (GmbH, UG) bleibt, wie sie ist.
+function verfahrenAbgleich(a) {
+  if (istKapital(a)) return false;
+  const em = verfEmpfehlung(a);
+  if (!em || !em.v) return false;
+  ergaenze(a, { einordnung: { selbst: '', arbeit: '', auto: '' } });
+  if (a.einordnung.auto === em.v) return false;
+  a.einordnung.auto = em.v;
+  if (a.verfahren !== em.v) { a.verfahren = em.v; a.einordnung.umgestellt = em.v; if (a.gericht) gerichtSuchen(a); }
+  return true;
 }
 function verfHilfe(a) {
   ergaenze(a, { einordnung: { selbst: '', arbeit: '' } });
@@ -809,6 +824,7 @@ function tabFormulare(a) {
       <ul class="offen-liste">${pr.offen.map((o) => `<li><a href="#/akte/${a.id}/${o.tab}">${esc(o.text)}</a></li>`).join('')}</ul></section>`
     : '<div class="infobox">Alle Kernangaben sind erfasst. Die Formulare können erzeugt werden.</div>') +
     (istVerbraucher(a) ? `<div class="infobox"><b>Verbraucherinsolvenz:</b> Der amtliche Vordruck (Fassung 1/2021) mit Hauptblatt und den Anlagen 1 bis 7 wird aus der Akte befüllt. Anlage 2 und 2 A unterschreibt die bescheinigende Stelle – bitte dort das Scheitern des Einigungsversuchs von Hand ergänzen.</div>` : '') +
+    (a.einordnung && a.einordnung.umgestellt && a.einordnung.umgestellt === a.verfahren ? `<div class="infobox"><b>Art des Antrags automatisch gewählt: ${esc(Z.label(VERFAHREN, a.verfahren))}.</b> ${esc((verfEmpfehlung(a) || {}).text || '')} Die Vordrucke unten gehören dazu. Ändern lässt sich das unter <a href="#/akte/${a.id}/person">Person &amp; Gericht</a>.</div>` : '') +
     (istVerbraucher(a) && anzGl > Z.VINSO_PLATZ.anlage7 ? `<div class="hinweisbox">Der Vordruck fasst im Gläubigerverzeichnis (Anlage 6) ${Z.VINSO_PLATZ.anlage6}, im Plan (Anlage 7) ${Z.VINSO_PLATZ.anlage7} und in der Anlage 7 A ${Z.VINSO_PLATZ.anlage7a} Gläubiger. Diese Akte hat ${anzGl}: Die weiteren stehen in der vollständigen Gläubigerliste, die als eigenes PDF erzeugt wird und beigefügt werden sollte.</div>` : '') +
     (mehr && !istVerbraucher(a) ? `<div class="hinweisbox">Die Anlage 1A des Vordrucks hat nur 10 Zeilen. Eingetragen werden die ersten 10 von ${anzGl} Gläubigern, die vollständige Gläubigerliste wird als eigenes PDF erzeugt und sollte beigefügt werden.</div>` : '') +
     `<div class="kopf" style="margin:18px 0 12px"><h2 style="margin:0">Vordrucke</h2><span class="frei"></span>
@@ -835,6 +851,7 @@ function tabFormulare(a) {
 function ansichtAkte(a, tab) {
   K = { wurzel: a, speichern: () => speichereAkte(a) };
   if (jobcenterAnschriften(a)) K.speichern();
+  if (verfahrenAbgleich(a)) K.speichern();
   const inhalt = { person: tabPerson, insolvenz: tabInsolvenz, glaeubiger: tabGlaeubiger, unterlagen: tabUnterlagen, anschreiben: tabAnschreiben, mandant: tabMandant, plan: tabPlan, vermoegen: tabVermoegen, einkommen: tabEinkommen, formulare: tabFormulare }[tab](a);
   rahmen(aktenKopf(a, tab) + inhalt +
     (tab === 'person' ? `<p style="text-align:right"><button class="knopf leer" data-act="akteWeg">Akte löschen</button></p>` : ''), a, tab);
@@ -1089,7 +1106,7 @@ const aktionen = {
     S.akten = S.akten.filter((x) => x.id !== a.id);
     location.hash = '#/';
   },
-  verfahren(b) { const a = aktuelleAkte(); a.verfahren = b.dataset.v; speichereAkte(a); zeichne(); gerichtSuchen(a); },
+  verfahren(b) { const a = aktuelleAkte(); a.verfahren = b.dataset.v; if (a.einordnung) a.einordnung.umgestellt = ''; speichereAkte(a); zeichne(); gerichtSuchen(a); },
   gerichtSuchen() { const a = aktuelleAkte(); delete a.gericht.amtlich; gerichtSuchen(a, true); gerichtZeigen(a); },
   gerichtNimm(b) {
     const a = aktuelleAkte(), m = a.gericht.amtlich;
