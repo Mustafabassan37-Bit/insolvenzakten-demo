@@ -703,6 +703,257 @@ const Z = (() => {
   }
 
   // ============================================================
+  // 5. Antrag Verbraucherinsolvenz (amtlicher Vordruck 1/2021): Hauptblatt und Anlagen 1 bis 7 C, 32 Seiten
+  //    x = { fm: Felder des Vordrucks, plan: Rechnung des Schuldenbereinigungsplans, buero: Briefkopf der Akte }
+  //    Kaestchen mit gleichem Namen tragen im Schluessel ihre Stelle: "Kontrollkästchen 23#2" (siehe server.py, gruppen)
+  // ============================================================
+  function vinso(a, e, x) {
+    const { w, set } = sammler();
+    x = x || {};
+    const p = a.person, an = a.antrag, g = a.gericht, v = a.vermoegen, ek = a.einkommen, ar = ek.arbeit, wo = a.wohnen, f = a.rsbFrueher || {};
+    const kz = x.buero || e.kanzlei || {}, pr = x.plan || null, felder = (x.fm && x.fm.felder) || [];
+    const T = (n, wert) => set('Textfeld ' + n, wert);
+    const K = (n, i) => set('Kontrollkästchen ' + n + (i ? '#' + i : ''), true);
+    const name = voll(p), gl = glListe(a), uh = a.unterhaltKeine ? [] : (a.unterhalt || []).filter((u) => String(u.name || '').trim());
+    const hausnr = (str) => { const m = /^(.*?)[\s,]+(\d+\s?[a-zA-Z]?(?:\s?[-\/]\s?\d+\s?[a-zA-Z]?)?)$/.exec(String(str || '').trim()); return m ? [m[1], m[2]] : [String(str || '').trim(), '']; };
+    const plzUndOrt = (t) => { const m = /^(\d{4,5})\s+(.*)$/.exec(String(t || '').trim()); return m ? [m[1], m[2]] : ['', String(t || '').trim()]; };
+    const od = ortDatum(a), tag = datum(an.datum);
+    const vertreten = !!(an.bevollmaechtigt && (kz.name || kz.berater));
+    const planArt = pr && pr.zeilen.length ? pr.art : '';
+
+    // ----- Name im Kopf jeder Anlage, Ort und Datum
+    [24, 69, 84, 97, 99, 151, 153, 196, 215, 234, 256, 272, 277, 347, 364, 394, 421, 634, 748, 1002, 1230, 1233].forEach((n) => T(n, name));
+    [22, 98, 150, 152, 633].forEach((n) => T(n, od));
+
+    // ----- Hauptblatt
+    T(1, name); T(2, p.strasse); T(3, plzOrt(p)); T(4, p.telefon || p.mobil);
+    if (vertreten) T(5, zeile(kz.berater, kz.berater ? '' : kz.name));
+    T(16, g.ort);
+    if (an.rsb) K(1, 1);
+    if (f.gestellt === 'nein') K(2, 1);
+    if (f.gestellt === 'ja') {
+      K(2, 2); T(17, f.gestelltAngaben);
+      if (f.ergebnis === 'erteilt') { K(3, 1); T(18, f.ergebnisAngaben); }
+      if (f.ergebnis === 'versagt') {
+        K(3, 2); T(19, f.ergebnisAngaben);
+        const grund = { 5: 4, 6: 5, 7: 6, 8: 7, 9: 10, 10: 11 }[f.versagungsgrund];
+        if (grund) K(grund);
+      }
+    }
+    if (an.rsb) K(15);
+    if (planArt === 'raten' || planArt === 'einmal') K(16);
+    if (planArt === 'null') K(17);
+    K(21);
+
+    // ----- Anlage 1: Personalbogen
+    const [str, nr] = hausnr(p.strasse);
+    T(25, p.name); T(27, p.vorname); T(28, p.geburtsname); T(29, p.fruehererName); T(30, datum(p.geburtsdatum)); T(31, p.geburtsort);
+    T(32, str); T(33, nr); T(34, p.plz); T(35, p.ort); T(36, p.telefon); T(37, p.mobil); T(38, p.telefax); T(39, p.email);
+    const anrede = (a.gerichtBrief || {}).anrede;
+    if (anrede === 'herr') K(22, 1);
+    if (anrede === 'frau') K(22, 2);
+    const seit = datum(p.familienstandSeit);
+    ({ ledig: () => K(23, 1), verheiratet: () => { K(23, 2); T(40, seit); }, lebenspartnerschaft: () => { K(23, 3); T(41, seit); },
+      geschieden: () => { K(23, 4); T(43, seit); }, getrennt: () => { K(23, 5); T(44, seit); }, verwitwet: () => { K(23, 6); T(45, seit); } }[p.familienstand] || (() => {}))();
+    const jahre = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || ''); if (!m) return null; const h = new Date(); return h.getFullYear() - +m[1] - (h.getMonth() + 1 < +m[2] || (h.getMonth() + 1 === +m[2] && h.getDate() < +m[3]) ? 1 : 0); };
+    if (uh.length) {
+      K(24, 2); T(46, String(uh.length));
+      if (uh.every((u) => jahre(u.geb) !== null)) T(47, String(uh.filter((u) => jahre(u.geb) < 18).length));
+    } else if (a.unterhaltKeine) K(24, 1);
+    T(48, p.berufErlernt); T(49, p.taetigAls);
+    if (p.selbstAls) { K(25, 2); T('49a', p.selbstAls); }
+    if (a.insolvenz.arbeitsverbindlichkeiten === 'ja') K(26, 2);
+    if (a.insolvenz.arbeitsverbindlichkeiten === 'nein') K(26, 1);
+    const L = leistungen(a);
+    if (p.erwerbslos) {
+      K(29);
+      if (L.rente || L.versorgung) K(30, 1); else if (L.alg1 || L.alg2) K(30, 2);
+    } else if (ar.firma || zahl(ar.netto)) K(27);
+    if (vertreten) {
+      const [ks, kn] = hausnr(kz.strasse), [kp, ko] = plzUndOrt(kz.plzOrt);
+      T(55, kz.berater || kz.name); T(59, kz.berater ? kz.name : ''); T(60, ks); T(61, kn); T(62, kp); T(63, ko);
+      T(64, kz.telefon); T(65, kz.telefax); T(66, kz.email); T(67, a.az);
+    }
+
+    // ----- Anlage 2: Bescheinigung der geeigneten Person oder Stelle (unterschreibt die Stelle; Scheitern traegt sie selbst ein)
+    if (kz.name || kz.berater) {
+      const [ks, kn] = hausnr(kz.strasse), [kp, ko] = plzUndOrt(kz.plzOrt);
+      T(70, kz.name || kz.berater); T(71, ks); T(72, kn); T(73, kp); T(74, ko); T(75, kz.name ? kz.berater : '');
+      if (/^\s*(Rechtsanw|Fachanw)/i.test(kz.berater || '')) { K(32, 2); set('Kontrollkästchen 32a#1', true); }
+      const zweit = gl.map((q) => q.zweit).filter(Boolean).sort();
+      if (zweit.length) { T(80, datum(zweit[0])); if (zweit.length === gl.length) K(33, 1); }
+    }
+
+    // ----- Anlage 4: Vermoegensuebersicht
+    const geg = v.gegenstaende || [], ford = v.forderungen || [], grund = v.grundstuecke || [], konten = v.konten || [], sonst = v.sonstiges || [];
+    const art = (liste, ...arten) => liste.filter((q) => arten.includes(q.art));
+    const wert = (liste, feld) => summe(liste, (q) => q[feld || 'wert']);
+    K(39);
+    // [Kaestchen, Feld fuer den Wert, vorhanden?, Wert, "nein" nur wenn die Angaben als vollstaendig bestaetigt sind]
+    const zeileJaNein = (k, t, hat, betrag, fertig) => { if (hat) { K(k, 1); if (betrag) T(t, eur(betrag)); } else if (fertig) K(k, 2); };
+    const fahrzeuge = art(geg, 'pkw', 'lkw', 'anhaenger', 'motorrad'), hausrat = art(geg, 'hausrat', 'wert');
+    [[40, 100, zahl(v.kasse) > 0, zahl(v.kasse)], [41, 102, konten.length > 0, wert(konten, 'stand')], [42, 104, hausrat.length > 0, wert(hausrat)],
+      [43, 106, false, 0], [44, 108, fahrzeuge.length > 0, wert(fahrzeuge)], [45, 110, ford.length > 0, wert(ford)], [46, 112, grund.length > 0, wert(grund)],
+      [47, 114, !!String(v.beteiligungen || '').trim(), 0], [48, 116, false, 0], [49, 118, sonst.length > 0, wert(sonst)]]
+      .forEach(([k, t, hat, betrag]) => zeileJaNein(k, t, hat, betrag, !!v.vollstaendig));
+    const lb = (...arten) => arten.reduce((sum, k) => sum + ((L[k] && L[k].betrag) || 0), 0);
+    const lohn = (zahl(ar.netto) || 0) + (zahl(ar.zulagen) || 0) + (zahl(ar.zusatz) || 0);
+    [[50, 120, lohn], [51, 122, lb('alg1', 'alg2')], [52, 124, lb('krankengeld')], [53, 126, lb('rente', 'versorgung', 'betriebsrente', 'bu', 'hinterbliebene')],
+      [54, 128, lb('privatrente')], [55, 130, lb('sozialhilfe', 'kindergeld', 'elterngeld', 'wohngeld', 'oeffentlich')], [56, 132, lb('unterhalt', 'fortlaufend', 'miete', 'zinsen')]]
+      .forEach(([k, t, betrag]) => zeileJaNein(k, t, betrag > 0, betrag, !!ek.vollstaendig));
+    const jahr = (zahl(ar.weihnachtsgeld) || 0) + (zahl(ar.urlaubsgeld) || 0);
+    zeileJaNein(57, 134, jahr > 0, jahr, !!ek.vollstaendig);
+    [58, 59, 60].forEach((k) => { if (ek.vollstaendig) K(k, 2); });
+    const natural = uh.filter((u) => u.art !== 'bar'), bar = uh.filter((u) => u.art === 'bar');
+    if (uh.length) {
+      K(62, 1);
+      if (natural.length) { K(63); T(143, String(natural.length)); }
+      if (bar.length) { K(64); T(144, String(bar.length)); T(145, eur(summe(bar, (u) => u.betrag))); }
+    } else if (a.unterhaltKeine) K(62, 2);
+    const miete = zahl(wo.selbst) || ((zahl(wo.kalt) || 0) + (zahl(wo.heizung) || 0) + (zahl(wo.neben) || 0));
+    if (miete) { K(65, 1); T(146, eur(miete)); }
+    const verpfl = (a.verpflichtungen || []).filter((q) => String(q.art || '').trim() || zahl(q.betrag));
+    if (verpfl.length) { K(66, 1); T(147, eur(summe(verpfl, (q) => q.betrag))); }
+
+    // ----- Anlage 5: welche Ergaenzungsblaetter beiliegen (5 A bis 5 K = Kaestchen 72 bis 81)
+    const hatEinkommen = lohn > 0 || jahr > 0 || !!ar.firma || Object.keys(L).length > 0;
+    K(71);
+    [konten.length > 0 || zahl(v.kasse) > 0, geg.length > 0, ford.length > 0, grund.length > 0, !!String(v.beteiligungen || '').trim(), sonst.length > 0, hatEinkommen, false,
+      uh.length > 0 || !!miete || verpfl.length > 0, false].forEach((ja, i) => { if (ja) K(72 + i); });
+
+    // ----- 5 A bis 5 F: je Abschnitt ein Feld fuer die Beschreibung und eines fuer die Werte (eine Zeile je Eintrag)
+    const block = (liste, tText, tWert, text, betrag, tTag, stichtag) => {
+      if (!liste.length) return;
+      T(tText, liste.map(text).join('\n')); T(tWert, liste.map((q) => eur(betrag(q)) || '–').join('\n'));
+      if (tTag) T(tTag, liste.map((q) => datum(stichtag(q)) || '–').join('\n'));
+    };
+    const konto = (q) => zeile(q.bank, q.nr), stand = (q) => q.stand, bez = (q) => q.bez, was = (q) => q.wert;
+    block(konten.filter((q) => !q.art || q.art === 'giro'), 154, 156, konto, stand, 155, (q) => q.stichtag);
+    block(art(konten, 'festgeld'), 157, 159, konto, stand, 158, (q) => q.stichtag);
+    block(art(konten, 'spar'), 163, 165, konto, stand, 164, (q) => q.stichtag);
+    block(art(konten, 'bauspar'), 166, 168, konto, stand, 167, (q) => q.stichtag);
+    block(art(konten, 'sonstige'), 169, 171, konto, stand, 170, (q) => q.stichtag);
+    block(art(geg, 'hausrat'), 197, 198, bez, was); block(art(geg, 'wert'), 199, 200, bez, was);
+    block(art(geg, 'pkw'), 203, 204, bez, was); block(art(geg, 'lkw'), 205, 206, bez, was);
+    block(art(geg, 'anhaenger'), 207, 208, bez, was); block(art(geg, 'motorrad'), 209, 210, bez, was);
+    block(art(ford, 'lv'), 216, 217, bez, was); block(art(ford, 'rente'), 218, 219, bez, was); block(art(ford, 'kv'), 220, 221, bez, was);
+    block(art(ford, 'versicherung'), 222, 223, bez, was); block(art(ford, 'lohn'), 224, 225, bez, was);
+    art(ford, 'steuer').slice(0, 1).forEach((q) => { T(226, q.bez); T(229, eur(q.wert)); });
+    block(art(ford, 'sonstige', 'kunden'), 230, 231, bez, was); block(art(ford, 'erbe'), 232, 233, bez, was);
+    if (grund.length) {
+      T(235, grund.map((q) => zeile(q.lage, q.art)).join('\n')); T(236, grund.map((q) => zeile(q.grundbuchamt, q.gemarkung, q.blatt ? 'Blatt ' + q.blatt : '') || '–').join('\n'));
+      T(237, grund.map((q) => q.anteil || '–').join('\n')); T(238, grund.map((q) => eur(q.wert) || '–').join('\n'));
+      const bel = grund.filter((q) => zahl(q.belastung));
+      if (bel.length) { T(251, bel.map((q) => 'Belastung ' + zeile(q.lage, q.art)).join('\n')); T(254, bel.map((q) => eur(q.belastung)).join('\n')); }
+    }
+    T(257, v.beteiligungen);
+    block(sonst, 275, 276, bez, was);
+
+    // ----- 5 G: laufendes Einkommen. Kaestchen: #1 = nein, #2 = ja
+    if (hatEinkommen || ek.vollstaendig) {
+      const [as, anr] = ar.hausnr ? [ar.strasse, ar.hausnr] : hausnr(ar.strasse);
+      T(278, ar.taetigkeit); T(279, ar.firma); T(280, as); T(281, anr); T(282, ar.plz); T(283, ar.ort); T(284, ar.personalnr);
+      const paar = (k, t, betrag) => { if (zahl(betrag)) { K(k, 2); T(t, eur(betrag)); } else if (ek.vollstaendig) K(k, 1); };
+      paar(92, 286, ar.netto); paar(93, 288, ar.zulagen); paar(94, 290, ar.zusatz); paar(95, 292, ar.weihnachtsgeld); paar(96, 294, ar.urlaubsgeld);
+      paar(97, 296, ''); paar(98, 300, '');
+      const LL = Object.assign({}, L);
+      if (LL.elterngeld) {          // Elterngeld hat keine eigene Zeile: sonstige Leistungen aus oeffentlichen Kassen
+        const o = LL.oeffentlich || { stelle: [], betrag: 0 };
+        LL.oeffentlich = { stelle: o.stelle.concat(LL.elterngeld.stelle.map((q) => 'Elterngeld: ' + q)), betrag: o.betrag + LL.elterngeld.betrag };
+      }
+      // [Kaestchen, Feld fuer die auszahlende Stelle, Feld fuer den Betrag]
+      const G5 = { rente: [99, 3011, 302], versorgung: [101, 3012, 304], betriebsrente: [103, 3013, 306], fortlaufend: [105, 3014, 308], privatrente: [107, 3015, 310],
+        unterhalt: [109, 311, 313], alg1: [110, 314, 316], alg2: [112, 317, 319], krankengeld: [114, 320, 322], sozialhilfe: [116, 323, 325], wohngeld: [118, 326, 328],
+        kindergeld: [120, 329, 331], bu: [122, 332, 334], hinterbliebene: [124, 335, 337], oeffentlich: [126, 338, 340], miete: [128, 341, 343], zinsen: [132, 344, 346] };
+      Object.keys(G5).forEach((k) => {
+        const [kn, ts, tb] = G5[k], q = LL[k];
+        if (q) { K(kn, 2); T(ts, q.stelle.join('\n')); T(tb, eur(q.betrag)); } else if (ek.vollstaendig) K(kn, 1);
+      });
+    }
+
+    // ----- 5 J: Unterhalt, Wohnkosten, weitere Verpflichtungen
+    uh.slice(0, 5).forEach((u, i) => {
+      T(365 + 4 * i, zeile(u.name, u.geb ? 'geb. ' + datum(u.geb) : '', u.anschrift)); T(366 + 4 * i, u.verhaeltnis);
+      if (u.art === 'natural') K(141 + 2 * i, 1);
+      if (u.art === 'bar') { K(141 + 2 * i, 2); T(367 + 4 * i, eur(u.betrag)); }
+      if (u.einnahmen === 'nein') K(142 + 2 * i, 1);
+      if (u.einnahmen === 'ja') { K(142 + 2 * i, 2); T(368 + 4 * i, eur(u.einnahmenBetrag)); }
+      if (u.einnahmen === 'unbekannt') K(142 + 2 * i, 3);
+    });
+    const kalt = zahl(wo.kalt) || 0, neben = (zahl(wo.heizung) || 0) + (zahl(wo.neben) || 0);
+    T(385, wo.qm); T(386, eur(wo.kalt)); if (neben) T(387, eur(neben)); if (kalt + neben) T(388, eur(kalt + neben));
+    T(389, eur(wo.selbst)); T(390, eur(wo.mitbewohner));
+    if (verpfl.length) {
+      T(391, verpfl.map((q) => q.art || '–').join('\n')); T(392, verpfl.map((q) => eur(q.betrag) || '–').join('\n')); if (verpfl.some((q) => zahl(q.mit))) T(393, verpfl.map((q) => eur(q.mit) || '–').join('\n'));
+    }
+
+    // ----- Tabellen: die Felder einer Spalte tragen im Vordruck denselben Hinweistext; von oben nach unten ist das die Zeile
+    const spalte = (seiten, text, typ) => felder.filter((q) => seiten.includes(q.p) && q.t === (typ || 'T') && q.l === text)
+      .sort((q, r) => q.p - r.p || q.r[1] - r.r[1] || q.r[0] - r.r[0]).map((q) => q.n);
+    const tabelle = (seiten, spalten, zeilen) => {
+      const sp = spalten.map(([text, , typ]) => spalte(seiten, text, typ));
+      zeilen.forEach((z, i) => spalten.forEach(([, wertVon], k) => { if (sp[k][i] !== undefined) set(sp[k][i], wertVon(z, i)); }));
+      return sp[0].length;
+    };
+    const kurz = (q) => zeile(q.name, q.ort);
+    const forderung = [['Hauptforderung in Euro', (q) => eur(q.haupt)], ['Zinsen, Höhe in Euro', (q) => eur(q.zinsen)],
+      ['Zinsen, berechnet zum (Datum)', (q) => (zahl(q.zinsen) ? datum(q.zinsenBis) : '')], ['Kosten in Euro', (q) => eur(q.kosten)]];
+    // ----- Anlage 6: Glaeubiger- und Forderungsverzeichnis (26 Zeilen)
+    tabelle([23, 24], [['lfd. Nr. des Gläubigers im SB-Plan AT', (q, i) => String(i + 1)], ['Name/Kurzbeschreibung des Gläubigers', kurz], ...forderung,
+      ['Forderungsgrund', (q) => zeile(q.grund, q.az ? 'Az. ' + q.az : '')], ['Summe aller Forderungen des Gläubigers in Euro', (q) => eur(glSumme(q))],
+      ['Nahestehende Person', (q) => !!q.nahestehend, 'C'], ['Forderung tituliert', (q) => !!q.tituliert, 'C']], gl);
+
+    // ----- Anlage 7: Schuldenbereinigungsplan, Allgemeiner Teil (9 Glaeubiger)
+    T(635, name); T(636, p.strasse); T(637, plzOrt(p)); if (vertreten) T(638, zeile(kz.berater, kz.berater ? '' : kz.name));
+    if (planArt) {
+      T(642, tag);
+      if (planArt === 'null') set('Kontrollkästchen 333', true); else set('Kontrollkästchen 332', true);
+      const gesamt = glGesamt(a);
+      // je Glaeubiger zwei Spalten: links der Glaeubiger, rechts sein Vertreter
+      const links = (text) => felder.filter((q) => [25, 26].includes(q.p) && q.l === text && q.r[0] < 200).sort((q, r) => q.p - r.p || q.r[1] - r.r[1]).map((q) => q.n);
+      const rechts = (text) => felder.filter((q) => [25, 26].includes(q.p) && q.l === text && q.r[0] >= 200).sort((q, r) => q.p - r.p || q.r[1] - r.r[1]).map((q) => q.n);
+      const sp = { n: links('Name, Vorname bzw. Firma'), s: links('Straße, Hausnummer'), o: links('Postleitzahl, Ort'), z: links('Geschäftszeichen'),
+        vn: rechts('Name, Vorname bzw. Firma'), vs: rechts('Straße, Hausnummer'), vo: rechts('Postleitzahl, Ort'),
+        su: spalte([25, 26], 'Summe aller Forderungen des Gläubigers in Euro'), an: spalte([25, 26], 'Anteil an der Gesamtverschuldung in Prozent'), nr: spalte([26], 'lfd. Nr.') };
+      gl.slice(0, sp.n.length).forEach((q, i) => {
+        const vt = q.vt || {};
+        set(sp.n[i], q.name); set(sp.s[i], q.strasse); set(sp.o[i], plzOrt(q)); set(sp.z[i], q.az);
+        set(sp.vn[i], vt.name || (q.vt ? '' : q.vertreter)); set(sp.vs[i], vt.strasse); set(sp.vo[i], plzOrt(vt));
+        set(sp.su[i], eur(glSumme(q)));
+        if (gesamt) set(sp.an[i], (glSumme(q) / gesamt * 100).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+        if (i >= 3) set(sp.nr[i - 3], String(i + 1));
+      });
+    }
+
+    // ----- Anlage 7 A: Besonderer Teil
+    const cent = (c) => eur(c / 100) || '0,00', pz = (q) => (q * 100).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    if (planArt === 'raten' || planArt === 'einmal') {
+      const raten = planArt === 'raten';
+      T(749, tag); T(751, cent(pr.summe)); T(752, cent(pr.gesamt)); T(753, pz(pr.quote)); if (raten) T(754, eur(pr.rate));
+      T(1304, raten ? String(pr.laufzeit) : '1'); K(336, raten ? 1 : 2); if (raten) T(755, '05. des Monats');
+      T(759, datum(pr.beginn));
+      tabelle([27, 28], [['lfd. Nr. des Gläubigers im SB-Plan AT', (z, i) => String(i + 1)], ['Name/Kurzbeschreibung des Gläubigers', (z) => kurz(z.g)],
+        ...forderung.map(([text, wertVon]) => [text, (z) => wertVon(z.g)]),
+        ['Zahlungsweise und Fälligkeit', () => (raten ? `${pr.laufzeit} Raten monatlich` : 'einmalig')],
+        ['Höhe der festen Raten oder EInmalzahlung in Euro', (z) => cent(raten ? z.mtl : z.gesamt)],
+        ['Summe aller Zahlungen auf die Forderung in Euro', (z) => cent(z.gesamt)],
+        ['Regulierungsquote auf die Forderung in Euro', (z) => (z.forderung ? pz(z.gesamt / z.forderung) : '')],
+        ['Forderung gesichert', (z) => !!String(z.g.sicherheit || '').trim(), 'C']], pr.zeilen);
+    }
+    if (planArt === 'null') {
+      T(1003, tag); T(1005, cent(pr.summe)); T(1006, eur(pr.pf) || '0,00'); T(1305, String(pr.laufzeit)); K(361, 1); T(1007, '05. des Monats');
+      T(1009, datum(pr.beginn)); set('Kontrollkästchen 362', true);
+      tabelle([29, 30], [['lfd. Nr. des Gläubigers im SB-Plan AT', (z, i) => String(i + 1)], ['Name/Kurzbeschreibung des Gläubigers', (z) => kurz(z.g)],
+        ...forderung.map(([text, wertVon]) => [text, (z) => wertVon(z.g)]),
+        ['Anteil der Forderung am Zahlbetrag in Prozent', (z) => pz(z.anteil)],
+        ['Forderung gesichert', (z) => !!String(z.g.sicherheit || '').trim(), 'C']], pr.zeilen);
+    }
+    return w;
+  }
+  // Wie viele Glaeubiger der amtliche Vordruck fasst (Anlage 6 / Anlage 7 / Anlage 7 A); darueber braucht es Ergaenzungsblaetter
+  const VINSO_PLATZ = { anlage6: 26, anlage7: 9, anlage7a: 22 };
+
+  // ============================================================
   // Vollstaendige Glaeubigerliste als eigene Tabelle
   // ============================================================
   function glaeubigerliste(a, e) {
@@ -738,6 +989,12 @@ const Z = (() => {
     rsb: ['Antrag', 'Erklärungen'],
     vks: ['Antrag', 'Zusatzerklärung Verheiratete'],
     erklaerung: ['A–D: Person, Unterhalt', 'E: Einnahmen', 'F–G: Abzüge, Vermögen', 'H–K: Wohnen, Verpflichtungen'],
+    vinso: ['Hauptblatt (1)', 'Hauptblatt (2)', 'Anlage 1: Personalbogen', 'Anlage 2: Bescheinigung der geeigneten Stelle', 'Anlage 2 A: Gründe für das Scheitern',
+      'Anlage 3: Abtretungserklärung', 'Anlage 4: Vermögensübersicht (1)', 'Anlage 4 (2)', 'Anlage 5: Vermögensverzeichnis', '5 A: Konten, Wertpapiere', '5 B: Hausrat, Fahrzeuge',
+      '5 C: Forderungen, Erbfälle', '5 D: Grundstücke', '5 E: Beteiligungen', '5 F: Sonstiges Vermögen', '5 G: Einkommen (1)', '5 G: Einkommen (2)', '5 G: Einkommen (3)',
+      '5 H: Sicherungsrechte', '5 J: Verpflichtungen', '5 K: Schenkungen (1)', '5 K: Schenkungen (2)', 'Anlage 6: Gläubigerverzeichnis (1)', 'Anlage 6 (2)',
+      'Anlage 7: Plan, Allgemeiner Teil (1)', 'Anlage 7 (2)', 'Anlage 7 A: feste Raten (1)', 'Anlage 7 A: feste Raten (2)', 'Anlage 7 A: flexible Raten (1)',
+      'Anlage 7 A: flexible Raten (2)', 'Anlage 7 B: Ergänzende Regelungen', 'Anlage 7 C: Erläuterungen'],
   };
 
   // ------------------------------------------------------------ mehrere Schreiben zu einer Forderung
@@ -871,7 +1128,7 @@ const Z = (() => {
   return {
     zahl, eur, datum, summe, zeile, voll, plzOrt, glSumme, glListe, glGesamt, label, ortDatum,
     FAMILIENSTAND, LEISTUNGEN, KONTOARTEN, GEGENSTAENDE, FORDERUNGEN, GL_KATEGORIEN, VERSAGUNGSGRUENDE, SEITEN, EIGENSCHAFT,
-    formulare: { antrag, antragJp, rsb, vks, erklaerung },
+    formulare: { antrag, antragJp, rsb, vks, erklaerung, vinso }, VINSO_PLATZ,
     glaeubigerliste,
     gleicheForderung, findeForderung, alsBrief, ordneBriefe, uebernimmDaten, verjaehrung, namePasst,
   };

@@ -10,7 +10,7 @@ const TABS = [['person', 'Person & Gericht'], ['unterlagen', 'Unterlagen'], ['ma
   ['vermoegen', 'Vermögen'], ['einkommen', 'Einkommen & Ausgaben'], ['formulare', 'Formulare']];
 const VERFAHREN = [['regel', 'Firmeninsolvenz · Einzelfirma'], ['kapital', 'Firmeninsolvenz · Kapitalgesellschaft'], ['verbraucher', 'Privatinsolvenz']];
 const DRUCK_BILD = '<svg class="knopf-bild" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 8V3h10v5M7 17H5a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M7 14h10v7H7z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>';
-const FORM_KURZ = { antrag: 'Insolvenzantrag', antragJp: 'Insolvenzantrag-Gesellschaft', rsb: 'RSB-Antrag', vks: 'Verfahrenskostenstundung', erklaerung: 'Erklaerung-Verhaeltnisse' };
+const FORM_KURZ = { antrag: 'Insolvenzantrag', antragJp: 'Insolvenzantrag-Gesellschaft', rsb: 'RSB-Antrag', vks: 'Verfahrenskostenstundung', erklaerung: 'Erklaerung-Verhaeltnisse', vinso: 'Antrag-Verbraucherinsolvenz' };
 let K = { wurzel: null, speichern: () => {} };          // woran die Eingabefelder der aktuellen Ansicht haengen
 const FA = { fid: null, zoom: 1.5, auto: {} };          // Zustand der Formularansicht
 const offeneGl = new Set();
@@ -350,7 +350,8 @@ function pruefe(a) {
   return { offen, gesamt, quote: gesamt ? Math.round(100 * (gesamt - offen.length) / gesamt) : 0 };
 }
 function werte(akte, fid) {
-  const auto = Z.formulare[fid](akte, S.einst);
+  // der Vordruck der Verbraucherinsolvenz braucht dazu den Plan, den Briefkopf der Akte und seine eigene Feldliste (Tabellen)
+  const auto = Z.formulare[fid](akte, S.einst, fid === 'vinso' ? { fm: S.formulare.find((f) => f.id === 'vinso'), plan: planRechnung(akte), buero: gbBuero(akte) } : undefined);
   const man = (akte.overrides && akte.overrides[fid]) || {};
   return { auto, man, alle: Object.assign({}, auto, man) };
 }
@@ -358,7 +359,10 @@ const istKapital = (a) => a.verfahren === 'kapital';
 const firmaName = (a) => (istKapital(a) && a.firma && String(a.firma.name || '').trim()) || '';
 const aktenName = (a) => firmaName(a) || Z.zeile(a.person.name, a.person.vorname) || 'Neue Akte';
 // Welche Vordrucke zu dieser Akte gehören: die Gesellschaft hat ihren eigenen Antrag, RSB und Stundung gibt es für sie nicht
-const formulareFuer = (a) => S.formulare.filter((fm) => (istKapital(a) ? fm.id === 'antragJp' : fm.id !== 'antragJp'));
+// Die Verbraucherinsolvenz hat ihren eigenen amtlichen Vordruck (mit Antrag auf Restschuldbefreiung und Abtretung) statt des Antrags der Regelinsolvenz
+const istVerbraucher = (a) => a.verfahren === 'verbraucher';
+const formulareFuer = (a) => S.formulare.filter((fm) => (istKapital(a) ? fm.id === 'antragJp' : fm.id !== 'antragJp')
+  && (istVerbraucher(a) ? !['antrag', 'rsb'].includes(fm.id) : fm.id !== 'vinso'));
 const kuerzel = (a) => (firmaName(a) ? firmaName(a).replace(/[^A-Za-zÄÖÜäöü ]/g, '').split(/\s+/).filter(Boolean).slice(0, 2).map((x) => x.charAt(0)).join('') : (a.person.vorname || '').trim().charAt(0) + (a.person.name || '').trim().charAt(0)).toUpperCase() || '–';
 
 // Kleine Strichzeichnungen fuer Navigation und Kennzahlen (im Programm enthalten, nichts wird nachgeladen)
@@ -804,8 +808,9 @@ function tabFormulare(a) {
   return (pr.offen.length ? `<section class="karte"><h2>Noch offen<span class="hinweis">${pr.offen.length} von ${pr.gesamt} Kernangaben fehlen</span></h2>
       <ul class="offen-liste">${pr.offen.map((o) => `<li><a href="#/akte/${a.id}/${o.tab}">${esc(o.text)}</a></li>`).join('')}</ul></section>`
     : '<div class="infobox">Alle Kernangaben sind erfasst. Die Formulare können erzeugt werden.</div>') +
-    (a.verfahren === 'verbraucher' ? '<div class="hinweisbox"><b>Verbraucherinsolvenz:</b> Für den Antrag gilt der amtliche Vordruck für das Verbraucherinsolvenzverfahren. Er ist in diesem Programm noch nicht hinterlegt – die Vordrucke unten sind die der Regelinsolvenz.</div>' : '') +
-    (mehr ? `<div class="hinweisbox">Die Anlage 1A des Vordrucks hat nur 10 Zeilen. Eingetragen werden die ersten 10 von ${anzGl} Gläubigern, die vollständige Gläubigerliste wird als eigenes PDF erzeugt und sollte beigefügt werden.</div>` : '') +
+    (istVerbraucher(a) ? `<div class="infobox"><b>Verbraucherinsolvenz:</b> Der amtliche Vordruck (Fassung 1/2021) mit Hauptblatt und den Anlagen 1 bis 7 wird aus der Akte befüllt. Anlage 2 und 2 A unterschreibt die bescheinigende Stelle – bitte dort das Scheitern des Einigungsversuchs von Hand ergänzen.</div>` : '') +
+    (istVerbraucher(a) && anzGl > Z.VINSO_PLATZ.anlage7 ? `<div class="hinweisbox">Der Vordruck fasst im Gläubigerverzeichnis (Anlage 6) ${Z.VINSO_PLATZ.anlage6}, im Plan (Anlage 7) ${Z.VINSO_PLATZ.anlage7} und in der Anlage 7 A ${Z.VINSO_PLATZ.anlage7a} Gläubiger. Diese Akte hat ${anzGl}: Die weiteren stehen in der vollständigen Gläubigerliste, die als eigenes PDF erzeugt wird und beigefügt werden sollte.</div>` : '') +
+    (mehr && !istVerbraucher(a) ? `<div class="hinweisbox">Die Anlage 1A des Vordrucks hat nur 10 Zeilen. Eingetragen werden die ersten 10 von ${anzGl} Gläubigern, die vollständige Gläubigerliste wird als eigenes PDF erzeugt und sollte beigefügt werden.</div>` : '') +
     `<div class="kopf" style="margin:18px 0 12px"><h2 style="margin:0">Vordrucke</h2><span class="frei"></span>
       <button class="knopf" data-act="druck" data-fid="alle">${DRUCK_BILD}Alle Formulare drucken</button>
       <button class="knopf haupt" data-act="alle">Alle Formulare erzeugen und im Aktenordner ablegen</button></div>
