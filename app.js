@@ -2211,7 +2211,7 @@ const GERICHT_ARTEN = [['verbraucher', 'Privatinsolvenz (§ 305 InsO)'], ['regel
 const GERICHT_PLATZHALTER = ['Mandant', 'Der-Frau', 'Frau', 'Kurzname', 'ihrer', 'Geboren', 'Mandant-Anschrift', 'Anlagen', 'Bitte', 'Datum', 'Berater', 'Unterschrift', 'Büro'];
 const ANREDEN = [['frau', 'Frau'], ['herr', 'Herr']];
 const gerichtTexte = () => ergaenze((S.einst.gerichtBrief ??= {}), GERICHT_STANDARD);
-const gbAkte = (a) => ergaenze(a, { gerichtBrief: { anrede: '', datum: '', anlagen: '', art: '' } }).gerichtBrief;
+const gbAkte = (a) => ergaenze(a, { gerichtBrief: { anrede: '', datum: '', anlagen: '', art: '', kopf: '' } }).gerichtBrief;
 // Welcher Text: von Hand gewaehlt, sonst nach der Verfahrensart; ohne Verfahrensart der Text der Privatinsolvenz
 const gbArt = (a) => (['verbraucher', 'regel'].includes(gbAkte(a).art) ? gbAkte(a).art : (a.verfahren === 'regel' || a.verfahren === 'kapital' ? 'regel' : 'verbraucher'));
 // Was dem Antrag beiliegt, als Vorschlag: bei der Privatinsolvenz die Anlagen des amtlichen Vordrucks, sonst die Vordrucke der Akte
@@ -2241,10 +2241,20 @@ function gbGericht(a) {
 }
 const MONATE = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 const datumLang = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || '')); return m ? `${parseInt(m[3], 10)}. ${MONATE[parseInt(m[2], 10) - 1] || ''} ${m[1]}` : Z.datum(iso); };
-const gbBerater = () => { const b = String((S.einst.kanzlei || {}).berater || '').trim(), m = /^(Rechtsanw(?:alt|ältin)|Fachanw\S+(?: für \S+)?|Steuerberater(?:in)?|Dipl\.-\S+|Schuldnerberater(?:in)?)\s+(\S.*)$/.exec(b); return m ? { titel: m[1], name: m[2] } : { titel: '', name: b }; };
-const gbFehlt = (a) => { const kz = S.einst.kanzlei || {}, g = gbGericht(a); return [!(kz.name && kz.strasse && kz.plzOrt) && 'Name und Anschrift des Büros (Einstellungen)', !kz.berater && 'Berater/in (Einstellungen)', !(g.name && g.plzOrt) && 'Gericht mit Anschrift (Person & Gericht)', !firmaName(a) && !gbAkte(a).anrede && 'Anrede'].filter(Boolean); };
+// Mehrere Anwaelte: jeder mit eigenem Briefkopf (Einstellungen); in der Akte wird gewaehlt, wessen Kopf auf dem Anschreiben steht
+const KOPF_LEER = { name: '', berater: '', strasse: '', plzOrt: '', telefon: '', telefax: '', email: '', web: '', bank: '', iban: '', bic: '' };
+const kopfName = (k) => [String(k.berater || '').trim(), String(k.name || '').trim()].filter(Boolean).join(' – ');
+const briefkoepfe = () => (S.einst.briefkoepfe || []).filter((k) => kopfName(k));
+function gbBuero(a) {
+  const wahl = String(gbAkte(a).kopf || ''), k = wahl && briefkoepfe().find((x) => kopfName(x) === wahl);
+  if (k) return Object.assign({}, KOPF_LEER, k);
+  const kz = S.einst.kanzlei || {}, r = rechnungEinst();
+  return Object.assign({}, KOPF_LEER, kz, { bank: r.bank, iban: r.iban, bic: r.bic });
+}
+const gbBerater = (kz) => { const b = String((kz || S.einst.kanzlei || {}).berater || '').trim(), m = /^(Rechtsanw(?:alt|ältin)|Fachanw\S+(?: für \S+)?|Steuerberater(?:in)?|Dipl\.-\S+|Schuldnerberater(?:in)?)\s+(\S.*)$/.exec(b); return m ? { titel: m[1], name: m[2] } : { titel: '', name: b }; };
+const gbFehlt = (a) => { const kz = gbBuero(a), g = gbGericht(a); return [!(kz.name && kz.strasse && kz.plzOrt) && 'Name und Anschrift des Büros (Einstellungen)', !kz.berater && 'Berater/in (Einstellungen)', !(g.name && g.plzOrt) && 'Gericht mit Anschrift (Person & Gericht)', !firmaName(a) && !gbAkte(a).anrede && 'Anrede'].filter(Boolean); };
 function gerichtBrief(a) {
-  const t = gerichtTexte()[gbArt(a)], kz = S.einst.kanzlei || {}, m = gbAkte(a), p = a.person, g = gbGericht(a), r = rechnungEinst(), be = gbBerater();
+  const t = gerichtTexte()[gbArt(a)], kz = gbBuero(a), m = gbAkte(a), p = a.person, g = gbGericht(a), r = kz, be = gbBerater(kz);
   const firma = firmaName(a), wer = firma || Z.voll(p), anschrift = firma ? [a.firma.strasse, Z.plzOrt(a.firma)] : [p.strasse, Z.plzOrt(p)];
   const frau = m.anrede === 'frau', herr = m.anrede === 'herr', tag = m.datum || heute();
   const liste = gbAnlagen(a);
@@ -2280,6 +2290,7 @@ function gerichtBriefKarte(a) {
       ${firmaName(a) ? '' : feld('Anrede des Mandanten', 'gerichtBrief.anrede', { typ: 'select', opt: ANREDEN, b: 3, neu: true })}
       ${feld('Datum des Schreibens (leer = heute)', 'gerichtBrief.datum', { typ: 'date', b: 3, neu: true })}
       ${feld(`Text (leer = ${Z.label(GERICHT_ARTEN, a.verfahren === 'regel' || a.verfahren === 'kapital' ? 'regel' : 'verbraucher')})`, 'gerichtBrief.art', { typ: 'select', opt: GERICHT_ARTEN, b: 6, neu: true })}
+      ${briefkoepfe().length ? feld(`Briefkopf (leer = ${kopfName(S.einst.kanzlei || {}) || 'Büro aus den Einstellungen'})`, 'gerichtBrief.kopf', { typ: 'select', opt: briefkoepfe().map((k) => [kopfName(k), kopfName(k)]), b: 12, neu: true }) : ''}
       ${feld('Anlagen – eine je Zeile (leer = Vorschlag unten)', 'gerichtBrief.anlagen', { typ: 'area', b: 12, zeilen: eigen ? Math.min(20, liste.length + 2) : 3, neu: true })}
     </div>
     ${eigen ? '' : `<div class="klein" style="margin:10px 0 0"><b>Vorschlag für die Anlagen:</b><ol style="margin:6px 0 0 18px;padding:0">${liste.map((z) => `<li>${esc(z)}</li>`).join('')}</ol>
@@ -2304,6 +2315,21 @@ Object.assign(aktionen, {
     K.speichern(); zeichne();
   },
 });
+function briefkopfKarte() {
+  const arr = S.einst.briefkoepfe || (S.einst.briefkoepfe = []);
+  return `<section class="karte" id="briefkoepfe"><h2>Anwälte und Briefköpfe<span class="hinweis">für das Anschreiben an das Insolvenzgericht – in der Akte unter „Formulare“ wird gewählt, wessen Briefkopf erscheint</span></h2>
+    ${arr.length ? '' : '<p class="md-zeile klein">Noch kein weiterer Anwalt eingetragen. Ohne Eintrag steht das Büro von oben im Briefkopf.</p>'}
+    ${arr.map((k, i) => `<details class="brief-vorlage"${kopfName(k) ? '' : ' open'}><summary>${esc(kopfName(k) || 'Neuer Anwalt')}</summary>
+      <div class="raster">
+        ${feld('Name der Kanzlei (groß im Briefkopf)', `briefkoepfe.${i}.name`, { b: 6, neu: true, ph: 'z. B. Anwaltskanzlei Beispiel – Insolvenzberatung' })}${feld('Anwalt/Anwältin', `briefkoepfe.${i}.berater`, { b: 6, neu: true, ph: 'z. B. Rechtsanwältin Erika Beispiel' })}
+        ${feld('Straße und Hausnummer', `briefkoepfe.${i}.strasse`, { b: 6 })}${feld('PLZ und Ort', `briefkoepfe.${i}.plzOrt`, { b: 6 })}
+        ${feld('Telefon', `briefkoepfe.${i}.telefon`, { b: 3 })}${feld('Telefax', `briefkoepfe.${i}.telefax`, { b: 3 })}${feld('E-Mail', `briefkoepfe.${i}.email`, { b: 3 })}${feld('Internetseite', `briefkoepfe.${i}.web`, { b: 3 })}
+        ${feld('Bank', `briefkoepfe.${i}.bank`, { b: 4 })}${feld('IBAN', `briefkoepfe.${i}.iban`, { b: 5 })}${feld('BIC', `briefkoepfe.${i}.bic`, { b: 3 })}
+      </div>
+      <p style="margin:10px 0 0"><button class="knopf klein" data-act="weg" data-pfad="briefkoepfe" data-i="${i}">Diesen Anwalt entfernen</button></p></details>`).join('')}
+    <p style="margin:10px 0 0"><button class="knopf klein" data-act="neu" data-pfad="briefkoepfe" data-vorlage="${esc(JSON.stringify(KOPF_LEER))}">＋ Anwalt</button></p>
+  </section>`;
+}
 function gerichtVorlageKarte() {
   const t = gerichtTexte();
   return `<section class="karte" id="gerichtVorlage"><h2>Anschreiben an das Insolvenzgericht<span class="hinweis">Deckblatt zum Antrag – erzeugt wird es in der Akte unter „Formulare“</span></h2>
@@ -2716,7 +2742,7 @@ function briefKarte() {
 
 // ---------------------------------------------------------------- Einstellungen
 function ansichtEinstellungen() {
-  ergaenze(S.einst, { kanzlei: { name: '', berater: '', strasse: '', plzOrt: '', telefon: '', email: '', telefax: '', web: '', zusatz: '', qualifikation: '', sprechzeiten: '' }, standard: { gerichtOrt: '', gerichtStrasse: '', gerichtPlzOrt: '', ort: '' } });
+  ergaenze(S.einst, { kanzlei: { name: '', berater: '', strasse: '', plzOrt: '', telefon: '', email: '', telefax: '', web: '', zusatz: '', qualifikation: '', sprechzeiten: '' }, briefkoepfe: [], standard: { gerichtOrt: '', gerichtStrasse: '', gerichtPlzOrt: '', ort: '' } });
   let timer;
   K = { wurzel: S.einst, speichern: () => { stand('Speichert …'); clearTimeout(timer); timer = setTimeout(() => api('PUT', '/api/einstellungen', einstZumSpeichern()).then(() => stand('Alle Änderungen gespeichert'), (e) => toast(e.message, true)), 400); } };
   rahmen(`<div class="kopf"><div><h1>Einstellungen</h1><div class="unter">Angaben des Büros, die in die Formulare übernommen werden</div></div></div>` +
@@ -2734,7 +2760,7 @@ function ansichtEinstellungen() {
         ? 'Das Programm läuft vollständig in diesem Browser auf Ihrem eigenen Gerät, gelesen und gerechnet wird nur dort. Akten, Schreiben und Unterlagen werden zusätzlich verschlüsselt in der Online-Ablage gespeichert und sind auf jedem Gerät da, auf dem Sie sich anmelden. Der Schlüssel entsteht aus Ihrem Passwort und verlässt den Browser nicht. Erzeugte PDF-Dateien landen im Download-Ordner. Nur wenn unten die Suche nach Anschriften eingeschaltet ist, geht dafür der Name eines Gläubigers an die KI. Für das zuständige Gericht werden Postleitzahl und Wohnort beim Gerichtsverzeichnis der Justiz abgefragt.'
         : S.status.online
         ? 'Im eigenen Büro läuft das Programm nur auf dem eigenen Rechner und überträgt nichts ins Internet, solange die KI-Unterstützung ausgeschaltet ist. Nur diese Vorführung ist online erreichbar.'
-        : 'Das Programm läuft nur auf diesem Rechner und überträgt nichts ins Internet, solange die KI-Unterstützung ausgeschaltet ist. Einzige Ausnahme: Für das zuständige Gericht werden Postleitzahl und Wohnort beim Gerichtsverzeichnis der Justiz abgefragt.'}</p></section>` + postKarte() + mandantKarte() + gerichtVorlageKarte() + (typeof portalKarte === 'function' ? portalKarte() : '') + briefKarte() + pfKarte() + kiKarte());
+        : 'Das Programm läuft nur auf diesem Rechner und überträgt nichts ins Internet, solange die KI-Unterstützung ausgeschaltet ist. Einzige Ausnahme: Für das zuständige Gericht werden Postleitzahl und Wohnort beim Gerichtsverzeichnis der Justiz abgefragt.'}</p></section>` + postKarte() + mandantKarte() + briefkopfKarte() + gerichtVorlageKarte() + (typeof portalKarte === 'function' ? portalKarte() : '') + briefKarte() + pfKarte() + kiKarte());
 }
 
 // ---------------------------------------------------------------- KI-Unterstuetzung (freiwillig, eigener Schluessel des Bueros)
