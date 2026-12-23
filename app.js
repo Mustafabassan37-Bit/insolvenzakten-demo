@@ -1847,7 +1847,7 @@ function briefEmpfaenger(g) {
 }
 function briefFuer(a, g, art) {
   const b = briefe(), kz = kopfGewaehlt(a) || S.einst.kanzlei || {};
-  const vorlage = art === 'plan' ? b.plan : (art === 'erinnerung' ? b.erinnerung : (a.verfahren === 'verbraucher' ? b.erstVerbraucher : b.erstRegel));
+  const vorlage = art === 'plan' ? b.plan : (art === 'erinnerung' ? b.erinnerung : (a.verfahren === 'regel' || a.verfahren === 'kapital' || firmaName(a) ? b.erstRegel : b.erstVerbraucher));
   const pr = art === 'plan' ? planRechnung(a) : null;
   const empfaenger = briefEmpfaenger(g), anVertreter = empfaenger[0] !== String(g.name || '').trim();
   const werteP = {
@@ -1878,6 +1878,11 @@ function briefFuer(a, g, art) {
 }
 // Briefbild des Bueros fuer die Anschreiben an Glaeubiger: Name gross links, Angaben des Bueros rechts, Datum rechts,
 // Betreff mit Aktenzeichen des Glaeubigers darunter, unten Sprechzeiten und Bankverbindung (server.py: _brief_buero)
+// Was dem Briefkopf des Bueros noch fehlt, damit er wie die Vorlage aussieht
+function kopfLuecken() {
+  const kz = S.einst.kanzlei || {}, r = rechnungEinst();
+  return [!kz.zusatz && 'Zusatz unter dem Namen', !kz.qualifikation && 'Berufsbezeichnungen', !kz.telefon && 'Telefon', !kz.telefax && 'Telefax', !kz.email && 'E-Mail', !kz.web && 'Internetseite', !kz.sprechzeiten && 'Sprechzeiten', !r.steuernr && 'Steuernummer', !r.bank && 'Bank', !r.iban && 'IBAN', !r.bic && 'BIC'].filter(Boolean);
+}
 function bueroBild(a, g, betreff, anVertreter) {
   const wahl = kopfGewaehlt(a);          // in der Akte gewaehlter Rechtsanwalt: sein Briefkopf und seine Bankverbindung
   const kz = wahl || S.einst.kanzlei || {}, r = wahl ? { bank: wahl.bank, iban: wahl.iban, bic: wahl.bic } : rechnungEinst(), sauber = (l) => l.map((x) => String(x || '').trim()).filter(Boolean);
@@ -1893,7 +1898,7 @@ function bueroBild(a, g, betreff, anVertreter) {
       bank: r.iban ? sauber(['Bankverbindung:  ' + sauber([r.bank, r.inhaber && r.inhaber !== kz.name ? 'Kontoinhaber ' + r.inhaber : '']).join('    '), sauber(['IBAN ' + r.iban, r.bic ? 'BIC ' + r.bic : '']).join('    ')]) : [],
     },
     ruecksende: sauber([kz.name, kz.strasse, kz.plzOrt]).join(', '),
-    angaben: [['Datum', Z.datum(heute())], ['Unser Zeichen', a.az]],
+    angaben: [['Datum', Z.datum(heute())]],
     betreff: sauber([ohneAz.split(/\s+\|\s+/)[0], anVertreter ? 'Gläubiger: ' + g.name : '', az ? 'Az.: ' + az.split(/\s*(?:[,;]|\s\/\s|\s+und\s+|\s+u\.\s+)\s*/).filter(Boolean).join(' u. ') : '', ...ohneAz.split(/\s+\|\s+/).slice(1)]).join('\n'),
   };
 }
@@ -1921,7 +1926,8 @@ function tabAnschreiben(a) {
     </tr>`;
   }).join('');
   const hinweise = [
-    !a.verfahren ? `<div class="hinweisbox">Die <a href="#/akte/${a.id}/person">Verfahrensart</a> ist noch nicht gewählt. Bis dahin wird der Brieftext für die Regelinsolvenz verwendet.</div>` : '',
+    !a.verfahren && !firmaName(a) ? `<div class="hinweisbox">Die <a href="#/akte/${a.id}/person">Verfahrensart</a> ist noch nicht gewählt. Bis dahin wird der Brieftext für die Privatinsolvenz verwendet.</div>` : '',
+    !kopfGewaehlt(a) && kopfLuecken().length ? `<div class="hinweisbox">Für den vollständigen Briefkopf fehlt in den <a href="#/einstellungen">Einstellungen</a> noch: ${esc(kopfLuecken().join(', '))}.</div>` : '',
     !(kz.name && kz.strasse && kz.plzOrt) ? '<div class="hinweisbox">Für den Briefkopf fehlen Name und Anschrift des Büros – bitte unter <a href="#/einstellungen">Einstellungen</a> eintragen.</div>' : '',
     neu.length > neuMit.length ? `<div class="hinweisbox">${neu.length - neuMit.length} Gläubiger ohne vollständige Anschrift – für sie kann noch kein Brief erzeugt werden. <a href="#/akte/${a.id}/glaeubiger">Anschrift ergänzen</a></div>` : '',
   ].join('');
