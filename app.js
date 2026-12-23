@@ -1853,6 +1853,27 @@ function briefFuer(a, g, art) {
     text: setzeEin(vorlage.text).replace(/[ \t]+\n/g, '\n').trim(),
     fuss: [kz.name, kz.strasse, kz.plzOrt].filter(Boolean).join(' · '),
     anlage: pr ? planTabelle(a, pr) : undefined,
+    ...bueroBild(a, g, betreff + (anVertreter ? ` – Gläubiger: ${g.name}` : '')),
+  };
+}
+// Briefbild des Bueros fuer die Anschreiben an Glaeubiger: Name gross links, Angaben des Bueros rechts, Datum rechts,
+// Betreff mit Aktenzeichen des Glaeubigers darunter, unten Sprechzeiten und Bankverbindung (server.py: _brief_buero)
+function bueroBild(a, g, betreff) {
+  const kz = S.einst.kanzlei || {}, r = rechnungEinst(), sauber = (l) => l.map((x) => String(x || '').trim()).filter(Boolean);
+  const az = String(g.az || '').trim();
+  // steht das Zeichen des Glaeubigers schon im Betreff, kommt es in die Zeile darunter
+  const ohneAz = az ? betreff.replace(new RegExp('\\s*[–-]\\s*Ihr Zeichen:\\s*' + az.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'), '').trim() : betreff;
+  return {
+    kopf: {
+      name: kz.name || '', zusatz: kz.zusatz || '',
+      rechts: [sauber([...String(kz.qualifikation || '').split(/[;\n]|,\s+/), kz.berater, r.steuernr ? 'St.-Nr.: ' + r.steuernr : '']),
+        sauber([kz.strasse, kz.plzOrt, kz.telefon ? 'Tel.:  ' + kz.telefon : '', kz.telefax ? 'Fax:  ' + kz.telefax : '', kz.email ? 'E-Mail: ' + kz.email : '', kz.web ? 'Web:  ' + kz.web : ''])],
+      sprechzeiten: kz.sprechzeiten ? 'Sprechzeiten  ' + String(kz.sprechzeiten).replace(/^Sprechzeiten:?\s*/i, '') : '',
+      bank: r.iban ? sauber(['Bankverbindung:  ' + sauber([r.bank, r.inhaber && r.inhaber !== kz.name ? 'Kontoinhaber ' + r.inhaber : '']).join('    '), sauber(['IBAN ' + r.iban, r.bic ? 'BIC ' + r.bic : '']).join('    ')]) : [],
+    },
+    ruecksende: sauber([kz.name, kz.strasse, kz.plzOrt]).join(', '),
+    angaben: [['Datum', Z.datum(heute())], ['Unser Zeichen', a.az]],
+    betreff: sauber([ohneAz, az ? 'Az.: ' + az : '']).join('\n'),
   };
 }
 const briefDatei = (a, text) => `${dateiBasis(a)}_${text}`.replace(/[\\/:*?"<>|]/g, '-');
@@ -2680,7 +2701,7 @@ function briefKarte() {
 
 // ---------------------------------------------------------------- Einstellungen
 function ansichtEinstellungen() {
-  ergaenze(S.einst, { kanzlei: { name: '', berater: '', strasse: '', plzOrt: '', telefon: '', email: '', telefax: '', web: '' }, standard: { gerichtOrt: '', gerichtStrasse: '', gerichtPlzOrt: '', ort: '' } });
+  ergaenze(S.einst, { kanzlei: { name: '', berater: '', strasse: '', plzOrt: '', telefon: '', email: '', telefax: '', web: '', zusatz: '', qualifikation: '', sprechzeiten: '' }, standard: { gerichtOrt: '', gerichtStrasse: '', gerichtPlzOrt: '', ort: '' } });
   let timer;
   K = { wurzel: S.einst, speichern: () => { stand('Speichert …'); clearTimeout(timer); timer = setTimeout(() => api('PUT', '/api/einstellungen', einstZumSpeichern()).then(() => stand('Alle Änderungen gespeichert'), (e) => toast(e.message, true)), 400); } };
   rahmen(`<div class="kopf"><div><h1>Einstellungen</h1><div class="unter">Angaben des Büros, die in die Formulare übernommen werden</div></div></div>` +
@@ -2688,7 +2709,9 @@ function ansichtEinstellungen() {
       feld('Name des Büros / der Kanzlei', 'kanzlei.name', { b: 6 }), feld('Berater/in', 'kanzlei.berater', { b: 6 }),
       feld('Straße und Hausnummer', 'kanzlei.strasse', { b: 6 }), feld('PLZ und Ort', 'kanzlei.plzOrt', { b: 6 }),
       feld('Telefon', 'kanzlei.telefon', { b: 6 }), feld('E-Mail', 'kanzlei.email', { b: 6 }),
-      feld('Telefax', 'kanzlei.telefax', { b: 6 }), feld('Internetseite', 'kanzlei.web', { b: 6 })), 'erscheint im Antrag unter „Verfahrensbevollmächtigter“') +
+      feld('Telefax', 'kanzlei.telefax', { b: 6 }), feld('Internetseite', 'kanzlei.web', { b: 6 }),
+      feld('Zusatz unter dem Namen (Briefkopf)', 'kanzlei.zusatz', { b: 6, ph: 'z. B. Anerkannte Beratungsstelle nach § 305 InsO' }), feld('Berufsbezeichnungen (mit ; getrennt)', 'kanzlei.qualifikation', { b: 6, ph: 'z. B. Dipl.-Betriebswirt; Bilanzbuchhalter' }),
+      feld('Sprechzeiten (Fußzeile der Briefe)', 'kanzlei.sprechzeiten', { b: 12, ph: 'z. B. Mo. – Fr. 08:00 – 12:00 Uhr sowie 13:00 – 16:00 Uhr' })), 'erscheint im Antrag unter „Verfahrensbevollmächtigter“') +
     karte('Vorgaben für neue Akten', raster(
       feld('Amtsgericht (Ort)', 'standard.gerichtOrt'), feld('Straße / Postfach des Gerichts', 'standard.gerichtStrasse'),
       feld('PLZ und Ort des Gerichts', 'standard.gerichtPlzOrt'), feld('Ort der Unterschrift', 'standard.ort'))) +
