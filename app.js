@@ -2886,7 +2886,21 @@ function planWerte(a, pr, g) {
   const geb = tagVon(a.person.geburtsdatum), jetzt = new Date();
   const jahre = geb ? jetzt.getFullYear() - geb.getFullYear() - (jetzt.getMonth() < geb.getMonth() || (jetzt.getMonth() === geb.getMonth() && jetzt.getDate() < geb.getDate()) ? 1 : 0) : 0;
   const fam = Z.label(Z.FAMILIENSTAND, a.person.familienstand) || '';
-  const unterhalt = pr.personen ? `${pr.personen === 1 ? 'einer Person' : pr.personen + ' Personen'} gegenüber zum Unterhalt verpflichtet` : 'niemandem zum Unterhalt verpflichtet';
+  // Wem? Stehen die Angehoerigen in der Akte (Einkommen & Ausgaben), werden sie benannt: "ihrem minderjaehrigen Kind"
+  const leute = a.unterhaltKeine ? [] : (a.unterhalt || []).filter((u) => String(u.name || '').trim());
+  const besitz = (einzahl) => (anrede === 'frau' ? (einzahl ? 'ihrem' : 'ihren') : (anrede === 'herr' ? (einzahl ? 'seinem' : 'seinen') : (einzahl ? 'dem' : 'den')));
+  let wem = pr.personen === 1 ? 'einer Person' : pr.personen + ' Personen';
+  if (pr.personen && leute.length === pr.personen) {
+    const istKind = (u) => /kind|sohn|tochter/i.test(u.verhaeltnis || ''), kinder = leute.filter(istKind), andere = leute.filter((u) => !istKind(u));
+    const jung = (u) => { const g = tagVon(u.geb); if (!g) return null; const j = jetzt.getFullYear() - g.getFullYear() - (jetzt.getMonth() < g.getMonth() || (jetzt.getMonth() === g.getMonth() && jetzt.getDate() < g.getDate()) ? 1 : 0); return j < 18; };
+    const alle = kinder.length && kinder.every((u) => jung(u) === true), keins = kinder.length && kinder.every((u) => jung(u) === false);
+    const art = alle ? 'minderjährigen ' : (keins ? 'volljährigen ' : '');
+    const teile = [];
+    if (kinder.length) teile.push(kinder.length === 1 ? `${besitz(true)} ${art}Kind` : `${besitz(false)} ${kinder.length} ${art}Kindern`);
+    andere.forEach((u) => { const v = String(u.verhaeltnis || '').trim(); teile.push(/ehe|gatt|partner|mann|frau/i.test(v) ? `${besitz(true)} Ehegatten` : 'einer weiteren Person'); });
+    wem = teile.length > 1 ? teile.slice(0, -1).join(', ') + ' und ' + teile[teile.length - 1] : teile[0];
+  }
+  const unterhalt = pr.personen ? `${wem} gegenüber zum Unterhalt verpflichtet` : 'niemandem zum Unterhalt verpflichtet';
   const familie = [jahre > 0 && jahre < 120 ? `${jahre} Jahre alt` : '', fam].filter(Boolean);
   const quellen = pr.mit.map((t) => (t[0] === 'Arbeitseinkommen' ? 'Erwerbstätigkeit' : t[0]));
   const einkommen = pr.netto > 0 ? `verfügt über Einkommen${quellen.length ? ' aus ' + quellen.join(' und ') : ''} von monatlich netto ${Z.eur(pr.netto)} €` : 'verfügt derzeit über kein eigenes Einkommen';
