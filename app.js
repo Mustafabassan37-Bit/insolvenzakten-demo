@@ -2262,7 +2262,7 @@ function gbGericht(a) {
 const MONATE = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 const datumLang = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || '')); return m ? `${parseInt(m[3], 10)}. ${MONATE[parseInt(m[2], 10) - 1] || ''} ${m[1]}` : Z.datum(iso); };
 // Mehrere Anwaelte: jeder mit eigenem Briefkopf (Einstellungen); in der Akte wird gewaehlt, wessen Kopf auf dem Anschreiben steht
-const KOPF_LEER = { name: '', berater: '', strasse: '', plzOrt: '', telefon: '', telefax: '', email: '', web: '', bank: '', iban: '', bic: '' };
+const KOPF_LEER = { name: '', zusatz: '', berater: '', strasse: '', plzOrt: '', telefon: '', telefax: '', email: '', web: '', bank: '', iban: '', bic: '' };
 const kopfName = (k) => [String(k.berater || '').trim(), String(k.name || '').trim()].filter(Boolean).join(' – ');
 const briefkoepfe = () => (S.einst.briefkoepfe || []).filter((k) => kopfName(k));
 const kopfGewaehlt = (a) => { const wahl = String(gbAkte(a).kopf || ''); return (wahl && briefkoepfe().find((x) => kopfName(x) === wahl)) || null; };
@@ -2357,11 +2357,13 @@ Object.assign(aktionen, {
 });
 function briefkopfKarte() {
   const arr = S.einst.briefkoepfe || (S.einst.briefkoepfe = []);
+  arr.forEach((k) => ergaenze(k, KOPF_LEER));
   return `<section class="karte" id="briefkoepfe"><h2>Anwälte und Briefköpfe<span class="hinweis">für das Anschreiben an das Insolvenzgericht – in der Akte unter „Formulare“ wird gewählt, wessen Briefkopf erscheint</span></h2>
     ${arr.length ? '' : '<p class="md-zeile klein">Noch kein weiterer Anwalt eingetragen. Ohne Eintrag steht das Büro von oben im Briefkopf.</p>'}
     ${arr.map((k, i) => `<details class="brief-vorlage"${kopfName(k) ? '' : ' open'}><summary>${esc(kopfName(k) || 'Neuer Anwalt')}</summary>
       <div class="raster">
         ${feld('Name der Kanzlei (groß im Briefkopf)', `briefkoepfe.${i}.name`, { b: 6, neu: true, ph: 'z. B. Anwaltskanzlei Beispiel – Insolvenzberatung' })}${feld('Anwalt/Anwältin', `briefkoepfe.${i}.berater`, { b: 6, neu: true, ph: 'z. B. Rechtsanwältin Erika Beispiel' })}
+        ${feld('Zusatz unter dem Namen (Gläubiger-Anschreiben)', `briefkoepfe.${i}.zusatz`, { b: 12, ph: 'z. B. Geeignete Person im Sinne des § 305 Abs. 1 Nr. 1 InsO – kann leer bleiben' })}
         ${feld('Straße und Hausnummer', `briefkoepfe.${i}.strasse`, { b: 6 })}${feld('PLZ und Ort', `briefkoepfe.${i}.plzOrt`, { b: 6 })}
         ${feld('Telefon', `briefkoepfe.${i}.telefon`, { b: 3 })}${feld('Telefax', `briefkoepfe.${i}.telefax`, { b: 3 })}${feld('E-Mail', `briefkoepfe.${i}.email`, { b: 3 })}${feld('Internetseite', `briefkoepfe.${i}.web`, { b: 3 })}
         ${feld('Bank', `briefkoepfe.${i}.bank`, { b: 4 })}${feld('IBAN', `briefkoepfe.${i}.iban`, { b: 5 })}${feld('BIC', `briefkoepfe.${i}.bic`, { b: 3 })}
