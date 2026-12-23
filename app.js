@@ -816,6 +816,11 @@ function tabFormulare(a) {
           <button class="knopf" data-act="gbPdf">PDF herunterladen</button>
           <button class="knopf" data-act="druck" data-fid="gericht">${DRUCK_BILD}Drucken</button></div></div>
       ${karten}
+      <div class="fk"><h2>Erstanschreiben an die Gläubiger</h2><p>Ein Brief je Gläubiger in einem PDF · Anschrift, Aktenzeichen und Mandant kommen aus der Akte · wird nicht mit dem Antrag gedruckt</p>
+        <div class="stand"><span class="a">${Z.glListe(a).filter(glMitAnschrift).length} von ${anzGl} Gläubigern mit Anschrift</span></div>
+        <div class="aktionen"><a class="knopf" href="#/akte/${a.id}/anschreiben">Ansehen und ergänzen</a>
+          <button class="knopf" data-act="glBriefePdf" ${Z.glListe(a).some(glMitAnschrift) ? '' : 'disabled'}>PDF herunterladen</button>
+          <button class="knopf" data-act="druck" data-fid="glBriefe" ${Z.glListe(a).some(glMitAnschrift) ? '' : 'disabled'}>${DRUCK_BILD}Drucken</button></div></div>
       <div class="fk"><h2>Gläubiger- und Forderungsverzeichnis</h2><p>Vollständige Liste aller ${anzGl} Gläubiger als Tabelle, zum Beifügen oder für die eigene Akte</p>
         <div class="aktionen"><button class="knopf" data-act="glListe" ${a.glaeubiger.length ? '' : 'disabled'}>PDF herunterladen</button>
           <button class="knopf" data-act="druck" data-fid="glListe" ${a.glaeubiger.length ? '' : 'disabled'}>${DRUCK_BILD}Drucken</button></div></div>
@@ -1091,6 +1096,7 @@ const aktionen = {
   druck(b) {
     const a = aktuelleAkte(), fid = b.dataset.fid;
     if (fid === 'alle') return drucken(b, `${dateiBasis(a)}_Formulare.pdf`, async () => (await api('POST', '/api/ausgabe/druck', { dokumente: alleDokumente(a) })).blob());
+    if (fid === 'glBriefe') return drucken(b, `${dateiBasis(a)}_Erstanschreiben-Glaeubiger.pdf`, async () => (await api('POST', '/api/brief/pdf', { briefe: Z.glListe(a).filter(glMitAnschrift).map((g) => briefFuer(a, g, 'erst')) })).blob());
     if (fid === 'gericht') return drucken(b, `${dateiBasis(a)}_Anschreiben-Gericht.pdf`, async () => (await api('POST', '/api/deckblatt/pdf', gerichtBrief(a))).blob());
     if (fid === 'glListe') return drucken(b, `${dateiBasis(a)}_Glaeubigerliste.pdf`, async () => (await api('POST', '/api/tabelle/pdf', Z.glaeubigerliste(a, S.einst))).blob());
     return drucken(b, `${dateiBasis(a)}_${FORM_KURZ[fid]}.pdf`, async () => (await api('POST', `/api/formulare/${fid}/pdf`, { werte: werte(a, fid).alle })).blob());
@@ -1840,7 +1846,7 @@ function briefEmpfaenger(g) {
   return [g.name, g.strasse, Z.plzOrt(g)].map((x) => String(x || '').trim()).filter(Boolean);
 }
 function briefFuer(a, g, art) {
-  const b = briefe(), kz = S.einst.kanzlei || {};
+  const b = briefe(), kz = kopfGewaehlt(a) || S.einst.kanzlei || {};
   const vorlage = art === 'plan' ? b.plan : (art === 'erinnerung' ? b.erinnerung : (a.verfahren === 'verbraucher' ? b.erstVerbraucher : b.erstRegel));
   const pr = art === 'plan' ? planRechnung(a) : null;
   const empfaenger = briefEmpfaenger(g), anVertreter = empfaenger[0] !== String(g.name || '').trim();
@@ -1873,7 +1879,8 @@ function briefFuer(a, g, art) {
 // Briefbild des Bueros fuer die Anschreiben an Glaeubiger: Name gross links, Angaben des Bueros rechts, Datum rechts,
 // Betreff mit Aktenzeichen des Glaeubigers darunter, unten Sprechzeiten und Bankverbindung (server.py: _brief_buero)
 function bueroBild(a, g, betreff, anVertreter) {
-  const kz = S.einst.kanzlei || {}, r = rechnungEinst(), sauber = (l) => l.map((x) => String(x || '').trim()).filter(Boolean);
+  const wahl = kopfGewaehlt(a);          // in der Akte gewaehlter Rechtsanwalt: sein Briefkopf und seine Bankverbindung
+  const kz = wahl || S.einst.kanzlei || {}, r = wahl ? { bank: wahl.bank, iban: wahl.iban, bic: wahl.bic } : rechnungEinst(), sauber = (l) => l.map((x) => String(x || '').trim()).filter(Boolean);
   const az = String(g.az || '').trim();
   // steht das Zeichen des Glaeubigers schon im Betreff, kommt es in die Zeile darunter
   const ohneAz = az ? betreff.replace(new RegExp('\\s*[–-]\\s*Ihr Zeichen:\\s*' + az.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'), '').trim() : betreff;
@@ -1922,7 +1929,7 @@ function tabAnschreiben(a) {
   const weiter = (stummGl.length ? `<div class="infobox">${stummGl.length === 1 ? 'Ein Gläubiger hat' : stummGl.length + ' Gläubiger haben'} in der Frist nicht geantwortet. Für sie gilt weiter der Betrag aus dem eingelesenen Schreiben – er steht schon in der Gläubigerliste und im Plan.</div>` : '')
     + (planBereit ? `<div class="infobox">Alle Fristen sind abgelaufen oder beantwortet. Als Nächstes geht der Schuldenbereinigungsplan an die Gläubiger. <a class="knopf haupt klein" href="#/akte/${a.id}/plan">Zum Plan</a></div>` : '');
   gbAkte(a);
-  const anredeFeld = a.verfahren === 'verbraucher' && !firmaName(a) ? `<div class="raster" style="margin-bottom:12px">${feld('Anrede des Mandanten (für „Frau …“ / „Herr …“ im Brief)', 'gerichtBrief.anrede', { typ: 'select', opt: ANREDEN, b: 4, neu: true })}</div>` : '';
+  const anredeFeld = `<div class="raster" style="margin-bottom:12px">${a.verfahren === 'verbraucher' && !firmaName(a) ? feld('Anrede des Mandanten (für „Frau …“ / „Herr …“ im Brief)', 'gerichtBrief.anrede', { typ: 'select', opt: ANREDEN, b: 4, neu: true }) : ''}${feld(`Rechtsanwalt im Briefkopf (leer = ${kopfName(S.einst.kanzlei || {}) || 'Büro aus den Einstellungen'})`, 'gerichtBrief.kopf', { typ: 'select', opt: briefkoepfe().map((k) => [kopfName(k), kopfName(k)]), b: 5, neu: true })}<div class="f b3" style="align-self:end"><button type="button" class="knopf" data-act="kopfAnlegen" style="width:100%">＋ Rechtsanwalt anlegen</button></div></div>`;
   return hinweise + weiter + anredeFeld + `<div class="summenzeile">
       <div><span>Angeschrieben</span><b>${angeschrieben} von ${st.length}</b></div>
       <div><span>Antworten</span><b>${antworten} von ${st.length}</b></div>
@@ -2252,6 +2259,7 @@ const datumLang = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(is
 const KOPF_LEER = { name: '', berater: '', strasse: '', plzOrt: '', telefon: '', telefax: '', email: '', web: '', bank: '', iban: '', bic: '' };
 const kopfName = (k) => [String(k.berater || '').trim(), String(k.name || '').trim()].filter(Boolean).join(' – ');
 const briefkoepfe = () => (S.einst.briefkoepfe || []).filter((k) => kopfName(k));
+const kopfGewaehlt = (a) => { const wahl = String(gbAkte(a).kopf || ''); return (wahl && briefkoepfe().find((x) => kopfName(x) === wahl)) || null; };
 function gbBuero(a) {
   const wahl = String(gbAkte(a).kopf || ''), k = wahl && briefkoepfe().find((x) => kopfName(x) === wahl);
   if (k) return Object.assign({}, KOPF_LEER, k);
@@ -2314,6 +2322,15 @@ Object.assign(aktionen, {
     if (!arr.some((k) => !kopfName(k))) arr.push(Object.assign({}, KOPF_LEER));
     location.hash = '#/einstellungen';
     setTimeout(() => { const k = document.getElementById('briefkoepfe'); if (k) { k.scrollIntoView({ block: 'start' }); const e = k.querySelector('details[open] input'); if (e) e.focus(); } }, 400);
+  },
+  // alle Erstanschreiben in einem PDF, ohne etwas an der Akte zu aendern (das Versanddatum setzt der Reiter Anschreiben)
+  async glBriefePdf(b) {
+    const a = aktuelleAkte();
+    b.disabled = true;
+    try {
+      const r = await api('POST', '/api/brief/pdf', { briefe: Z.glListe(a).filter(glMitAnschrift).map((g) => briefFuer(a, g, 'erst')) });
+      herunterladen(await r.blob(), briefDatei(a, 'Erstanschreiben-Glaeubiger') + '.pdf');
+    } catch (e) { toast(e.message, true); } finally { b.disabled = false; }
   },
   gbZeigen() { const k = document.getElementById('gerichtBrief'); if (k) k.scrollIntoView({ behavior: 'smooth', block: 'start' }); },
   gbListe() { const a = aktuelleAkte(); gbAkte(a).anlagen = gbAnlagenVorschlag(a).join('\n'); speichereAkte(a); zeichne(); },
