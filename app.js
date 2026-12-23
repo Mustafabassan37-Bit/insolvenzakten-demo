@@ -1760,7 +1760,7 @@ window.addEventListener('pagehide', () => { if (HANDY.akte) fetch(`/api/handy/${
 // ---------------------------------------------------------------- Anschreiben an Glaeubiger: Briefe, Antworten, Fristen
 // Je Glaeubiger merkt sich die Akte drei Tage: erst (Erstschreiben), erinnerung, antwort. Die Frist wird daraus berechnet.
 const BRIEF_STANDARD = {
-  fristTage: '14',
+  fristTage: '21',
   erstVerbraucher: {
     betreff: 'Ihre Forderung gegen {Mandant} | Außergerichtlicher Einigungsversuch im Rahmen der Insolvenzordnung (InsO)',
     text: 'Sehr geehrte Damen und Herren,\n\n'
@@ -1806,13 +1806,14 @@ const PLATZHALTER = ['Mandant', 'Kurzname', 'Geboren', 'Geburtsdatum', 'Mandant-
   'Angebot', 'Verhältnisse', 'Pfändbar', 'Quote', 'Ihre-Rate', 'Ihr-Betrag', 'Gesamtschulden', 'Gläubigerzahl', 'Laufzeit', 'Planbeginn'];
 const BRIEF_NAME = { erst: ['Erstschreiben', 'Erstschreiben'], erinnerung: ['Erinnerung', 'Erinnerungen'], plan: ['Zweitschreiben', 'Zweitschreiben'] };
 const BRIEF_FELD = { erst: 'erst', erinnerung: 'erinnerung', plan: 'zweit' };
-const briefe = () => ergaenze((S.einst.briefe ??= {}), BRIEF_STANDARD);
+// Antwortfrist: Vorgabe 21 Tage; die fruehere Vorgabe 14 wird einmal umgestellt (frist21 merkt das), eine eigene Zahl bleibt
+const briefe = () => { const b = (S.einst.briefe ??= {}); if (!b.frist21) { if (b.fristTage === '14' || b.fristTage === 14) b.fristTage = '21'; b.frist21 = true; } return ergaenze(b, BRIEF_STANDARD); };
 
 // Tage als JJJJ-MM-TT in Ortszeit
 const isoTag = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const heute = () => isoTag(new Date());
 const tagVon = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || ''); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null; };
-const fristTage = () => { const n = parseInt(briefe().fristTage, 10); return n >= 1 && n <= 180 ? n : 14; };
+const fristTage = () => { const n = parseInt(briefe().fristTage, 10); return n >= 1 && n <= 180 ? n : 21; };
 // Fristende: so viele Tage nach dem Schreiben; faellt es auf ein Wochenende, gilt der Montag
 function fristNach(iso) {
   const d = tagVon(iso);
