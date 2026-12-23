@@ -995,8 +995,8 @@ function alleDokumente(a) {
     .filter((fm) => !((fm.id === 'rsb' && !a.antrag.rsb) || (['vks', 'erklaerung'].includes(fm.id) && !a.antrag.stundung)))
     .map((fm, i) => ({ formular: fm.id, werte: werte(a, fm.id).alle, name: `${i + 1}_${FORM_KURZ[fm.id]}` }));
   if (a.glaeubiger.length) dokumente.push({ tabelle: Z.glaeubigerliste(a, S.einst), name: `${dokumente.length + 1}_Glaeubigerliste` });
-  // das Anschreiben an das Insolvenzgericht liegt als Deckblatt ganz vorn, sobald das Gericht feststeht
-  if (gbGericht(a).name) dokumente.unshift({ deckblatt: gerichtBrief(a), name: '0_Anschreiben-Gericht' });
+  // das Anschreiben an das Insolvenzgericht liegt als Deckblatt immer ganz vorn
+  dokumente.unshift({ deckblatt: gerichtBrief(a), name: '0_Anschreiben-Gericht' });
   return dokumente;
 }
 
