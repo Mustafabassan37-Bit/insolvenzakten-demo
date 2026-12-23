@@ -550,6 +550,12 @@ table.aw-tab thead th { padding-top: 7px; padding-bottom: 7px; }
 .post-haken { display: flex; align-items: center; gap: 8px; min-height: 40px; font-size: 14px; color: var(--text); text-transform: none; letter-spacing: 0; font-weight: 400; }
 .post-haken input { width: 18px; height: 18px; flex: none; }
 
+/* Posteingang: Nachrichten, die keinem Glaeubiger eindeutig zugeordnet werden konnten */
+.post-offen { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; padding: 12px 0; border-top: 1px solid var(--rand); }
+.post-offen-text { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; }
+.post-offen-wahl { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.post-offen-wahl select { max-width: 100%; min-height: 36px; }
+
 /* ---- nur Portal: Bilder, die das Programm im Browser erst erzeugt, sollen bis dahin kein Platzhalter-Symbol zeigen */
 img[data-api]:not([src]) { visibility: hidden; }
 /* ---- nur Portal: Anzeige, ob alles in der Online-Ablage liegt */

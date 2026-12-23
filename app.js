@@ -1499,7 +1499,7 @@ async function leseEin(dateien, opt = {}) {
   } finally { PRUEF.laeuft = false; }
   if (gut) { PRUEF.i = erste; PRUEF.seite = 1; speichereAkte(a); }
   if (aktuelleAkte() === a && location.hash.includes('/glaeubiger')) zeichne();
-  if (gut) {
+  if (gut && !opt.still) {
     toast(`${gut} Schreiben gelesen – bitte prüfen und übernehmen.`);
     const el = document.getElementById('pruef');
     if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -1922,7 +1922,8 @@ function tabAnschreiben(a) {
       <td><b>${i + 1}. ${esc(g.name || 'ohne Namen')}</b><div class="klein${mit ? '' : ' fehlt'}">${esc(anschrift)}${g.email ? ' · ' + esc(g.email) : ''}</div></td>
       <td class="r">${Z.eur(Z.glSumme(g)) || '0,00'} €</td>
       <td>${tag(g, i, 'erst', 'Erstschreiben am')}</td><td>${tag(g, i, 'erinnerung', 'Erinnerung am')}</td><td>${tag(g, i, 'antwort', 'Antwort am')}</td>
-      <td><span class="marke-brief ${x.z}">${esc(x.text)}</span></td>
+      <td>${x.z === 'antwort' && a.eingang.some((e) => pruefZiel(a, e) === i) ? `<a class="marke-brief wartet" href="#/akte/${a.id}/glaeubiger" title="Das Antwortschreiben ist gelesen – unter Gläubiger prüfen und übernehmen">Antwort da – Betrag prüfen</a>`
+        : `<span class="marke-brief ${x.z}">${esc(x.z === 'antwort' && briefeVon(g).some((b) => b.datum && g.erst && b.datum >= g.erst && briefSumme(b)) ? 'Antwort da – Betrag neu erfasst' : x.text)}</span>`}${x.z === 'antwort' && g.antwortPost ? `<div class="klein">per E-Mail von ${esc(g.antwortPost.von)}</div>` : ''}</td>
       <td class="brief-knoepfe">${x.z === 'antwort' ? '' : `<button class="knopf klein" data-act="briefEinzel" data-i="${i}" data-art="${art}" ${mit ? '' : 'disabled'} title="${art === 'erst' ? 'Erstschreiben' : 'Erinnerung'} als PDF ansehen – ändert nichts an der Akte">${art === 'erst' ? 'Brief' : 'Erinnerung'}</button>${g.email ? `<button class="knopf klein" data-act="briefMail" data-i="${i}" data-art="${art}" ${mit ? '' : 'disabled'} title="E-Mail-Entwurf mit dem Brief als PDF im Anhang – öffnet sich im Mailprogramm, versendet wird dort">E-Mail</button>` : ''}${postKnopfEinzel(g, i, art, !mit)}`}</td>
     </tr>`;
   }).join('');
@@ -1937,7 +1938,7 @@ function tabAnschreiben(a) {
     + (planBereit ? `<div class="infobox">Alle Fristen sind abgelaufen oder beantwortet. Als Nächstes geht der Schuldenbereinigungsplan an die Gläubiger. <a class="knopf haupt klein" href="#/akte/${a.id}/plan">Zum Plan</a></div>` : '');
   gbAkte(a);
   const anredeFeld = `<div class="raster" style="margin-bottom:12px">${a.verfahren === 'verbraucher' && !firmaName(a) ? feld('Anrede des Mandanten (für „Frau …“ / „Herr …“ im Brief)', 'gerichtBrief.anrede', { typ: 'select', opt: ANREDEN, b: 4, neu: true }) : ''}${feld(`Rechtsanwalt im Briefkopf (leer = ${kopfName(S.einst.kanzlei || {}) || 'Büro aus den Einstellungen'})`, 'gerichtBrief.kopf', { typ: 'select', opt: briefkoepfe().map((k) => [kopfName(k), kopfName(k)]), b: 5, neu: true })}<div class="f b3" style="align-self:end;display:flex;gap:8px"><button type="button" class="knopf" data-act="kopfBearbeiten" style="flex:1" title="Den gewählten Rechtsanwalt in den Einstellungen ändern">Bearbeiten</button><button type="button" class="knopf" data-act="kopfAnlegen" style="flex:1" title="Einen weiteren Rechtsanwalt anlegen">＋ Neu</button></div></div>`;
-  return hinweise + weiter + anredeFeld + `<div class="summenzeile">
+  return hinweise + weiter + anredeFeld + eingangKasten(a) + `<div class="summenzeile">
       <div><span>Angeschrieben</span><b>${angeschrieben} von ${st.length}</b></div>
       <div><span>Antworten</span><b>${antworten} von ${st.length}</b></div>
       <div><span>Frist läuft</span><b>${n('wartet')}</b></div>
@@ -2536,6 +2537,206 @@ function postKarte() {
   </section>`;
 }
 
+// ---------------------------------------------------------------- Posteingang pruefen: Hat ein Glaeubiger per E-Mail geantwortet?
+// Das Programm holt die Kopfzeilen der Nachrichten seit dem ersten Anschreiben und vergleicht sie mit den angeschriebenen
+// Glaeubigern der Akte: Absender-Adresse, Aktenzeichen des Glaeubigers im Betreff, Name des Mandanten oder eigenes Zeichen im
+// Betreff. Passt eine Nachricht eindeutig, wird nur sie abgeholt; ihr Anhang (oder ihr Text) laeuft durch dieselbe Erkennung
+// wie ein hochgeladenes Schreiben und liegt dann beim Glaeubiger zum Uebernehmen. Unklare Treffer stehen zur Auswahl.
+const EINGANG = { laeuft: false, auto: '' };
+async function eingangLaden() {
+  try { S.eingang = await (await api('GET', '/api/eingang')).json(); } catch (e) { S.eingang = S.eingang || { aus: true }; }
+}
+const eingangBereit = () => !!(S.eingang && !S.eingang.aus && S.eingang.eingerichtet);
+const postAkte = (a) => { const pe = (a.postEingang ??= {}); pe.gesehen ??= []; pe.offen ??= []; return pe; };
+const FREIMAIL = /^(gmail|googlemail|gmx|web|t-online|outlook|hotmail|live|icloud|me|freenet|yahoo|aol|posteo|mailbox)\./;
+const mailTeil = (adr) => String(adr || '').toLowerCase().split('@')[1] || '';
+const eng = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+const AUTOMATISCH = /abwesenheit|out of office|automatische antwort|auto.?reply|autoresponder|eingangsbest[aä]tigung|empfangsbest[aä]tigung|lesebest[aä]tigung|zustellbenachrichtigung|undeliverable|unzustellbar|delivery status/i;
+const ALLERWELT = /^(gmbh|bank|banken|inkasso|sparkasse|versicherung|versicherungen|deutsche|deutschland|service|services|gesellschaft|rechtsanwalt|rechtsanwälte|rechtsanwaelte|kanzlei|finanz|finanzamt|forderungsmanagement|partner|kollegen|stadt|gemeinde|kundenservice)$/;
+
+// Wie passt die Nachricht n zum Glaeubiger g der Akte a?
+function postPasst(a, g, n) {
+  const von = String(n.von || '').toLowerCase(), teil = mailTeil(von), betreff = eng(n.betreff);
+  const wer = normName(`${n.name || ''} ${teil.replace(/\.[a-z]+$/, '')}`);
+  const adresse = String(g.email || '').trim().toLowerCase();
+  const gleich = !!adresse && adresse === von;
+  const haus = !gleich && !!teil && !FREIMAIL.test(teil) && mailTeil(adresse) === teil;
+  const worte = normName(`${g.name || ''} ${vTeile(g).name || ''}`).split(' ').filter((w) => w.length >= 5 && !ALLERWELT.test(w));
+  const name = worte.some((w) => wer.includes(w));
+  const az = String(g.az || '').split(/[,;/]| und | u\. /).map(eng).filter((x) => x.length >= 6).some((x) => betreff.includes(x));
+  const mandant = eng(firmaName(a) || a.person.name), zeichen = eng(a.az);
+  const akte = (mandant.length >= 4 && betreff.includes(mandant)) || (zeichen.length >= 5 && betreff.includes(zeichen));
+  return { gleich, haus, name, az, akte, absender: gleich || haus || name };
+}
+// Wartet in keiner anderen Akte ein Glaeubiger mit derselben Adresse auf Antwort? Dann gehoert die Nachricht hierher.
+function postEinzig(a, g) {
+  const adresse = String(g.email || '').trim().toLowerCase(), teil = mailTeil(adresse);
+  if (!adresse) return false;
+  return !S.akten.some((b) => b !== a && (b.glaeubiger || []).some((h) => h.erst && !h.antwort
+    && (String(h.email || '').trim().toLowerCase() === adresse || (!FREIMAIL.test(teil) && mailTeil(h.email) === teil))));
+}
+const postKey = (n) => n.id || 'nr' + n.uid;
+
+// Nachricht abholen, als Antwort vermerken und Anhang oder Text durch die Erkennung schicken -> Zahl der gelesenen Schreiben
+async function postZuordnen(a, n, i) {
+  const g = a.glaeubiger[i], pe = postAkte(a);
+  const m = await (await api('POST', '/api/eingang/hole', { uid: n.uid })).json();
+  if (n.id && m.id && n.id !== m.id) throw new Error('Die Nachricht liegt im Postfach nicht mehr an derselben Stelle. Bitte das Postfach noch einmal prüfen.');
+  const dateien = (m.anhaenge || []).map((x) => new File([Uint8Array.from(atob(x.daten), (c) => c.charCodeAt(0))], x.name, { type: x.typ }));
+  if (!dateien.length && String(m.text || '').trim().length >= 20) {
+    dateien.push(new File([`Betreff: ${m.betreff}\n\n${m.text}`], `E-Mail_${m.datum || heute()}_${String(g.name || 'Glaeubiger').replace(/[^A-Za-z0-9äöüÄÖÜß]+/g, '_').slice(0, 40)}.txt`, { type: 'text/plain' }));
+  }
+  const tag = m.datum && m.datum >= (g.erst || '') && m.datum <= heute() ? m.datum : heute();
+  if (!g.antwort) g.antwort = tag;
+  g.antwortPost = { datum: tag, von: m.von || n.von || '', betreff: String(m.betreff || n.betreff || '').slice(0, 200) };
+  pe.gesehen = [...pe.gesehen, postKey(n)].slice(-400);
+  pe.offen = pe.offen.filter((x) => x.key !== postKey(n));
+  if (dateien.length) await leseEin(dateien, { fuer: i, still: true });
+  return dateien.length;
+}
+
+async function postfachPruefen(a, leise) {
+  if (EINGANG.laeuft || !eingangBereit()) return;
+  if (PRUEF.laeuft) { if (!leise) toast('Es werden gerade Schreiben gelesen – bitte einen Moment warten.'); return; }
+  const angeschrieben = a.glaeubiger.map((g, i) => ({ g, i })).filter((x) => x.g.erst && String(x.g.name || '').trim());
+  if (!angeschrieben.length) { if (!leise) toast('Es wurde noch kein Gläubiger angeschrieben – es gibt nichts zu prüfen.'); return; }
+  EINGANG.laeuft = true;
+  if (aktuelleAkte() === a && location.hash.includes('/anschreiben')) zeichne();
+  let zugeordnet = 0, gelesen = 0, fraglich = 0;
+  try {
+    await jetztSpeichern();
+    const pe = postAkte(a);
+    const seit = angeschrieben.map((x) => x.g.erst).sort()[0];
+    const r = await (await api('POST', '/api/eingang/liste', { seit })).json();
+    const bekannt = new Set([...pe.gesehen, ...pe.offen.map((x) => x.key)]);
+    for (const n of [...(r.nachrichten || [])].reverse()) {          // aelteste zuerst
+      const key = postKey(n);
+      if (bekannt.has(key) || AUTOMATISCH.test(n.betreff || '') || /^(mailer-daemon|postmaster)@/i.test(n.von || '')) continue;
+      const kand = angeschrieben.filter((x) => !n.datum || n.datum >= x.g.erst).map((x) => ({ i: x.i, p: postPasst(a, x.g, n) }));
+      const sicher = kand.filter(({ i, p }) => p.az || (p.absender && p.akte) || ((p.gleich || p.haus) && postEinzig(a, a.glaeubiger[i])));
+      const mitAz = sicher.filter((x) => x.p.az);
+      const ziel = sicher.length === 1 ? sicher[0].i : (mitAz.length === 1 ? mitAz[0].i : -1);
+      if (ziel >= 0) {
+        try { gelesen += await postZuordnen(a, n, ziel); zugeordnet++; } catch (e) { toast(`${n.betreff || 'Nachricht'}: ${e.message}`, true); }
+        continue;
+      }
+      const vielleicht = sicher.length ? sicher : kand.filter(({ p }) => p.absender);
+      if (vielleicht.length || kand.some(({ p }) => p.akte)) {
+        pe.offen.push({ key, uid: n.uid, id: n.id || '', von: n.von || '', name: n.name || '', betreff: n.betreff || '', datum: n.datum || '', i: vielleicht.length ? vielleicht[0].i : -1 });
+        fraglich++;
+      }
+    }
+    pe.offen = pe.offen.slice(-40);
+    pe.zuletzt = heute();
+    speichereAkte(a);
+    if (zugeordnet || fraglich || !leise) {
+      toast(zugeordnet || fraglich
+        ? [zugeordnet ? `${zugeordnet === 1 ? '1 Antwort' : zugeordnet + ' Antworten'} im Postfach gefunden${gelesen ? ' – der Betrag steht unter „Gläubiger“ zum Übernehmen bereit' : ''}` : '',
+          fraglich ? `${fraglich === 1 ? '1 Nachricht ist' : fraglich + ' Nachrichten sind'} nicht eindeutig – bitte unten zuordnen` : ''].filter(Boolean).join('. ') + '.'
+        : 'Postfach geprüft: keine neue Antwort eines Gläubigers.');
+    }
+  } catch (e) { if (!leise) toast(e.message, true); } finally {
+    EINGANG.laeuft = false;
+    if (aktuelleAkte() === a && /\/(anschreiben|glaeubiger)/.test(location.hash)) zeichne();
+  }
+}
+
+// Kasten im Reiter Anschreiben: Knopf, Stand und die nicht eindeutigen Nachrichten
+function eingangKasten(a) {
+  const e = S.eingang;
+  if (!e || e.aus) return '';
+  if (!e.eingerichtet) return '<p class="pruef-fuss">Antworten der Gläubiger per E-Mail selbst finden lassen: dazu einmal das Postfach unter <a href="#/einstellungen">Einstellungen › Posteingang prüfen</a> eintragen.</p>';
+  const pe = postAkte(a), wahl = a.glaeubiger.map((g, i) => ({ g, i })).filter((x) => x.g.erst && String(x.g.name || '').trim());
+  // einmal am Tag von selbst nachsehen, sobald der Reiter offen ist
+  const marke = a.id + heute();
+  if (pe.zuletzt !== heute() && EINGANG.auto !== marke && wahl.length && !EINGANG.laeuft) { EINGANG.auto = marke; setTimeout(() => { if (aktuelleAkte() === a) postfachPruefen(a, true); }, 600); }
+  const zeilen = pe.offen.map((x, k) => `<div class="post-offen">
+      <div class="post-offen-text"><b>${esc(x.betreff || '(ohne Betreff)')}</b><div class="klein">${x.datum ? Z.datum(x.datum) + ' · ' : ''}${esc(x.name ? x.name + ' · ' : '')}${esc(x.von)}</div></div>
+      <div class="post-offen-wahl"><select id="postWahl${k}" aria-label="Gläubiger zu dieser Nachricht"><option value="">– Gläubiger wählen –</option>${wahl.map((w) => `<option value="${w.i}" ${w.i === x.i ? 'selected' : ''}>${w.i + 1}. ${esc(w.g.name)}</option>`).join('')}</select>
+        <button class="knopf klein haupt" data-act="postOffenNimm" data-k="${k}">Zuordnen</button><button class="knopf klein" data-act="postOffenWeg" data-k="${k}">Gehört nicht dazu</button></div>
+    </div>`).join('');
+  return `<section class="karte" id="eingangKasten"><h2>Antworten im Postfach<span class="hinweis">${EINGANG.laeuft ? 'wird gerade geprüft …' : (pe.zuletzt ? 'zuletzt geprüft ' + (pe.zuletzt === heute() ? 'heute' : 'am ' + Z.datum(pe.zuletzt)) : 'noch nicht geprüft')} – ${esc(e.adresse)}</span></h2>
+    <p class="ki-text" style="margin:0 0 12px">Das Programm sieht im Posteingang nach, ob ein angeschriebener Gläubiger geantwortet hat. Es vergleicht Absender, Aktenzeichen und den Namen des Mandanten im Betreff.
+      Eine passende Antwort wird beim Gläubiger vermerkt, ihr Anhang gelesen – den neuen Betrag übernehmen Sie unter <a href="#/akte/${a.id}/glaeubiger">Gläubiger</a> mit einem Klick. Antworten per Brief oder Fax bitte wie bisher dort hochladen.</p>
+    <p class="md-knoepfe" style="margin:0"><button class="knopf haupt" data-act="postfachPruefen" ${EINGANG.laeuft ? 'disabled' : ''}>${EINGANG.laeuft ? 'Postfach wird geprüft …' : 'Postfach prüfen'}</button></p>
+    ${zeilen ? `<h3 style="margin:18px 0 4px">Nicht eindeutig – bitte zuordnen</h3>${zeilen}` : ''}
+  </section>`;
+}
+
+Object.assign(aktionen, {
+  postfachPruefen() { postfachPruefen(aktuelleAkte(), false); },
+  async postOffenNimm(b) {
+    const a = aktuelleAkte(), pe = postAkte(a), x = pe.offen[+b.dataset.k], wahl = document.getElementById('postWahl' + b.dataset.k);
+    if (!x) return;
+    if (!wahl || wahl.value === '') return toast('Bitte zuerst den Gläubiger wählen, von dem die Nachricht stammt.', true);
+    if (PRUEF.laeuft) return toast('Es werden gerade Schreiben gelesen – bitte einen Moment warten.');
+    const i = +wahl.value, g = a.glaeubiger[i];
+    b.disabled = true; b.textContent = 'Wird geholt …';
+    try {
+      await jetztSpeichern();
+      const gelesen = await postZuordnen(a, x, i);
+      if (!g.email && x.von) g.email = x.von;          // beim naechsten Mal findet das Programm diesen Absender selbst
+      speichereAkte(a);
+      toast(`Als Antwort von ${g.name} vermerkt${gelesen ? ' – der Betrag steht unter „Gläubiger“ zum Übernehmen bereit' : ''}.`);
+    } catch (e) { toast(e.message, true); } finally { if (aktuelleAkte() === a) zeichne(); }
+  },
+  postOffenWeg(b) {
+    const a = aktuelleAkte(), pe = postAkte(a), x = pe.offen[+b.dataset.k];
+    if (!x) return;
+    pe.gesehen = [...pe.gesehen, x.key].slice(-400);
+    pe.offen.splice(+b.dataset.k, 1);
+    K.speichern(); zeichne();
+  },
+  async eingangSpeichern(b) {
+    const w = (id) => document.getElementById(id), neu = { adresse: w('eingAdresse').value, host: w('eingHost').value, port: w('eingPort').value || 993, benutzer: w('eingBenutzer').value };
+    if (w('eingPasswort').value) neu.passwort = w('eingPasswort').value;
+    b.disabled = true;
+    try {
+      S.eingang = await (await api('PUT', '/api/eingang', neu)).json();
+      if (b.dataset.test) { await api('POST', '/api/eingang/test', {}); toast('Verbindung steht: Das Postfach hat die Anmeldung angenommen.'); } else toast('Posteingang gespeichert.');
+      zeichne();
+    } catch (e) { zeichne(); toast(e.message, true); }
+  },
+  async eingangLeeren() {
+    if (!confirm('Das hinterlegte Passwort des Postfachs löschen?\n\nDanach sieht das Programm nicht mehr selbst im Posteingang nach.')) return;
+    try { S.eingang = await (await api('PUT', '/api/eingang', { passwort: '' })).json(); zeichne(); } catch (e) { toast(e.message, true); }
+  },
+});
+app.addEventListener('change', async (e) => {
+  if (e.target.id !== 'eingAdresse') return;
+  const host = document.getElementById('eingHost');
+  if (!host || host.value.trim()) return;
+  try {
+    const v = await (await api('POST', '/api/eingang/vorschlag', { adresse: e.target.value })).json();
+    if (v.host && !host.value.trim()) host.value = v.host;
+  } catch (_) { /* dann traegt das Buero den Server selbst ein */ }
+});
+function eingangKarte() {
+  const p = S.eingang || {};
+  if (p.aus || !S.eingang) return `<section class="karte" id="eingangKarte"><h2>Posteingang prüfen<span class="hinweis">${S.status.vorfuehrung ? 'in der Vorführung abgeschaltet' : 'hier abgeschaltet'}</span></h2>
+    <p class="ki-text" style="margin:0">Im Programm trägt das Büro einmal sein eigenes Postfach ein. Danach sieht das Programm auf Knopfdruck nach, ob ein angeschriebener Gläubiger per E-Mail geantwortet hat,
+      vermerkt die Antwort beim Gläubiger und liest den neuen Betrag aus dem Anhang.${S.status.vorfuehrung ? ' In der Vorführung wird kein Postfach angenommen.' : ''}</p></section>`;
+  const f = (titel, id, wert, b, mehr = '') => `<label class="f b${b}"><span>${titel}</span><input id="${id}" value="${esc(wert ?? '')}" autocomplete="off" ${mehr}></label>`;
+  return `<section class="karte" id="eingangKarte"><h2>Posteingang prüfen<span class="hinweis">${p.eingerichtet ? 'eingerichtet – ' + esc(p.adresse) : 'noch nicht eingerichtet'}</span></h2>
+    <p class="ki-text">Mit dem eigenen Postfach sieht das Programm nach, ob ein angeschriebener Gläubiger per E-Mail geantwortet hat (Reiter „Anschreiben“ der Akte, Knopf „Postfach prüfen“).
+      Das Postfach wird dabei nur gelesen: Nichts wird gelöscht, verschoben oder als gelesen markiert, und versendet wird hier nichts.
+      ${p.fern ? 'Im Browser liegt das Passwort verschlüsselt bei der Online-Ablage; sie holt die Nachrichten bei Ihrem Mailserver ab und speichert sie nicht.' : 'Das Passwort bleibt auf diesem Rechner, geschützt mit Ihrem Windows-Benutzer.'}
+      Viele Anbieter (Gmail, GMX, Web.de) verlangen dafür ein eigenes „App-Passwort“ oder die Freigabe von IMAP in den Einstellungen des Postfachs. Postfächer bei Microsoft (Outlook.com, Hotmail, Microsoft 365) lassen die Anmeldung mit Passwort nicht mehr zu.</p>
+    ${p.fern && !p.verbunden ? '<div class="hinweisbox">Die Online-Ablage ist gerade nicht erreichbar – der Stand des Postfachs lässt sich nicht anzeigen.</div>' : ''}
+    ${p.unlesbar ? '<div class="hinweisbox">Das hinterlegte Passwort ist nicht mehr lesbar. Bitte neu eintragen.</div>' : ''}
+    <div class="raster">
+      ${f('E-Mail-Adresse des Postfachs', 'eingAdresse', p.adresse || '', 6, `type="email" placeholder="${esc((S.einst.kanzlei || {}).email || 'buero@beispiel.de')}"`)}
+      ${f('Server für den Posteingang (IMAP)', 'eingHost', p.host || '', 4, 'placeholder="z. B. imap.gmx.net – wird bei bekannten Anbietern vorgeschlagen"')}
+      ${f('Port', 'eingPort', p.port || 993, 2, 'inputmode="numeric" placeholder="993"')}
+      ${f('Benutzername (leer = Adresse)', 'eingBenutzer', p.benutzer || '', 6)}
+      ${f(p.passwort ? 'Passwort – hinterlegt, zum Ändern neu eintragen' : 'Passwort des Postfachs', 'eingPasswort', '', 6, `type="password" autocomplete="new-password" placeholder="${p.passwort ? '••••••••' : ''}"`)}
+    </div>
+    <p class="md-knoepfe" style="margin-top:14px"><button class="knopf haupt" data-act="eingangSpeichern">Speichern</button>
+      <button class="knopf" data-act="eingangSpeichern" data-test="1">Speichern und Verbindung prüfen</button>
+      ${p.passwort ? '<button class="knopf" data-act="eingangLeeren">Passwort löschen</button>' : ''}</p>
+  </section>`;
+}
+
 // ---------------------------------------------------------------- Plan: pfaendbarer Betrag, Angebot, Quote je Glaeubiger
 // Pfaendungsfreigrenzen nach § 850c ZPO, Monatsbetraege. Quelle: Pfaendungsfreigrenzenbekanntmachungen (BGBl. 2025 I Nr. 110, 2026 I Nr. 80).
 // Sie aendern sich jedes Jahr zum 1. Juli; das Buero kann in den Einstellungen neuere Werte eintragen.
@@ -2814,7 +3015,7 @@ function ansichtEinstellungen() {
         ? 'Das Programm läuft vollständig in diesem Browser auf Ihrem eigenen Gerät, gelesen und gerechnet wird nur dort. Akten, Schreiben und Unterlagen werden zusätzlich verschlüsselt in der Online-Ablage gespeichert und sind auf jedem Gerät da, auf dem Sie sich anmelden. Der Schlüssel entsteht aus Ihrem Passwort und verlässt den Browser nicht. Erzeugte PDF-Dateien landen im Download-Ordner. Nur wenn unten die Suche nach Anschriften eingeschaltet ist, geht dafür der Name eines Gläubigers an die KI. Für das zuständige Gericht werden Postleitzahl und Wohnort beim Gerichtsverzeichnis der Justiz abgefragt.'
         : S.status.online
         ? 'Im eigenen Büro läuft das Programm nur auf dem eigenen Rechner und überträgt nichts ins Internet, solange die KI-Unterstützung ausgeschaltet ist. Nur diese Vorführung ist online erreichbar.'
-        : 'Das Programm läuft nur auf diesem Rechner und überträgt nichts ins Internet, solange die KI-Unterstützung ausgeschaltet ist. Einzige Ausnahme: Für das zuständige Gericht werden Postleitzahl und Wohnort beim Gerichtsverzeichnis der Justiz abgefragt.'}</p></section>` + postKarte() + mandantKarte() + briefkopfKarte() + gerichtVorlageKarte() + (typeof portalKarte === 'function' ? portalKarte() : '') + briefKarte() + pfKarte() + kiKarte());
+        : 'Das Programm läuft nur auf diesem Rechner und überträgt nichts ins Internet, solange die KI-Unterstützung ausgeschaltet ist. Einzige Ausnahme: Für das zuständige Gericht werden Postleitzahl und Wohnort beim Gerichtsverzeichnis der Justiz abgefragt.'}</p></section>` + postKarte() + eingangKarte() + mandantKarte() + briefkopfKarte() + gerichtVorlageKarte() + (typeof portalKarte === 'function' ? portalKarte() : '') + briefKarte() + pfKarte() + kiKarte());
 }
 
 // ---------------------------------------------------------------- KI-Unterstuetzung (freiwillig, eigener Schluessel des Bueros)
@@ -3866,6 +4067,7 @@ window.addEventListener('hashchange', () => { offeneGl.clear(); zeichne(); });
     const [akten, einst, formulare, kiStand] = await Promise.all(['/api/akten', '/api/einstellungen', '/api/formulare', '/api/ki'].map((u) => api('GET', u).then((r) => r.json())));
     S.einst = einst; S.formulare = formulare; S.ki = kiStand;
     postLaden().then(() => { if (/einstellungen|anschreiben|plan|mandant/.test(location.hash)) zeichne(); });
+    eingangLaden().then(() => { if (/einstellungen|anschreiben/.test(location.hash)) zeichne(); });
     S.status = await api('GET', '/api/status').then((r) => r.json()).catch(() => ({}));
     // Akten aus der Zeit vor der Auswahl der Verfahrensart wurden mit den Vordrucken der Regelinsolvenz angelegt
     S.akten = akten.map((a) => ergaenze(Object.assign({ verfahren: 'regel' }, a), neueAkte()));

@@ -235,6 +235,8 @@ const ABLAGE_ONLINE = (() => {
         x.open(methode, ort + pfad, false);
         x.setRequestHeader('Authorization', 'Bearer ' + anmeldung);
         if (koerper) x.setRequestHeader('Content-Type', 'application/json');
+        // Eine abgeholte E-Mail kommt Byte fuer Byte als Text an (eingang.py): jedes Byte ein Zeichen
+        if (pfad === '/ablage/eingang/hole') x.overrideMimeType('text/plain; charset=x-user-defined');
         x.send(koerper || null);
         return JSON.stringify({ status: x.status, text: x.responseText });
       } catch (_) { return JSON.stringify({ status: 0 }); }
