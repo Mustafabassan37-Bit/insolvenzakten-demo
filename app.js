@@ -2001,7 +2001,7 @@ const MANDANT_STANDARD = {
 const MANDANT_ARTEN = [['info', 'Anschreiben – so geht es weiter'], ['liste', 'Begleittext zur Gläubigerliste'], ['rechnung', 'Rechnung'], ['vollmacht', 'Vollmacht']];
 const MANDANT_PLATZHALTER = ['Mandant', 'Geburtsdatum', 'Mandant-Anschrift', 'Datum', 'Unser-Zeichen', 'Berater', 'Büro', 'Büro-Anschrift', 'Frist-Tage', 'Gläubigerzahl', 'Gesamtschulden',
   'Rechnungsnummer', 'Rechnungsbetrag', 'Leistung', 'Steuerzeile', 'Zahlung'];
-const RECHNUNG_STANDARD = { betrag: '400,00', ust: '', ustHinweis: '', leistung: 'Beratung und außergerichtlicher Einigungsversuch im Entschuldungsverfahren', steuernr: '', inhaber: '', iban: '', bank: '', naechste: '1' };
+const RECHNUNG_STANDARD = { betrag: '400,00', ust: '', ustHinweis: '', leistung: 'Beratung und außergerichtlicher Einigungsversuch im Entschuldungsverfahren', steuernr: '', inhaber: '', iban: '', bank: '', bic: '', naechste: '1' };
 const mandantTexte = () => ergaenze((S.einst.mandant ??= {}), MANDANT_STANDARD);
 const rechnungEinst = () => ergaenze((S.einst.rechnung ??= {}), RECHNUNG_STANDARD);
 const mdAkte = (a) => ergaenze(a, { mandant: { rechnungNr: '', rechnungDatum: '', betrag: '', erhalten: '', erhaltenAm: '', versandt: '' } }).mandant;
@@ -2142,7 +2142,7 @@ function mandantKarte() {
       ${feld('Üblicher Rechnungsbetrag', 'rechnung.betrag', { typ: 'num', b: 3 })}${feld('Umsatzsteuer in % (leer = keine)', 'rechnung.ust', { b: 3, ph: 'z. B. 19' })}${feld('Steuernummer oder USt-IdNr.', 'rechnung.steuernr', { b: 3 })}${feld('Nächste Rechnungsnummer (laufend)', 'rechnung.naechste', { b: 3 })}
       ${feld('Hinweis statt Umsatzsteuer', 'rechnung.ustHinweis', { b: 12, ph: 'z. B. Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.' })}
       ${feld('Leistung auf der Rechnung', 'rechnung.leistung', { b: 12 })}
-      ${feld('Kontoinhaber', 'rechnung.inhaber', { b: 4 })}${feld('IBAN', 'rechnung.iban', { b: 4 })}${feld('Bank', 'rechnung.bank', { b: 4 })}
+      ${feld('Kontoinhaber', 'rechnung.inhaber', { b: 3 })}${feld('IBAN', 'rechnung.iban', { b: 4 })}${feld('Bank', 'rechnung.bank', { b: 3 })}${feld('BIC', 'rechnung.bic', { b: 2 })}
       <div class="f b12 brief-platzhalter"><span>Platzhalter – werden aus der Akte ersetzt</span><div>${MANDANT_PLATZHALTER.map((p) => `<code>{${esc(p)}}</code>`).join(' ')}</div></div></div>
     ${MANDANT_ARTEN.map(([k, titel]) => `<details class="brief-vorlage"><summary>${esc(titel)}${JSON.stringify(t[k]) === JSON.stringify(MANDANT_STANDARD[k]) ? '' : '<span class="hinweis">angepasst</span>'}</summary>
       <div class="raster">${feld('Betreff', `mandant.${k}.betreff`, { b: 12 })}${feld('Text', `mandant.${k}.text`, { typ: 'area', b: 12, zeilen: 14 })}</div>
@@ -2158,13 +2158,13 @@ const GERICHT_STANDARD = {
     betreff: 'Antrag auf Eröffnung des Insolvenzverfahrens (§ 305 InsO) über das Vermögen {Der-Frau} {Mandant}{Geboren}, wohnhaft {Mandant-Anschrift}',
     text: 'Sehr geehrte Damen und Herren,\n\n'
       + 'in der vorbezeichneten Angelegenheit hat mich {Frau} {Mandant}{Geboren}, wohnhaft {Mandant-Anschrift}, mit der Wahrnehmung {ihrer} Interessen beauftragt.\n\n'
-      + 'Vorab wird mitgeteilt, dass auf die Anhörung gem. § 306 I 3 InsO verzichtet wird und {Kurzname} im Verfahren selbst nicht durch mich vertreten wird.\n\n'
+      + '**__Vorab wird mitgeteilt__, dass auf die Anhörung gem. § 306 I 3 InsO verzichtet wird und {Kurzname} im Verfahren selbst __nicht__ durch mich vertreten wird.**\n\n'
       + 'Nach dem Scheitern des außergerichtlichen Schuldenbereinigungsversuchs überreiche ich anliegend:\n\n'
       + '{Anlagen}\n\n'
       + '{Bitte}\n\n'
-      + 'Sollte das Gericht noch weitere Unterlagen benötigen, wird Ihnen {Kurzname} diese zur Verfügung stellen. Weitere Unterlagen befinden sich nicht in meinem Besitz.\n\n'
-      + 'Das Gläubiger- und Forderungsverzeichnis nach § 305 Abs. 1 Nr. 3 InsO ist durch meine Kanzlei erstellt worden.\n\n'
-      + 'Mit freundlichen Grüßen\n\n\n\n{Berater}',
+      + '**Sollte das Gericht noch weitere Unterlagen benötigen, wird Ihnen {Kurzname} diese zur Verfügung stellen. Weitere Unterlagen befinden sich nicht in meinem Besitz.**\n\n'
+      + '__Das Gläubiger- und Forderungsverzeichnis nach § 305 Abs. 1 Nr. 3 InsO ist durch meine Kanzlei erstellt worden.__\n\n'
+      + 'Mit freundlichen Grüßen\n\n\n\n\n{Unterschrift}',
   },
   regel: {
     betreff: 'Antrag auf Eröffnung des Insolvenzverfahrens über das Vermögen {Der-Frau} {Mandant}{Geboren}, {Mandant-Anschrift}',
@@ -2173,12 +2173,12 @@ const GERICHT_STANDARD = {
       + 'Anliegend überreiche ich:\n\n'
       + '{Anlagen}\n\n'
       + '{Bitte}\n\n'
-      + 'Sollte das Gericht noch weitere Unterlagen benötigen, wird Ihnen {Kurzname} diese zur Verfügung stellen.\n\n'
-      + 'Mit freundlichen Grüßen\n\n\n\n{Berater}',
+      + '**Sollte das Gericht noch weitere Unterlagen benötigen, wird Ihnen {Kurzname} diese zur Verfügung stellen.**\n\n'
+      + 'Mit freundlichen Grüßen\n\n\n\n\n{Unterschrift}',
   },
 };
 const GERICHT_ARTEN = [['verbraucher', 'Privatinsolvenz (§ 305 InsO)'], ['regel', 'Regelinsolvenz und Gesellschaften']];
-const GERICHT_PLATZHALTER = ['Mandant', 'Der-Frau', 'Frau', 'Kurzname', 'ihrer', 'Geboren', 'Mandant-Anschrift', 'Anlagen', 'Bitte', 'Datum', 'Berater', 'Büro'];
+const GERICHT_PLATZHALTER = ['Mandant', 'Der-Frau', 'Frau', 'Kurzname', 'ihrer', 'Geboren', 'Mandant-Anschrift', 'Anlagen', 'Bitte', 'Datum', 'Berater', 'Unterschrift', 'Büro'];
 const ANREDEN = [['frau', 'Frau'], ['herr', 'Herr']];
 const gerichtTexte = () => ergaenze((S.einst.gerichtBrief ??= {}), GERICHT_STANDARD);
 const gbAkte = (a) => ergaenze(a, { gerichtBrief: { anrede: '', datum: '', anlagen: '' } }).gerichtBrief;
@@ -2193,9 +2193,23 @@ function gbAnlagenVorschlag(a) {
     ...(Z.glListe(a).length ? ['Gläubiger- und Forderungsverzeichnis'] : [])];
 }
 const gbAnlagen = (a) => { const eigen = String(gbAkte(a).anlagen || '').split('\n').map((z) => z.replace(/^\s*\d+[.)]\s*/, '').replace(/[,.;]\s*$/, '').trim()).filter(Boolean); return eigen.length ? eigen : gbAnlagenVorschlag(a); };
-const gbFehlt = (a) => { const kz = S.einst.kanzlei || {}, g = a.gericht || {}; return [!(kz.name && kz.strasse && kz.plzOrt) && 'Name und Anschrift des Büros (Einstellungen)', !kz.berater && 'Berater/in (Einstellungen)', !(g.ort && g.plzOrt) && 'Gericht mit Anschrift (Person & Gericht)', !firmaName(a) && !gbAkte(a).anrede && 'Anrede'].filter(Boolean); };
+// Das Gericht der Akte; fehlt dort etwas, hilft das schon ermittelte zustaendige Gericht (gericht.amtlich) aus
+function gbGericht(a) {
+  const g = a.gericht || {}, m = g.amtlich, passt = !!(m && m.gefunden && m.fuer === gerichtFuer(a)), klein = (x) => String(x || '').trim().toLowerCase();
+  const ort = String(g.ort || '').trim();
+  if (ort) {
+    const gleich = passt && (klein(m.ort) === klein(ort) || klein(m.name) === klein(ort));
+    return { name: gleich ? m.name : (/gericht/i.test(ort) ? ort : 'Amtsgericht ' + ort), strasse: String(g.strasse || '').trim() || (gleich ? m.strasse : ''), plzOrt: String(g.plzOrt || '').trim() || (gleich ? m.plzOrt : ''), az: g.az || '' };
+  }
+  if (passt) return { name: m.name, strasse: m.strasse, plzOrt: m.plzOrt, az: g.az || '' };
+  return { name: '', strasse: String(g.strasse || '').trim(), plzOrt: String(g.plzOrt || '').trim(), az: g.az || '' };
+}
+const MONATE = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+const datumLang = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || '')); return m ? `${parseInt(m[3], 10)}. ${MONATE[parseInt(m[2], 10) - 1] || ''} ${m[1]}` : Z.datum(iso); };
+const gbBerater = () => { const b = String((S.einst.kanzlei || {}).berater || '').trim(), m = /^(Rechtsanw(?:alt|ältin)|Fachanw\S+(?: für \S+)?|Steuerberater(?:in)?|Dipl\.-\S+|Schuldnerberater(?:in)?)\s+(\S.*)$/.exec(b); return m ? { titel: m[1], name: m[2] } : { titel: '', name: b }; };
+const gbFehlt = (a) => { const kz = S.einst.kanzlei || {}, g = gbGericht(a); return [!(kz.name && kz.strasse && kz.plzOrt) && 'Name und Anschrift des Büros (Einstellungen)', !kz.berater && 'Berater/in (Einstellungen)', !(g.name && g.plzOrt) && 'Gericht mit Anschrift (Person & Gericht)', !firmaName(a) && !gbAkte(a).anrede && 'Anrede'].filter(Boolean); };
 function gerichtBrief(a) {
-  const t = gerichtTexte()[gbArt(a)], kz = S.einst.kanzlei || {}, m = gbAkte(a), p = a.person, g = a.gericht || {}, r = rechnungEinst();
+  const t = gerichtTexte()[gbArt(a)], kz = S.einst.kanzlei || {}, m = gbAkte(a), p = a.person, g = gbGericht(a), r = rechnungEinst(), be = gbBerater();
   const firma = firmaName(a), wer = firma || Z.voll(p), anschrift = firma ? [a.firma.strasse, Z.plzOrt(a.firma)] : [p.strasse, Z.plzOrt(p)];
   const frau = m.anrede === 'frau', herr = m.anrede === 'herr', tag = m.datum || heute();
   const liste = gbAnlagen(a);
@@ -2206,24 +2220,27 @@ function gerichtBrief(a) {
     'geboren': !firma && p.geburtsdatum ? ', geb. ' + Z.datum(p.geburtsdatum) : '',
     'anlagen': liste.map((z, i) => `${i + 1}. ${z}${i === liste.length - 1 ? '.' : ','}`).join('\n'),
     'bitte': a.antrag.stundung ? 'Es wird gebeten um die antragsgemäße Stundung der Verfahrenskosten und die Eröffnung des Insolvenzverfahrens.' : 'Es wird um die Eröffnung des Insolvenzverfahrens gebeten.',
-    'datum': Z.datum(tag), 'berater': kz.berater || '', 'büro': kz.name || '',
+    'datum': datumLang(tag), 'berater': kz.berater || '', 'unterschrift': [be.name, be.titel].filter(Boolean).join('\n'), 'büro': kz.name || '',
   };
   const ein = (x) => String(x || '').replace(/\{([^{}\n]{2,30})\}/g, (alles, k) => (k.trim().toLowerCase() in w ? w[k.trim().toLowerCase()] : alles));
-  const ort = String(g.ort || '').trim();
+  const kurz = String(kz.name || '').split(/\s+[–-]\s+/)[0].trim();
   return {
-    absender: [kz.name, kz.berater, kz.strasse, kz.plzOrt, kz.telefon ? 'Telefon ' + kz.telefon : '', kz.email].filter((x) => String(x || '').trim()),
-    ruecksende: [kz.name, kz.strasse, kz.plzOrt].filter(Boolean).join(' · '),
-    empfaenger: [ort ? (/gericht/i.test(ort) ? ort : 'Amtsgericht ' + ort) : '', '– Insolvenzgericht –', g.strasse, g.plzOrt].map((x) => String(x || '').trim()).filter(Boolean),
-    angaben: [['Datum', Z.datum(tag)], ['Unser Zeichen', a.az], ['Aktenzeichen des Gerichts', g.az]],
-    betreff: ein(t.betreff).replace(/\s{2,}/g, ' ').replace(/ ,/g, ',').trim(), text: ein(t.text).replace(/[ \t]+\n/g, '\n').replace(/ {2,}/g, ' ').replace(/ ,/g, ',').trim(),
-    fuss: (r.iban ? [kz.name, 'Bankverbindung: ' + [r.bank, 'IBAN ' + r.iban].filter(Boolean).join(' ')] : [kz.name, kz.strasse, kz.plzOrt]).filter(Boolean).join(' · '),
+    titel: kz.name || '', kurz, ruecksende: [kurz, kz.strasse, kz.plzOrt].map((x) => String(x || '').trim()).filter(Boolean),
+    empfaenger: [g.name, g.name ? '- Insolvenzgericht -' : '', g.strasse, g.plzOrt].map((x) => String(x || '').trim()).filter(Boolean),
+    block: [[be.titel, be.name, kz.strasse, kz.plzOrt], [kz.telefon ? 'Telefon: ' + kz.telefon : '', kz.telefax ? 'Telefax: ' + kz.telefax : ''], [kz.email, kz.web]].map((gr) => gr.map((x) => String(x || '').trim()).filter(Boolean)).filter((gr) => gr.length),
+    datum: datumLang(tag), wegen: ein(t.betreff).replace(/\s{2,}/g, ' ').replace(/ ,/g, ',').trim(),
+    text: ein(t.text).replace(/[ \t]+\n/g, '\n').replace(/ {2,}/g, ' ').replace(/ ,/g, ',').trim(),
+    bank: [r.bank, r.iban ? 'IBAN: ' + r.iban : '', r.bic ? 'BIC: ' + r.bic : ''].map((x) => String(x || '').trim()).filter(Boolean).join('    '),
   };
 }
 function gerichtBriefKarte(a) {
-  const m = gbAkte(a), fehlt = gbFehlt(a), g = a.gericht || {}, eigen = String(m.anlagen || '').trim(), liste = gbAnlagen(a);
+  const m = gbAkte(a), fehlt = gbFehlt(a), g = gbGericht(a), eigen = String(m.anlagen || '').trim(), liste = gbAnlagen(a);
+  // Noch kein Gericht bekannt, aber die Anschrift steht: das zustaendige Gericht jetzt ermitteln und die Karte auffrischen
+  if (!g.name && gerichtFuer(a) && !(a.gericht.amtlich && a.gericht.amtlich.fuer === gerichtFuer(a)) && !GERICHT.laeuft && !GERICHT.fehl.has(a.id + '|' + gerichtFuer(a)))
+    gerichtSuchen(a).then(() => { if (aktuelleAkte() === a && document.getElementById('gerichtBrief')) zeichne(); });
   return `<section class="karte" id="gerichtBrief"><h2>Anschreiben an das Insolvenzgericht<span class="hinweis">das Deckblatt, mit dem der Antrag eingereicht wird</span></h2>
     ${fehlt.length ? `<div class="hinweisbox" style="margin-bottom:14px">Für das Schreiben fehlt noch: ${esc(fehlt.join(', '))}.</div>` : ''}
-    <p class="md-zeile klein">An: ${esc(Z.zeile(g.ort, g.strasse, g.plzOrt) || 'noch kein Gericht eingetragen')} · Schuldner, Gericht und Briefkopf kommen aus der Akte und den <a href="#/einstellungen">Einstellungen</a>.</p>
+    <p class="md-zeile klein">An: ${g.name ? `<b>${esc(g.name)}</b>, ${esc(Z.zeile(g.strasse, g.plzOrt))}` : (GERICHT.laeuft ? 'das zuständige Gericht wird ermittelt …' : 'noch kein Gericht eingetragen')} · Schuldner, Gericht und Briefkopf kommen aus der Akte und den <a href="#/einstellungen">Einstellungen</a>.</p>
     <div class="raster">
       ${firmaName(a) ? '' : feld('Anrede des Mandanten', 'gerichtBrief.anrede', { typ: 'select', opt: ANREDEN, b: 3, neu: true })}
       ${feld('Datum des Schreibens (leer = heute)', 'gerichtBrief.datum', { typ: 'date', b: 3, neu: true })}
@@ -2240,7 +2257,7 @@ Object.assign(aktionen, {
     const a = aktuelleAkte();
     b.disabled = true;
     try {
-      const r = await api('POST', '/api/brief/pdf', { briefe: [gerichtBrief(a)] });
+      const r = await api('POST', '/api/deckblatt/pdf', gerichtBrief(a));
       herunterladen(await r.blob(), briefDatei(a, 'Anschreiben-Gericht') + '.pdf');
     } catch (e) { toast(e.message, true); } finally { b.disabled = false; }
   },
@@ -2663,14 +2680,15 @@ function briefKarte() {
 
 // ---------------------------------------------------------------- Einstellungen
 function ansichtEinstellungen() {
-  ergaenze(S.einst, { kanzlei: { name: '', berater: '', strasse: '', plzOrt: '', telefon: '', email: '' }, standard: { gerichtOrt: '', gerichtStrasse: '', gerichtPlzOrt: '', ort: '' } });
+  ergaenze(S.einst, { kanzlei: { name: '', berater: '', strasse: '', plzOrt: '', telefon: '', email: '', telefax: '', web: '' }, standard: { gerichtOrt: '', gerichtStrasse: '', gerichtPlzOrt: '', ort: '' } });
   let timer;
   K = { wurzel: S.einst, speichern: () => { stand('Speichert …'); clearTimeout(timer); timer = setTimeout(() => api('PUT', '/api/einstellungen', einstZumSpeichern()).then(() => stand('Alle Änderungen gespeichert'), (e) => toast(e.message, true)), 400); } };
   rahmen(`<div class="kopf"><div><h1>Einstellungen</h1><div class="unter">Angaben des Büros, die in die Formulare übernommen werden</div></div></div>` +
     karte('Büro / Verfahrensbevollmächtigter', raster(
       feld('Name des Büros / der Kanzlei', 'kanzlei.name', { b: 6 }), feld('Berater/in', 'kanzlei.berater', { b: 6 }),
       feld('Straße und Hausnummer', 'kanzlei.strasse', { b: 6 }), feld('PLZ und Ort', 'kanzlei.plzOrt', { b: 6 }),
-      feld('Telefon', 'kanzlei.telefon', { b: 6 }), feld('E-Mail', 'kanzlei.email', { b: 6 })), 'erscheint im Antrag unter „Verfahrensbevollmächtigter“') +
+      feld('Telefon', 'kanzlei.telefon', { b: 6 }), feld('E-Mail', 'kanzlei.email', { b: 6 }),
+      feld('Telefax', 'kanzlei.telefax', { b: 6 }), feld('Internetseite', 'kanzlei.web', { b: 6 })), 'erscheint im Antrag unter „Verfahrensbevollmächtigter“') +
     karte('Vorgaben für neue Akten', raster(
       feld('Amtsgericht (Ort)', 'standard.gerichtOrt'), feld('Straße / Postfach des Gerichts', 'standard.gerichtStrasse'),
       feld('PLZ und Ort des Gerichts', 'standard.gerichtPlzOrt'), feld('Ort der Unterschrift', 'standard.ort'))) +
