@@ -813,7 +813,7 @@ function tabFormulare(a) {
       <div class="fk"><h2>Gläubiger- und Forderungsverzeichnis</h2><p>Vollständige Liste aller ${anzGl} Gläubiger als Tabelle, zum Beifügen oder für die eigene Akte</p>
         <div class="aktionen"><button class="knopf" data-act="glListe" ${a.glaeubiger.length ? '' : 'disabled'}>PDF herunterladen</button>
           <button class="knopf" data-act="druck" data-fid="glListe" ${a.glaeubiger.length ? '' : 'disabled'}>${DRUCK_BILD}Drucken</button></div></div>
-    </div>`;
+    </div>` + gerichtBriefKarte(a);
 }
 
 function ansichtAkte(a, tab) {
@@ -2150,6 +2150,117 @@ function mandantKarte() {
   </section>`;
 }
 
+// ---------------------------------------------------------------- Anschreiben an das Insolvenzgericht (Deckblatt zum Antrag)
+// Das Schreiben, mit dem das Buero den fertigen Antrag samt Anlagen beim Gericht einreicht. Gericht, Schuldner und Buero kommen
+// aus der Akte; je Akte kommen nur Anrede, Datum und die Liste der Anlagen dazu.
+const GERICHT_STANDARD = {
+  verbraucher: {
+    betreff: 'Antrag auf Eröffnung des Insolvenzverfahrens (§ 305 InsO) über das Vermögen {Der-Frau} {Mandant}{Geboren}, wohnhaft {Mandant-Anschrift}',
+    text: 'Sehr geehrte Damen und Herren,\n\n'
+      + 'in der vorbezeichneten Angelegenheit hat mich {Frau} {Mandant}{Geboren}, wohnhaft {Mandant-Anschrift}, mit der Wahrnehmung {ihrer} Interessen beauftragt.\n\n'
+      + 'Vorab wird mitgeteilt, dass auf die Anhörung gem. § 306 I 3 InsO verzichtet wird und {Kurzname} im Verfahren selbst nicht durch mich vertreten wird.\n\n'
+      + 'Nach dem Scheitern des außergerichtlichen Schuldenbereinigungsversuchs überreiche ich anliegend:\n\n'
+      + '{Anlagen}\n\n'
+      + '{Bitte}\n\n'
+      + 'Sollte das Gericht noch weitere Unterlagen benötigen, wird Ihnen {Kurzname} diese zur Verfügung stellen. Weitere Unterlagen befinden sich nicht in meinem Besitz.\n\n'
+      + 'Das Gläubiger- und Forderungsverzeichnis nach § 305 Abs. 1 Nr. 3 InsO ist durch meine Kanzlei erstellt worden.\n\n'
+      + 'Mit freundlichen Grüßen\n\n\n\n{Berater}',
+  },
+  regel: {
+    betreff: 'Antrag auf Eröffnung des Insolvenzverfahrens über das Vermögen {Der-Frau} {Mandant}{Geboren}, {Mandant-Anschrift}',
+    text: 'Sehr geehrte Damen und Herren,\n\n'
+      + 'in der vorbezeichneten Angelegenheit hat mich {Frau} {Mandant}{Geboren}, {Mandant-Anschrift}, mit der Wahrnehmung {ihrer} Interessen beauftragt.\n\n'
+      + 'Anliegend überreiche ich:\n\n'
+      + '{Anlagen}\n\n'
+      + '{Bitte}\n\n'
+      + 'Sollte das Gericht noch weitere Unterlagen benötigen, wird Ihnen {Kurzname} diese zur Verfügung stellen.\n\n'
+      + 'Mit freundlichen Grüßen\n\n\n\n{Berater}',
+  },
+};
+const GERICHT_ARTEN = [['verbraucher', 'Privatinsolvenz (§ 305 InsO)'], ['regel', 'Regelinsolvenz und Gesellschaften']];
+const GERICHT_PLATZHALTER = ['Mandant', 'Der-Frau', 'Frau', 'Kurzname', 'ihrer', 'Geboren', 'Mandant-Anschrift', 'Anlagen', 'Bitte', 'Datum', 'Berater', 'Büro'];
+const ANREDEN = [['frau', 'Frau'], ['herr', 'Herr']];
+const gerichtTexte = () => ergaenze((S.einst.gerichtBrief ??= {}), GERICHT_STANDARD);
+const gbAkte = (a) => ergaenze(a, { gerichtBrief: { anrede: '', datum: '', anlagen: '' } }).gerichtBrief;
+const gbArt = (a) => (a.verfahren === 'verbraucher' ? 'verbraucher' : 'regel');
+// Was dem Antrag beiliegt, als Vorschlag: bei der Privatinsolvenz die Anlagen des amtlichen Vordrucks, sonst die Vordrucke der Akte
+function gbAnlagenVorschlag(a) {
+  if (gbArt(a) === 'verbraucher') return ['Antrag auf Eröffnung des Insolvenzverfahrens gem. § 305 InsO',
+    ...['1', '2', '2 A', '3', '4', '5', '6', '7', '7 A', '7 B'].map((n) => `Anlage ${n} zum Eröffnungsantrag`),
+    ...(a.antrag.stundung ? ['Antrag auf Verfahrenskostenstundung'] : []),
+    ...(a.antrag.rsb ? ['Antrag auf Erteilung der Restschuldbefreiung (nebst Anlagen)'] : [])];
+  return [...formulareFuer(a).filter((fm) => !fm.fehlt && !((fm.id === 'rsb' && !a.antrag.rsb) || (['vks', 'erklaerung'].includes(fm.id) && !a.antrag.stundung))).map((fm) => fm.titel),
+    ...(Z.glListe(a).length ? ['Gläubiger- und Forderungsverzeichnis'] : [])];
+}
+const gbAnlagen = (a) => { const eigen = String(gbAkte(a).anlagen || '').split('\n').map((z) => z.replace(/^\s*\d+[.)]\s*/, '').replace(/[,.;]\s*$/, '').trim()).filter(Boolean); return eigen.length ? eigen : gbAnlagenVorschlag(a); };
+const gbFehlt = (a) => { const kz = S.einst.kanzlei || {}, g = a.gericht || {}; return [!(kz.name && kz.strasse && kz.plzOrt) && 'Name und Anschrift des Büros (Einstellungen)', !kz.berater && 'Berater/in (Einstellungen)', !(g.ort && g.plzOrt) && 'Gericht mit Anschrift (Person & Gericht)', !firmaName(a) && !gbAkte(a).anrede && 'Anrede'].filter(Boolean); };
+function gerichtBrief(a) {
+  const t = gerichtTexte()[gbArt(a)], kz = S.einst.kanzlei || {}, m = gbAkte(a), p = a.person, g = a.gericht || {}, r = rechnungEinst();
+  const firma = firmaName(a), wer = firma || Z.voll(p), anschrift = firma ? [a.firma.strasse, Z.plzOrt(a.firma)] : [p.strasse, Z.plzOrt(p)];
+  const frau = m.anrede === 'frau', herr = m.anrede === 'herr', tag = m.datum || heute();
+  const liste = gbAnlagen(a);
+  const w = {
+    'mandant': wer, 'mandant-anschrift': anschrift.map((x) => String(x || '').trim()).filter(Boolean).join(', '),
+    'der-frau': firma ? 'der' : (frau ? 'der Frau' : (herr ? 'des Herrn' : 'von')), 'frau': firma ? 'die' : (frau ? 'Frau' : (herr ? 'Herr' : '')),
+    'kurzname': firma ? 'die Gesellschaft' : (frau || herr ? `${frau ? 'Frau' : 'Herr'} ${String(p.name || '').trim()}` : wer), 'ihrer': firma || frau ? 'ihrer' : (herr ? 'seiner' : 'der'),
+    'geboren': !firma && p.geburtsdatum ? ', geb. ' + Z.datum(p.geburtsdatum) : '',
+    'anlagen': liste.map((z, i) => `${i + 1}. ${z}${i === liste.length - 1 ? '.' : ','}`).join('\n'),
+    'bitte': a.antrag.stundung ? 'Es wird gebeten um die antragsgemäße Stundung der Verfahrenskosten und die Eröffnung des Insolvenzverfahrens.' : 'Es wird um die Eröffnung des Insolvenzverfahrens gebeten.',
+    'datum': Z.datum(tag), 'berater': kz.berater || '', 'büro': kz.name || '',
+  };
+  const ein = (x) => String(x || '').replace(/\{([^{}\n]{2,30})\}/g, (alles, k) => (k.trim().toLowerCase() in w ? w[k.trim().toLowerCase()] : alles));
+  const ort = String(g.ort || '').trim();
+  return {
+    absender: [kz.name, kz.berater, kz.strasse, kz.plzOrt, kz.telefon ? 'Telefon ' + kz.telefon : '', kz.email].filter((x) => String(x || '').trim()),
+    ruecksende: [kz.name, kz.strasse, kz.plzOrt].filter(Boolean).join(' · '),
+    empfaenger: [ort ? (/gericht/i.test(ort) ? ort : 'Amtsgericht ' + ort) : '', '– Insolvenzgericht –', g.strasse, g.plzOrt].map((x) => String(x || '').trim()).filter(Boolean),
+    angaben: [['Datum', Z.datum(tag)], ['Unser Zeichen', a.az], ['Aktenzeichen des Gerichts', g.az]],
+    betreff: ein(t.betreff).replace(/\s{2,}/g, ' ').replace(/ ,/g, ',').trim(), text: ein(t.text).replace(/[ \t]+\n/g, '\n').replace(/ {2,}/g, ' ').replace(/ ,/g, ',').trim(),
+    fuss: (r.iban ? [kz.name, 'Bankverbindung: ' + [r.bank, 'IBAN ' + r.iban].filter(Boolean).join(' ')] : [kz.name, kz.strasse, kz.plzOrt]).filter(Boolean).join(' · '),
+  };
+}
+function gerichtBriefKarte(a) {
+  const m = gbAkte(a), fehlt = gbFehlt(a), g = a.gericht || {}, eigen = String(m.anlagen || '').trim(), liste = gbAnlagen(a);
+  return `<section class="karte" id="gerichtBrief"><h2>Anschreiben an das Insolvenzgericht<span class="hinweis">das Deckblatt, mit dem der Antrag eingereicht wird</span></h2>
+    ${fehlt.length ? `<div class="hinweisbox" style="margin-bottom:14px">Für das Schreiben fehlt noch: ${esc(fehlt.join(', '))}.</div>` : ''}
+    <p class="md-zeile klein">An: ${esc(Z.zeile(g.ort, g.strasse, g.plzOrt) || 'noch kein Gericht eingetragen')} · Schuldner, Gericht und Briefkopf kommen aus der Akte und den <a href="#/einstellungen">Einstellungen</a>.</p>
+    <div class="raster">
+      ${firmaName(a) ? '' : feld('Anrede des Mandanten', 'gerichtBrief.anrede', { typ: 'select', opt: ANREDEN, b: 3, neu: true })}
+      ${feld('Datum des Schreibens (leer = heute)', 'gerichtBrief.datum', { typ: 'date', b: 3, neu: true })}
+      ${feld('Anlagen – eine je Zeile (leer = Vorschlag unten)', 'gerichtBrief.anlagen', { typ: 'area', b: 12, zeilen: eigen ? Math.min(20, liste.length + 2) : 3, neu: true })}
+    </div>
+    ${eigen ? '' : `<div class="klein" style="margin:10px 0 0"><b>Vorschlag für die Anlagen:</b><ol style="margin:6px 0 0 18px;padding:0">${liste.map((z) => `<li>${esc(z)}</li>`).join('')}</ol>
+      <p style="margin:8px 0 0">${gbArt(a) === 'verbraucher' ? 'Ergänzungsblätter zum Vermögensverzeichnis (5 A bis 5 K) unterscheiden sich je Akte – bitte die Liste übernehmen und ergänzen. ' : ''}<button type="button" class="knopf klein" data-act="gbListe">Liste zum Bearbeiten übernehmen</button></p></div>`}
+    <p class="md-knoepfe" style="margin-top:14px"><button class="knopf haupt" data-act="gbPdf">Anschreiben als PDF</button></p>
+    <p class="pruef-fuss">Der Text ist ein Muster und lässt sich unter <a href="#/einstellungen">Einstellungen</a> anpassen.</p></section>`;
+}
+Object.assign(aktionen, {
+  gbListe() { const a = aktuelleAkte(); gbAkte(a).anlagen = gbAnlagenVorschlag(a).join('\n'); speichereAkte(a); zeichne(); },
+  async gbPdf(b) {
+    const a = aktuelleAkte();
+    b.disabled = true;
+    try {
+      const r = await api('POST', '/api/brief/pdf', { briefe: [gerichtBrief(a)] });
+      herunterladen(await r.blob(), briefDatei(a, 'Anschreiben-Gericht') + '.pdf');
+    } catch (e) { toast(e.message, true); } finally { b.disabled = false; }
+  },
+  gerichtMuster(b) {
+    const art = b.dataset.art;
+    if (!confirm(`Den Mustertext für „${Z.label(GERICHT_ARTEN, art)}“ wiederherstellen?\n\nIhre Änderungen an Betreff und Text gehen verloren.`)) return;
+    gerichtTexte()[art] = JSON.parse(JSON.stringify(GERICHT_STANDARD[art]));
+    K.speichern(); zeichne();
+  },
+});
+function gerichtVorlageKarte() {
+  const t = gerichtTexte();
+  return `<section class="karte" id="gerichtVorlage"><h2>Anschreiben an das Insolvenzgericht<span class="hinweis">Deckblatt zum Antrag – erzeugt wird es in der Akte unter „Formulare“</span></h2>
+    <div class="raster"><div class="f b12 brief-platzhalter"><span>Platzhalter – werden aus der Akte ersetzt</span><div>${GERICHT_PLATZHALTER.map((p) => `<code>{${esc(p)}}</code>`).join(' ')}</div></div></div>
+    ${GERICHT_ARTEN.map(([k, titel]) => `<details class="brief-vorlage"><summary>${esc(titel)}${JSON.stringify(t[k]) === JSON.stringify(GERICHT_STANDARD[k]) ? '' : '<span class="hinweis">angepasst</span>'}</summary>
+      <div class="raster">${feld('Betreff', `gerichtBrief.${k}.betreff`, { b: 12 })}${feld('Text', `gerichtBrief.${k}.text`, { typ: 'area', b: 12, zeilen: 16 })}</div>
+      <p style="margin:10px 0 0"><button class="knopf klein" data-act="gerichtMuster" data-art="${k}">Mustertext wiederherstellen</button></p></details>`).join('')}
+  </section>`;
+}
+
 // ---------------------------------------------------------------- E-Mail-Versand ueber das eigene Postfach des Bueros
 // Ist das Postfach unter Einstellungen eingetragen, verschickt das Programm die Schreiben selbst: Brief als PDF im Anhang,
 // dazu die unterschriebene Vollmacht aus den Unterlagen. Ohne Postfach bleibt es beim Entwurf fuer das Mailprogramm.
@@ -2529,6 +2640,10 @@ function einstZumSpeichern() {
     Object.keys(MANDANT_STANDARD).forEach((k) => { if (JSON.stringify(e.mandant[k]) === JSON.stringify(MANDANT_STANDARD[k])) delete e.mandant[k]; });
     if (!Object.keys(e.mandant).length) delete e.mandant;
   }
+  if (e.gerichtBrief) {
+    Object.keys(GERICHT_STANDARD).forEach((k) => { if (JSON.stringify(e.gerichtBrief[k]) === JSON.stringify(GERICHT_STANDARD[k])) delete e.gerichtBrief[k]; });
+    if (!Object.keys(e.gerichtBrief).length) delete e.gerichtBrief;
+  }
   if (e.rechnung && JSON.stringify(e.rechnung) === JSON.stringify(RECHNUNG_STANDARD)) delete e.rechnung;
   if (e.pfaendung && !Object.values(e.pfaendung).some((v) => String(v || '').trim())) delete e.pfaendung;
   return e;
@@ -2563,7 +2678,7 @@ function ansichtEinstellungen() {
         ? 'Das Programm läuft vollständig in diesem Browser auf Ihrem eigenen Gerät, gelesen und gerechnet wird nur dort. Akten, Schreiben und Unterlagen werden zusätzlich verschlüsselt in der Online-Ablage gespeichert und sind auf jedem Gerät da, auf dem Sie sich anmelden. Der Schlüssel entsteht aus Ihrem Passwort und verlässt den Browser nicht. Erzeugte PDF-Dateien landen im Download-Ordner. Nur wenn unten die Suche nach Anschriften eingeschaltet ist, geht dafür der Name eines Gläubigers an die KI. Für das zuständige Gericht werden Postleitzahl und Wohnort beim Gerichtsverzeichnis der Justiz abgefragt.'
         : S.status.online
         ? 'Im eigenen Büro läuft das Programm nur auf dem eigenen Rechner und überträgt nichts ins Internet, solange die KI-Unterstützung ausgeschaltet ist. Nur diese Vorführung ist online erreichbar.'
-        : 'Das Programm läuft nur auf diesem Rechner und überträgt nichts ins Internet, solange die KI-Unterstützung ausgeschaltet ist. Einzige Ausnahme: Für das zuständige Gericht werden Postleitzahl und Wohnort beim Gerichtsverzeichnis der Justiz abgefragt.'}</p></section>` + postKarte() + mandantKarte() + (typeof portalKarte === 'function' ? portalKarte() : '') + briefKarte() + pfKarte() + kiKarte());
+        : 'Das Programm läuft nur auf diesem Rechner und überträgt nichts ins Internet, solange die KI-Unterstützung ausgeschaltet ist. Einzige Ausnahme: Für das zuständige Gericht werden Postleitzahl und Wohnort beim Gerichtsverzeichnis der Justiz abgefragt.'}</p></section>` + postKarte() + mandantKarte() + gerichtVorlageKarte() + (typeof portalKarte === 'function' ? portalKarte() : '') + briefKarte() + pfKarte() + kiKarte());
 }
 
 // ---------------------------------------------------------------- KI-Unterstuetzung (freiwillig, eigener Schluessel des Bueros)
