@@ -2290,7 +2290,8 @@ function gerichtBriefKarte(a) {
       ${firmaName(a) ? '' : feld('Anrede des Mandanten', 'gerichtBrief.anrede', { typ: 'select', opt: ANREDEN, b: 3, neu: true })}
       ${feld('Datum des Schreibens (leer = heute)', 'gerichtBrief.datum', { typ: 'date', b: 3, neu: true })}
       ${feld(`Text (leer = ${Z.label(GERICHT_ARTEN, a.verfahren === 'regel' || a.verfahren === 'kapital' ? 'regel' : 'verbraucher')})`, 'gerichtBrief.art', { typ: 'select', opt: GERICHT_ARTEN, b: 6, neu: true })}
-      ${briefkoepfe().length ? feld(`Briefkopf (leer = ${kopfName(S.einst.kanzlei || {}) || 'Büro aus den Einstellungen'})`, 'gerichtBrief.kopf', { typ: 'select', opt: briefkoepfe().map((k) => [kopfName(k), kopfName(k)]), b: 12, neu: true }) : ''}
+      ${feld(`Rechtsanwalt im Briefkopf (leer = ${kopfName(S.einst.kanzlei || {}) || 'Büro aus den Einstellungen'})`, 'gerichtBrief.kopf', { typ: 'select', opt: briefkoepfe().map((k) => [kopfName(k), kopfName(k)]), b: 9, neu: true })}
+      <div class="f b3" style="align-self:end"><button type="button" class="knopf" data-act="kopfAnlegen" style="width:100%">＋ Rechtsanwalt anlegen</button></div>
       ${feld('Anlagen – eine je Zeile (leer = Vorschlag unten)', 'gerichtBrief.anlagen', { typ: 'area', b: 12, zeilen: eigen ? Math.min(20, liste.length + 2) : 3, neu: true })}
     </div>
     ${eigen ? '' : `<div class="klein" style="margin:10px 0 0"><b>Vorschlag für die Anlagen:</b><ol style="margin:6px 0 0 18px;padding:0">${liste.map((z) => `<li>${esc(z)}</li>`).join('')}</ol>
@@ -2299,6 +2300,14 @@ function gerichtBriefKarte(a) {
     <p class="pruef-fuss">Der Text ist ein Muster und lässt sich unter <a href="#/einstellungen">Einstellungen</a> anpassen.</p></section>`;
 }
 Object.assign(aktionen, {
+  // neuen Anwalt anlegen: in die Einstellungen springen, dort eine leere Karte aufklappen und hinrollen
+  async kopfAnlegen() {
+    await jetztSpeichern();
+    const arr = S.einst.briefkoepfe || (S.einst.briefkoepfe = []);
+    if (!arr.some((k) => !kopfName(k))) arr.push(Object.assign({}, KOPF_LEER));
+    location.hash = '#/einstellungen';
+    setTimeout(() => { const k = document.getElementById('briefkoepfe'); if (k) { k.scrollIntoView({ block: 'start' }); const e = k.querySelector('details[open] input'); if (e) e.focus(); } }, 400);
+  },
   gbListe() { const a = aktuelleAkte(); gbAkte(a).anlagen = gbAnlagenVorschlag(a).join('\n'); speichereAkte(a); zeichne(); },
   async gbPdf(b) {
     const a = aktuelleAkte();
