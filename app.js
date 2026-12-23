@@ -809,7 +809,13 @@ function tabFormulare(a) {
     `<div class="kopf" style="margin:18px 0 12px"><h2 style="margin:0">Vordrucke</h2><span class="frei"></span>
       <button class="knopf" data-act="druck" data-fid="alle">${DRUCK_BILD}Alle Formulare drucken</button>
       <button class="knopf haupt" data-act="alle">Alle Formulare erzeugen und im Aktenordner ablegen</button></div>
-    <div class="formulare">${karten}
+    <div class="formulare">
+      <div class="fk"><h2>Anschreiben an das Insolvenzgericht</h2><p>Deckblatt zum Antrag · liegt beim Drucken aller Formulare ganz vorn${gbGericht(a).name ? ' · an ' + esc(gbGericht(a).name) : ''}</p>
+        <div class="stand"><span class="a">${gbAnlagen(a).length} Anlagen aufgeführt</span>${gbFehlt(a).length ? `<span class="m">${gbFehlt(a).length === 1 ? '1 Angabe fehlt' : gbFehlt(a).length + ' Angaben fehlen'}</span>` : ''}</div>
+        <div class="aktionen"><button class="knopf" data-act="gbZeigen">Ansehen und ergänzen</button>
+          <button class="knopf" data-act="gbPdf">PDF herunterladen</button>
+          <button class="knopf" data-act="druck" data-fid="gericht">${DRUCK_BILD}Drucken</button></div></div>
+      ${karten}
       <div class="fk"><h2>Gläubiger- und Forderungsverzeichnis</h2><p>Vollständige Liste aller ${anzGl} Gläubiger als Tabelle, zum Beifügen oder für die eigene Akte</p>
         <div class="aktionen"><button class="knopf" data-act="glListe" ${a.glaeubiger.length ? '' : 'disabled'}>PDF herunterladen</button>
           <button class="knopf" data-act="druck" data-fid="glListe" ${a.glaeubiger.length ? '' : 'disabled'}>${DRUCK_BILD}Drucken</button></div></div>
@@ -1085,6 +1091,7 @@ const aktionen = {
   druck(b) {
     const a = aktuelleAkte(), fid = b.dataset.fid;
     if (fid === 'alle') return drucken(b, `${dateiBasis(a)}_Formulare.pdf`, async () => (await api('POST', '/api/ausgabe/druck', { dokumente: alleDokumente(a) })).blob());
+    if (fid === 'gericht') return drucken(b, `${dateiBasis(a)}_Anschreiben-Gericht.pdf`, async () => (await api('POST', '/api/deckblatt/pdf', gerichtBrief(a))).blob());
     if (fid === 'glListe') return drucken(b, `${dateiBasis(a)}_Glaeubigerliste.pdf`, async () => (await api('POST', '/api/tabelle/pdf', Z.glaeubigerliste(a, S.einst))).blob());
     return drucken(b, `${dateiBasis(a)}_${FORM_KURZ[fid]}.pdf`, async () => (await api('POST', `/api/formulare/${fid}/pdf`, { werte: werte(a, fid).alle })).blob());
   },
@@ -2308,6 +2315,7 @@ Object.assign(aktionen, {
     location.hash = '#/einstellungen';
     setTimeout(() => { const k = document.getElementById('briefkoepfe'); if (k) { k.scrollIntoView({ block: 'start' }); const e = k.querySelector('details[open] input'); if (e) e.focus(); } }, 400);
   },
+  gbZeigen() { const k = document.getElementById('gerichtBrief'); if (k) k.scrollIntoView({ behavior: 'smooth', block: 'start' }); },
   gbListe() { const a = aktuelleAkte(); gbAkte(a).anlagen = gbAnlagenVorschlag(a).join('\n'); speichereAkte(a); zeichne(); },
   async gbPdf(b) {
     const a = aktuelleAkte();
