@@ -50,6 +50,7 @@ function portalKarte() {
       S.einst = einst;
       S.akten = akten.map((a) => ergaenze(Object.assign({ verfahren: 'regel' }, a), neueAkte()));
       if (typeof ulHolen === 'function') await ulHolen(true);
+      if (typeof korbHolen === 'function') await korbHolen();
       zeichne();
       toast('Änderungen von einem anderen Gerät übernommen.');
     } catch (_) { /* beim naechsten Abgleich noch einmal */ }

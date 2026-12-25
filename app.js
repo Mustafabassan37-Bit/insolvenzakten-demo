@@ -503,8 +503,31 @@ function ansichtUebersicht() {
       ${a.length ? `<div class="tabelle-rahmen"><table class="liste"><thead><tr><th>Antragsteller</th><th>Status</th><th class="r">Gläubiger</th><th class="r">Verbindlichkeiten</th><th>Erfassung</th><th class="r">Geändert</th></tr></thead><tbody>${zeilen}</tbody></table></div>`
     : `<div class="leer-hinweis"><b>Noch keine Akte angelegt</b>Legen Sie die erste Akte an oder sehen Sie sich den Ablauf an einer Beispielakte an.
           <p><button class="knopf haupt" data-act="neueAkte">＋ Neue Akte</button> <button class="knopf" data-act="beispiel">Beispielakte anlegen</button></p></div>`}
-    </section>`);
+    </section>${korbKarte()}`);
 }
+// Gelöschte Akten liegen im Ordner daten/papierkorb und lassen sich hier zurückholen
+function korbKarte() {
+  const l = (S.papierkorb || []).filter((e) => !e.da);
+  if (!l.length) return '';
+  return `<section class="karte" id="korbKarte"><h2>Papierkorb<span class="hinweis">gelöschte Akten – mit Schreiben und Unterlagen</span></h2>
+    ${l.map((e) => `<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:8px 0;border-top:1px solid var(--rand)"><div style="flex:1;min-width:200px"><b>${esc(e.name)}</b>
+      <div class="klein" style="color:var(--leise)">gelöscht am ${esc(Z.datum(e.geloescht))} um ${esc(e.geloescht.slice(11, 16))} Uhr · ${e.glaeubiger} Gläubiger</div></div>
+      <button class="knopf haupt" data-act="korbZurueck" data-datei="${esc(e.datei)}">Wiederherstellen</button></div>`).join('')}</section>`;
+}
+async function korbHolen() { try { S.papierkorb = await (await api('GET', '/api/papierkorb')).json(); } catch (e) { S.papierkorb = S.papierkorb || []; } }
+const korbAktionen = {
+  async korbZurueck(b) {
+    b.disabled = true;
+    try {
+      const a = await (await api('POST', '/api/papierkorb/' + b.dataset.datei + '/zurueck', {})).json();
+      S.akten = [ergaenze(Object.assign({ verfahren: 'regel' }, a), neueAkte()), ...S.akten.filter((x) => x.id !== a.id)];
+      await korbHolen();
+      if (typeof ulHolen === 'function') await ulHolen(true);
+      zeichne();
+      toast(`Akte „${aktenName(S.akten[0])}“ ist wieder da.`);
+    } catch (e) { b.disabled = false; toast('Wiederherstellen nicht möglich: ' + e.message, true); }
+  },
+};
 
 // ---------------------------------------------------------------- Akte
 function aktenKopf(a, tab) {
@@ -797,7 +820,7 @@ function tabVermoegen() {
     { k: 'art', label: 'Art', typ: 'select', opt: Z.FORDERUNGEN, ohneLeer: true, fr: '1.3fr' },
     { k: 'bez', label: 'Gesellschaft / Schuldner, Vertrags-Nr., Erläuterung', fr: '3fr' }, { k: 'wert', label: 'Wert EUR', typ: 'num' }],
   { art: 'lv', bez: '', wert: '' }, 'Forderung')) +
-  karte('Grundstücke und Eigentumswohnungen', liste('vermoegen.grundstuecke', [
+  karte('Grundstücke und Eigentumswohnungen', dokHier(aktuelleAkte(), 'grundbuch') + liste('vermoegen.grundstuecke', [
     { k: 'art', label: 'Art', ph: 'z. B. Eigentumswohnung' }, { k: 'lage', label: 'Lage (Straße, Ort)', fr: '1.6fr' }, { k: 'grundbuchamt', label: 'Grundbuchamt' },
     { k: 'gemarkung', label: 'Gemarkung' }, { k: 'blatt', label: 'Blatt', fr: '.6fr' }, { k: 'anteil', label: 'Anteil', fr: '.6fr' },
     { k: 'wert', label: 'Verkehrswert', typ: 'num' }, { k: 'belastung', label: 'Belastungen', typ: 'num' }],
@@ -1137,10 +1160,11 @@ const aktionen = {
   },
   async akteWeg() {
     const a = aktuelleAkte();
-    if (!confirm(`Akte „${aktenName(a)}“ löschen?\n\nDie Datei wird in den Ordner daten/papierkorb verschoben und kann von dort wiederhergestellt werden.`)) return;
+    if (!confirm(`Akte „${aktenName(a)}“ löschen?\n\nSie kommt in den Papierkorb und lässt sich in der Übersicht ganz unten wiederherstellen.`)) return;
     clearTimeout(speicherTimer); ungespeichert = null;
     await api('DELETE', '/api/akten/' + a.id);
     S.akten = S.akten.filter((x) => x.id !== a.id);
+    await korbHolen();
     location.hash = '#/';
   },
   verfahren(b) { const a = aktuelleAkte(); a.verfahren = b.dataset.v; if (a.einordnung) a.einordnung.umgestellt = ''; speichereAkte(a); zeichne(); gerichtSuchen(a); },
@@ -1564,6 +1588,7 @@ async function leseEin(dateien, opt = {}) {
     if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 }
+Object.assign(aktionen, korbAktionen);
 Object.assign(aktionen, {
   fdZusammen(b) {
     const a = aktuelleAkte(), i = Math.min(+b.dataset.i, +b.dataset.j), j = Math.max(+b.dataset.i, +b.dataset.j), g = a.glaeubiger[i], h = a.glaeubiger[j];
@@ -3778,6 +3803,7 @@ const DOK_ARTEN = [
   ['gewerbeabmeldung', 'Gewerbeabmeldung', '2 Seiten', 'Beide Seiten der Abmeldung aufnehmen. Erkannt werden Betrieb, Betriebsstätte, Tätigkeit und das Datum der Aufgabe.'],
   ['lohnnachweis', 'Lohnnachweis', 'Lohn- oder Gehaltsabrechnung', 'Die letzte Abrechnung aufnehmen. Erkannt werden Arbeitgeber, Brutto, Netto und Auszahlungsbetrag.'],
   ['handelsregister', 'Handelsregisterauszug', 'aktueller Abdruck', 'Den Auszug als PDF auswählen oder alle Seiten aufnehmen. Erkannt werden Firma, Sitz, Registergericht und Nummer, Geschäftsanschrift, Geschäftsführer und Unternehmensgegenstand.'],
+  ['grundbuch', 'Grundbuchauszug', 'bei Haus, Wohnung, Grundstück', 'Den Auszug als PDF auswählen oder alle Seiten der Reihe nach aufnehmen. Erkannt werden Grundbuchamt, Blatt, Gemarkung, Flurstück, Lage, Eigentumsanteil und die Grundpfandrechte aus Abteilung III.'],
   ['gewerbemiete', 'Gewerbemietvertrag', 'Miete oder Pacht', 'Den Vertrag als PDF auswählen oder alle Seiten der Reihe nach aufnehmen. Erkannt werden Vermieter, monatliches Entgelt, Mietsicherheit und Laufzeit.'],
 ];
 const DOK_FIRMA = ['handelsregister', 'gewerbeanmeldung', 'gewerbeabmeldung', 'gewerbemiete'];          // stehen bei GmbH / UG auch auf „Person & Gericht“
@@ -3798,6 +3824,8 @@ function dokLeeren() {
   Object.assign(DOK, { akte: null, art: '', seiten: [], erg: null, vorher: null });
   DOK.wahl.clear();
 }
+// Fahrzeug: gleiche Bezeichnung; Grundstück: gleiches Grundbuchblatt
+const dokGleicherEintrag = (e, n) => (n.bez !== undefined ? e.bez === n.bez : !!n.blatt && e.blatt === n.blatt && e.grundbuchamt === n.grundbuchamt);
 const dokWert = (f, wert) => (f.typ === 'datum' ? Z.datum(wert) : (f.typ === 'betrag' ? wert + ' €' : (DOK_KLAR[wert] || wert)));
 function dokStand(a, f) {          // was steht dazu bisher in der Akte?
   const reiter = (/^firma\.(beginn|eingestelltSeit|mietsicherheit)$/.test(dokZiel(f)) ? 'Insolvenz & Betrieb' : DOK_REITER[dokZiel(f).split('.')[0]]) || 'Person & Gericht';
@@ -3807,7 +3835,7 @@ function dokStand(a, f) {          // was steht dazu bisher in der Akte?
     return { gleich, text: gleich ? 'steht schon so in der Akte' : `${bisher ? 'bisher: ' + bisher : 'bisher leer'} · Reiter „${reiter}“` };
   }
   if (f.liste) {
-    const da = (hole(a, f.liste) || []).some((e) => e.bez === f.eintrag.bez);
+    const da = (hole(a, f.liste) || []).some((e) => dokGleicherEintrag(e, f.eintrag));
     return { gleich: da, text: da ? 'steht schon so in der Akte' : `wird neu eingetragen · Reiter „${reiter}“` };
   }
   const alt = hole(a, f.pfad) || '';
@@ -4208,6 +4236,7 @@ window.addEventListener('hashchange', () => { offeneGl.clear(); zeichne(); });
     S.akten = akten.map((a) => ergaenze(Object.assign({ verfahren: 'regel' }, a), neueAkte()));
     if (S.status.vorfuehrung && !S.akten.length) await vorfuehrFuellen();
     await ulHolen(true);
+    await korbHolen();
     zeichne();
     // Schreiben, die vom Handy kamen, waehrend das Dashboard geschlossen war
     api('GET', '/api/handy').then((r) => r.json()).then(async (r) => {
