@@ -738,7 +738,7 @@ function suchergebnisKarte(a) {
   const r = S.suchergebnis;
   if (!r || r.akte !== a.id) return '';
   const teil = (titel, l) => (l.length ? `<b>${titel}</b><ul>${l.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : '');
-  return `<section class="karte suchergebnis"><h2>Ergebnis der Anschriftensuche</h2>${teil('Eingetragen – bitte kurz prüfen', r.gefunden)}${teil('Noch offen', r.offen)}
+  return `<section class="karte suchergebnis"><h2>Ergebnis der Suche im Internet</h2>${teil('Eingetragen – bitte kurz prüfen', r.gefunden)}${teil('Noch offen', r.offen)}
     <p style="margin:10px 0 0"><button class="knopf klein" data-act="suchergebnisWeg">Ausblenden</button></p></section>`;
 }
 function tabGlaeubiger(a) {
@@ -756,6 +756,7 @@ function tabGlaeubiger(a) {
         ${!glAnschriftDa(g) ? vAnschriftKnopf(`glaeubiger.${i}`, g) : ''}
         ${!glAnschriftDa(g) ? `<div class="f b12 pruef-recherche"><button class="knopf klein haupt" data-act="kiAnschrift" data-pfad="glaeubiger.${i}">Anschrift im Internet suchen</button><span>Übertragen werden nur Name, Ort und Internetadresse des Gläubigers. Die gefundene Anschrift wird mit Quelle eingetragen – bitte kurz prüfen.</span></div>` : ''}
         ${feld('E-Mail für Anschreiben', p + 'email', { b: 6, ph: a.verfahren === 'verbraucher' ? 'wird für die Privatinsolvenz gebraucht' : 'falls bekannt' })}
+        ${!String(g.email || '').trim() && String(g.name || '').trim() ? `<div class="f b6 pruef-recherche" style="align-self:end"><button class="knopf klein" data-act="kiAnschrift" data-nur="email" data-pfad="glaeubiger.${i}" title="Übertragen werden nur Name und Ort des Gläubigers">E-Mail im Internet suchen</button></div>` : ''}
         ${vertreterFelder(`glaeubiger.${i}`, g)}
         ${vTeile(g).name && !vertreterDa(g) ? `<div class="f b12"><button class="knopf klein" data-act="kiAnschrift" data-wer="vertreter" data-pfad="glaeubiger.${i}" title="Übertragen werden nur Name, Ort und Internetadresse des Vertreters">Anschrift des Vertreters recherchieren</button></div>` : ''}
         ${feld('Forderungsgrund', p + 'grund', { b: 6, ph: 'z. B. Darlehen vom 01.03.2021' })}${feld('Forderung gesichert durch', p + 'sicherheit', { b: 6, ph: 'z. B. Sicherungsübereignung Pkw' })}
@@ -773,7 +774,7 @@ function tabGlaeubiger(a) {
       <div><span>Gläubiger</span><b data-out="gl.anzahl">${gl.length}</b></div>
       <div><span>Hauptforderungen</span><b data-out="gl.haupt"></b></div><div><span>Zinsen</span><b data-out="gl.zinsen"></b></div>
       <div><span>Kosten</span><b data-out="gl.kosten"></b></div><div><span>Gesamt</span><b data-out="gl.gesamt"></b></div>
-      <span style="flex:1"></span>${ohne ? `<button class="knopf" data-act="kiAlle" title="Übertragen werden nur Name, Ort und Internetadresse der Gläubiger">${ohne === 1 ? 'Fehlende Anschrift' : `${ohne} fehlende Anschriften`} suchen</button>` : ''}<button class="knopf haupt" data-act="glNeu">＋ Gläubiger</button>
+      <span style="flex:1"></span>${ohneMailZahl(a) ? `<button class="knopf" data-act="kiAlle" data-nur="email" title="Übertragen werden nur Name und Ort der Gläubiger">${ohneMailZahl(a) === 1 ? 'Fehlende E-Mail-Adresse' : `${ohneMailZahl(a)} fehlende E-Mail-Adressen`} suchen</button>` : ''}${ohne ? `<button class="knopf" data-act="kiAlle" title="Übertragen werden nur Name, Ort und Internetadresse der Gläubiger">${ohne === 1 ? 'Fehlende Anschrift' : `${ohne} fehlende Anschriften`} suchen</button>` : ''}<button class="knopf haupt" data-act="glNeu">＋ Gläubiger</button>
     </div>
     ${suchergebnisKarte(a)}<div class="zeilen">${karten || '<div class="karte leer-hinweis"><b>Noch keine Gläubiger erfasst</b>Schreiben oben einlesen, einzeln anlegen oder unten eine ganze Liste einfügen.</div>'}</div>
     <section class="karte" style="margin-top:16px"><h2>Mehrere Gläubiger auf einmal einfügen<span class="hinweis">eine Zeile je Gläubiger, z. B. aus Excel kopiert</span></h2>
@@ -3235,17 +3236,22 @@ Object.assign(aktionen, {
   },
   // Alle Gläubiger ohne Anschrift nacheinander im Internet suchen; Namen, die nach Privatperson klingen, werden ausgelassen
   async kiAlle(b) {
-    const a = aktuelleAkte(), liste = a.glaeubiger.filter((g) => String(g.name || '').trim() && !glAnschriftDa(g));
+    const nurMail = b.dataset.nur === 'email', sel = nurMail ? '[data-act="kiAlle"][data-nur="email"]' : '[data-act="kiAlle"]:not([data-nur])';
+    const a = aktuelleAkte(), liste = a.glaeubiger.filter((g) => String(g.name || '').trim() && (nurMail ? !String(g.email || '').trim() : !glAnschriftDa(g)));
     if (!liste.length || !(await kiSucheBereit())) return;
-    if (!confirm(`${liste.length === 1 ? 'Die fehlende Anschrift' : `${liste.length} fehlende Anschriften`} im Internet suchen?\n\nÜbertragen werden nur Name, Ort und Internetadresse der Gläubiger. Das kostet etwa 1 bis 4 Cent je Suche.`)) return;
+    if (!confirm(nurMail ? `${liste.length === 1 ? 'Die fehlende E-Mail-Adresse' : `${liste.length} fehlende E-Mail-Adressen`} im Internet suchen?\n\nÜbertragen werden nur Name und Ort der Gläubiger. Das kostet etwa 1 bis 4 Cent je Suche.`
+      : `${liste.length === 1 ? 'Die fehlende Anschrift' : `${liste.length} fehlende Anschriften`} im Internet suchen?\n\nÜbertragen werden nur Name, Ort und Internetadresse der Gläubiger. Das kostet etwa 1 bis 4 Cent je Suche.`)) return;
     const gefunden = [], offen = [];
     b.disabled = true;
     for (let k = 0; k < liste.length; k++) {
-      const g = liste[k], knopf = document.querySelector('[data-act="kiAlle"]');
+      const g = liste[k], knopf = document.querySelector(sel);
       if (knopf) { knopf.disabled = true; knopf.textContent = `Suche ${k + 1} von ${liste.length} …`; }
       try {
         const r = await (await api('POST', '/api/ki/anschrift', { name: String(g.name).trim(), ort: g.ort || '', email: g.vertreter ? '' : g.email || '' })).json();
+        const mailNeu = r.email && a.glaeubiger.includes(g) && !String(g.email || '').trim();
+        if (mailNeu) g.email = r.email;
         if (r.rueckfrage) offen.push(`${g.name}: könnte eine Privatperson sein, bitte einzeln suchen`);
+        else if (nurMail) (mailNeu ? gefunden : offen).push(mailNeu ? `${g.name}: ${r.email}` : `${g.name}: keine E-Mail-Adresse gefunden`);
         else if (!r.gefunden) offen.push(`${g.name}: ${r.anmerkung || 'nichts Belegtes gefunden'}`);
         else if (a.glaeubiger.includes(g) && !glAnschriftDa(g)) { Object.assign(g, { strasse: r.strasse, plz: r.plz, ort: r.ort }, r.nameNeu ? { name: r.nameNeu } : {}); gefunden.push(`${g.name}: ${Z.zeile(r.strasse, Z.plzOrt(r))} (${r.quelle.replace(/^https?:\/\/(www\.)?/, '').split('/')[0]})`); }
       } catch (e) { offen.push(`${g.name}: ${e.message}`); }
@@ -3253,7 +3259,7 @@ Object.assign(aktionen, {
     S.suchergebnis = { akte: a.id, gefunden, offen };
     speichereAkte(a);
     if (aktuelleAkte() === a && location.hash.includes('/glaeubiger')) zeichne();
-    toast(`${gefunden.length} von ${liste.length} Anschriften gefunden.`, !gefunden.length);
+    toast(`${gefunden.length} von ${liste.length} ${nurMail ? 'E-Mail-Adressen' : 'Anschriften'} gefunden${nurMail && gefunden.length ? ' – bitte kurz prüfen' : ''}.`, !gefunden.length);
   },
   suchergebnisWeg() { S.suchergebnis = null; zeichne(); },
   async kiAnschrift(b) {
@@ -3270,8 +3276,14 @@ Object.assign(aktionen, {
         if (!confirm(`„${name}“ sieht nicht nach einem Unternehmen oder einer Behörde aus.\n\nFür die Suche wird dieser Name ins Internet übertragen. Trotzdem suchen?`)) return;
         r = await (await api('POST', '/api/ki/anschrift', Object.assign({ privatOk: true }, frage))).json();
       }
-      if (!r.gefunden) return toast('Keine belegte Anschrift gefunden. ' + (r.anmerkung || ''), true);
       if (hole(wurzel, pfad) !== eintrag) return;          // inzwischen entfernt oder umsortiert
+      const mailNeu = !vertr && r.email && !String(eintrag.email || '').trim();
+      if (mailNeu) eintrag.email = r.email;
+      if (b.dataset.nur === 'email' || !r.gefunden) {
+        if (mailNeu) { speichern(); if (K.wurzel === wurzel) zeichne(); }
+        if (b.dataset.nur === 'email') return toast(mailNeu ? `E-Mail-Adresse gefunden: ${r.email} – bitte kurz prüfen.` : 'Keine E-Mail-Adresse gefunden – bitte von Hand eintragen.', !mailNeu);
+        return toast('Keine belegte Anschrift gefunden. ' + (r.anmerkung || '') + (mailNeu ? ` E-Mail-Adresse eingetragen: ${r.email}` : ''), true);
+      }
       const neu = Z.zeile(r.strasse, Z.plzOrt(r)), bisher = Z.zeile(ziel.strasse, Z.plzOrt(ziel));
       if (ziel.strasse && bisher !== neu && !confirm(`Bisher eingetragen:\n${bisher}\n\nGefunden auf ${r.quelle}:\n${neu}\n\nDie Anschrift ersetzen?`)) return;
       Object.assign(ziel, { strasse: r.strasse, plz: r.plz, ort: r.ort }, r.nameNeu ? { name: r.nameNeu } : {});
@@ -3291,6 +3303,7 @@ Object.assign(aktionen, {
   },
 });
 
+const ohneMailZahl = (a) => a.glaeubiger.filter((g) => String(g.name || '').trim() && !String(g.email || '').trim()).length;
 // Ist die Suche nach Anschriften eingerichtet? Wenn nicht: sagen, was fehlt, und auf Wunsch zu den Einstellungen wechseln.
 async function kiSucheBereit() {
   if (S.ki.rechercheAktiv) return true;
