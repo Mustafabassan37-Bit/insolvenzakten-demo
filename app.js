@@ -808,15 +808,15 @@ function tabGlaeubiger(a) {
 
 function tabVermoegen() {
   return `<div class="infobox">Erfasst wird, was vorhanden ist. Ist die Erfassung abgeschlossen, den Haken unten setzen: Dann werden nicht vorhandene Vermögensarten in den Formularen mit „Nein“ angekreuzt.</div>` +
-  karte('Bankkonten und Bargeld', liste('vermoegen.konten', [
+  karte('Bankkonten und Bargeld', dokHier(aktuelleAkte(), 'kontoauszug') + liste('vermoegen.konten', [
     { k: 'art', label: 'Art', typ: 'select', opt: Z.KONTOARTEN, ohneLeer: true }, { k: 'bank', label: 'Bank / kontoführende Stelle', fr: '1.6fr' },
     { k: 'nr', label: 'IBAN / Konto-Nr.', fr: '1.6fr' }, { k: 'stichtag', label: 'Stichtag', typ: 'date' }, { k: 'stand', label: 'Guthaben EUR', typ: 'num' }],
   { art: 'giro', bank: '', nr: '', stichtag: '', stand: '' }, 'Konto') +
     `<div class="raster" style="margin-top:14px">${feld('Kassenbestand / Bargeld', 'vermoegen.kasse', { typ: 'num' })}</div>`) +
-  karte('Fahrzeuge, Hausrat, Wertgegenstände', liste('vermoegen.gegenstaende', [
+  karte('Fahrzeuge, Hausrat, Wertgegenstände', dokHier(aktuelleAkte(), 'kfzschein') + liste('vermoegen.gegenstaende', [
     { k: 'art', label: 'Art', typ: 'select', opt: Z.GEGENSTAENDE, ohneLeer: true }, { k: 'bez', label: 'Bezeichnung (bei Fahrzeugen: Typ, Kennzeichen, Baujahr, km)', fr: '3fr' },
     { k: 'wert', label: 'Wert EUR', typ: 'num' }], { art: 'pkw', bez: '', wert: '' }, 'Gegenstand')) +
-  karte('Versicherungen, Forderungen, Erbansprüche', liste('vermoegen.forderungen', [
+  karte('Versicherungen, Forderungen, Erbansprüche', dokHier(aktuelleAkte(), 'versicherung') + liste('vermoegen.forderungen', [
     { k: 'art', label: 'Art', typ: 'select', opt: Z.FORDERUNGEN, ohneLeer: true, fr: '1.3fr' },
     { k: 'bez', label: 'Gesellschaft / Schuldner, Vertrags-Nr., Erläuterung', fr: '3fr' }, { k: 'wert', label: 'Wert EUR', typ: 'num' }],
   { art: 'lv', bez: '', wert: '' }, 'Forderung')) +
@@ -3804,6 +3804,8 @@ const DOK_ARTEN = [
   ['lohnnachweis', 'Lohnnachweis', 'Lohn- oder Gehaltsabrechnung', 'Die letzte Abrechnung aufnehmen. Erkannt werden Arbeitgeber, Brutto, Netto und Auszahlungsbetrag.'],
   ['handelsregister', 'Handelsregisterauszug', 'aktueller Abdruck', 'Den Auszug als PDF auswählen oder alle Seiten aufnehmen. Erkannt werden Firma, Sitz, Registergericht und Nummer, Geschäftsanschrift, Geschäftsführer und Unternehmensgegenstand.'],
   ['grundbuch', 'Grundbuchauszug', 'bei Haus, Wohnung, Grundstück', 'Den Auszug als PDF auswählen oder alle Seiten der Reihe nach aufnehmen. Erkannt werden Grundbuchamt, Blatt, Gemarkung, Flurstück, Lage, Eigentumsanteil und die Grundpfandrechte aus Abteilung III.'],
+  ['kontoauszug', 'Kontoauszug', 'letzter Auszug', 'Den letzten Kontoauszug als PDF auswählen oder aufnehmen. Erkannt werden Bank, IBAN, Stichtag und Kontostand.'],
+  ['versicherung', 'Versicherungsschein', 'Lebens- oder Rentenversicherung', 'Den Versicherungsschein oder die jährliche Wertmitteilung auswählen oder aufnehmen. Erkannt werden Gesellschaft, Vertragsnummer, Art und Rückkaufswert.'],
   ['gewerbemiete', 'Gewerbemietvertrag', 'Miete oder Pacht', 'Den Vertrag als PDF auswählen oder alle Seiten der Reihe nach aufnehmen. Erkannt werden Vermieter, monatliches Entgelt, Mietsicherheit und Laufzeit.'],
 ];
 const DOK_FIRMA = ['handelsregister', 'gewerbeanmeldung', 'gewerbeabmeldung', 'gewerbemiete'];          // stehen bei GmbH / UG auch auf „Person & Gericht“
@@ -3825,7 +3827,14 @@ function dokLeeren() {
   DOK.wahl.clear();
 }
 // Fahrzeug: gleiche Bezeichnung; Grundstück: gleiches Grundbuchblatt
-const dokGleicherEintrag = (e, n) => (n.bez !== undefined ? e.bez === n.bez : !!n.blatt && e.blatt === n.blatt && e.grundbuchamt === n.grundbuchamt);
+const dokDicht = (t) => String(t || '').replace(/\s/g, '');
+const dokVertragNr = (t) => (/Vertrag Nr\. ([^,]+)/.exec(String(t || '')) || [])[1] || '';
+// Ist das derselbe Gegenstand? Konto: gleiche IBAN; Versicherung: gleiche Vertragsnummer; Fahrzeug: gleiche Bezeichnung; Grundstück: gleiches Grundbuchblatt
+const dokSelbes = (e, n) => (n.nr !== undefined ? !!dokDicht(n.nr) && dokDicht(e.nr) === dokDicht(n.nr)
+  : n.bez !== undefined ? e.bez === n.bez || (!!dokVertragNr(n.bez) && dokVertragNr(e.bez) === dokVertragNr(n.bez))
+    : !!n.blatt && e.blatt === n.blatt && e.grundbuchamt === n.grundbuchamt);
+// steht er schon genau so da? (leere Angaben der Unterlage zählen nicht)
+const dokGleicherEintrag = (e, n) => dokSelbes(e, n) && Object.keys(n).every((k) => n[k] === '' || String(e[k] === undefined ? '' : e[k]) === String(n[k]));
 const dokWert = (f, wert) => (f.typ === 'datum' ? Z.datum(wert) : (f.typ === 'betrag' ? wert + ' €' : (DOK_KLAR[wert] || wert)));
 function dokStand(a, f) {          // was steht dazu bisher in der Akte?
   const reiter = (/^firma\.(beginn|eingestelltSeit|mietsicherheit)$/.test(dokZiel(f)) ? 'Insolvenz & Betrieb' : DOK_REITER[dokZiel(f).split('.')[0]]) || 'Person & Gericht';
@@ -3836,7 +3845,8 @@ function dokStand(a, f) {          // was steht dazu bisher in der Akte?
   }
   if (f.liste) {
     const da = (hole(a, f.liste) || []).some((e) => dokGleicherEintrag(e, f.eintrag));
-    return { gleich: da, text: da ? 'steht schon so in der Akte' : `wird neu eingetragen · Reiter „${reiter}“` };
+    const alt = !da && (hole(a, f.liste) || []).some((e) => dokSelbes(e, f.eintrag));
+    return { gleich: da, text: da ? 'steht schon so in der Akte' : `${alt ? 'steht schon in der Akte – wird aktualisiert' : 'wird neu eingetragen'} · Reiter „${reiter}“` };
   }
   const alt = hole(a, f.pfad) || '';
   if (f.typ === 'ja') return { gleich: !!alt, text: alt ? 'steht schon so in der Akte' : `bisher nicht angehakt · Reiter „${reiter}“` };
@@ -4108,7 +4118,10 @@ Object.assign(aktionen, {
       if (f.teile && f.teile.length) return f.teile.forEach(([pfad, wert]) => setze(a, pfad, wert));
       if (!f.liste) return setze(a, f.pfad, f.typ === 'ja' ? true : f.wert);
       const l = hole(a, f.liste);
-      if (Array.isArray(l)) l.push({ ...f.eintrag });
+      if (!Array.isArray(l)) return;
+      const alt = l.find((e) => dokSelbes(e, f.eintrag));          // schon da (z. B. neuer Kontoauszug zum selben Konto): aktualisieren statt doppelt eintragen
+      if (alt) Object.keys(f.eintrag).forEach((k) => { if (f.eintrag[k] !== '') alt[k] = f.eintrag[k]; });
+      else l.push({ ...f.eintrag });
     });
     dokLeeren();
     K.speichern(); zeichne();
