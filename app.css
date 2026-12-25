@@ -556,6 +556,99 @@ table.aw-tab thead th { padding-top: 7px; padding-bottom: 7px; }
 .post-offen-wahl { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .post-offen-wahl select { max-width: 100%; min-height: 36px; }
 
+/* ================= Feinschliff 12/2026: weichere Flaechen, Bewegung beim Oeffnen einer Seite =================
+   Nur Optik. Die Einblend-Animationen laufen nur, wenn eine andere Seite geoeffnet wird (.inhalt.frisch, siehe rahmen()),
+   nicht bei jedem Neuzeichnen nach einer Eingabe. Bei „Bewegung reduzieren“ im System ist alles aus (Regel weiter oben). */
+:root { --radius: 14px; --radius-k: 9px;
+  --schatten: 0 1px 2px rgba(16, 27, 45, .04), 0 4px 14px rgba(16, 27, 45, .06);
+  --schatten-hoch: 0 4px 8px rgba(16, 27, 45, .06), 0 18px 40px rgba(16, 27, 45, .13); }
+body { background: radial-gradient(1100px 520px at 88% -8%, rgba(54, 201, 189, .13), transparent 62%), radial-gradient(900px 480px at 8% 108%, rgba(36, 87, 179, .07), transparent 60%), var(--bg); background-attachment: fixed; }
+h1 { font-size: 27px; letter-spacing: -.02em; }
+
+/* Seitenleiste */
+.seitenleiste { background: radial-gradient(420px 260px at 0% 0%, rgba(54, 201, 189, .20), transparent 70%), linear-gradient(180deg, #14233f 0%, #0d1728 60%, #0a1322 100%); }
+.logo { transition: transform .35s cubic-bezier(.34, 1.56, .64, 1), box-shadow .3s; }
+.marke:hover .logo { transform: rotate(-8deg) scale(1.08); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .28), 0 6px 18px rgba(27, 179, 168, .55); }
+.nav a { transition: background .18s, color .18s, transform .18s, padding-left .18s; }
+.nav a svg { transition: transform .25s cubic-bezier(.34, 1.56, .64, 1), opacity .18s, color .18s; }
+.nav a:hover { transform: translateX(2px); }
+.nav a:hover svg { transform: scale(1.15); opacity: 1; }
+.nav a.aktiv { background: linear-gradient(90deg, rgba(54, 201, 189, .22), rgba(255, 255, 255, .07)); box-shadow: inset 0 0 0 1px rgba(111, 224, 214, .16); }
+.nav a.aktiv::before { animation: strich-ein .35s cubic-bezier(.2, .8, .2, 1) both; box-shadow: 0 0 10px rgba(54, 201, 189, .8); }
+.nav .zahl.offen { animation: puls 2.4s ease-in-out infinite; }
+#speicherstand[data-z="laeuft"]::before { animation: blinken .9s ease-in-out infinite; }
+
+/* Karten, Kacheln, Knoepfe */
+.karte, .kz, .fk { transition: box-shadow .25s, transform .25s cubic-bezier(.2, .8, .2, 1), border-color .25s; }
+.kz:hover { transform: translateY(-3px); box-shadow: var(--schatten-hoch); border-color: var(--rand2); }
+.kz-bild { transition: transform .35s cubic-bezier(.34, 1.56, .64, 1); background: linear-gradient(140deg, #d3f1ed, var(--akzent-hell)); }
+.kz-bild.blau { background: linear-gradient(140deg, #d6e4fb, #eef3fd); } .kz-bild.gruen { background: linear-gradient(140deg, #d2efd7, #ecf8ee); } .kz-bild.gold { background: linear-gradient(140deg, #fbe6bf, #fef6e8); }
+.kz:hover .kz-bild { transform: scale(1.12) rotate(-6deg); }
+.fk:hover { transform: translateY(-3px); }
+.knopf { transition: background .15s, border-color .15s, box-shadow .2s, color .15s, transform .15s cubic-bezier(.2, .8, .2, 1); }
+.knopf:hover { transform: translateY(-1px); box-shadow: 0 3px 10px rgba(16, 27, 45, .10); }
+.knopf:active { transform: translateY(1px) scale(.98); box-shadow: none; }
+.knopf.haupt { position: relative; overflow: hidden; background: linear-gradient(135deg, #12948b, var(--akzent) 55%, #0a5f8a 130%); }
+.knopf.haupt:hover { background: linear-gradient(135deg, #0f857d, var(--akzent-dunkel) 55%, #09557c 130%); box-shadow: 0 6px 18px rgba(11, 110, 105, .35), inset 0 1px 0 rgba(255, 255, 255, .16); }
+.knopf.haupt::after { content: ""; position: absolute; top: 0; bottom: 0; left: -60%; width: 45%; transform: skewX(-20deg); pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .28), transparent); }
+.knopf.haupt:hover::after { animation: glanz .7s ease-out; }
+.knopf.leer:hover, .knopf.leer:active { transform: none; box-shadow: none; }
+.kuerzel { transition: transform .3s cubic-bezier(.34, 1.56, .64, 1); background: linear-gradient(140deg, #cdeeea, var(--akzent-hell)); }
+tr.zeile:hover .kuerzel { transform: scale(1.12); }
+table.liste tr.zeile td { transition: background .15s; }
+table.liste tr.zeile:hover td { background: #f1f8f8; }
+table.liste tr.zeile:hover td:first-child { box-shadow: inset 3px 0 0 var(--akzent-licht); }
+.balken { height: 8px; border-radius: 5px; }
+.balken i { border-radius: 5px; background: linear-gradient(90deg, #36c9bd, var(--akzent)); }
+.f input, .f select, .f textarea, .suche { transition: border-color .15s, box-shadow .2s, background .15s; }
+.verf-knopf, .dok-art { transition: transform .2s cubic-bezier(.2, .8, .2, 1), box-shadow .2s, border-color .15s, background .15s; }
+.verf-knopf:hover, .dok-art:hover { transform: translateY(-2px); box-shadow: 0 6px 16px rgba(16, 27, 45, .10); }
+.hinweisbox, .infobox { border-radius: 12px; }
+.fenster-huelle { backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
+.fenster { animation: fenster-rein .28s cubic-bezier(.2, .9, .3, 1.15) both; }
+#toast > div { animation: toast-rein .35s cubic-bezier(.2, .9, .3, 1.2) both; }
+
+/* Beim Oeffnen einer Seite: Inhalt steigt weich ein, Kacheln und Zeilen nacheinander */
+.inhalt.frisch > * { animation: steig-ein .45s cubic-bezier(.2, .8, .2, 1) both; }
+.inhalt.frisch > *:nth-child(2) { animation-delay: .05s; } .inhalt.frisch > *:nth-child(3) { animation-delay: .1s; } .inhalt.frisch > *:nth-child(4) { animation-delay: .15s; }
+.inhalt.frisch > *:nth-child(5) { animation-delay: .2s; } .inhalt.frisch > *:nth-child(6) { animation-delay: .25s; } .inhalt.frisch > *:nth-child(n+7) { animation-delay: .3s; }
+.inhalt.frisch .kz, .inhalt.frisch .fk { animation: kachel-ein .5s cubic-bezier(.2, .9, .3, 1.1) both; }
+.inhalt.frisch .kz:nth-child(1), .inhalt.frisch .fk:nth-child(1) { animation-delay: .06s; } .inhalt.frisch .kz:nth-child(2), .inhalt.frisch .fk:nth-child(2) { animation-delay: .12s; }
+.inhalt.frisch .kz:nth-child(3), .inhalt.frisch .fk:nth-child(3) { animation-delay: .18s; } .inhalt.frisch .kz:nth-child(4), .inhalt.frisch .fk:nth-child(4) { animation-delay: .24s; }
+.inhalt.frisch .kz:nth-child(n+5), .inhalt.frisch .fk:nth-child(n+5) { animation-delay: .3s; }
+.inhalt.frisch table.liste tbody tr { animation: zeile-ein .4s cubic-bezier(.2, .8, .2, 1) both; }
+.inhalt.frisch table.liste tbody tr:nth-child(1) { animation-delay: .12s; } .inhalt.frisch table.liste tbody tr:nth-child(2) { animation-delay: .16s; }
+.inhalt.frisch table.liste tbody tr:nth-child(3) { animation-delay: .2s; } .inhalt.frisch table.liste tbody tr:nth-child(4) { animation-delay: .24s; }
+.inhalt.frisch table.liste tbody tr:nth-child(5) { animation-delay: .28s; } .inhalt.frisch table.liste tbody tr:nth-child(6) { animation-delay: .32s; }
+.inhalt.frisch table.liste tbody tr:nth-child(n+7) { animation-delay: .36s; }
+.inhalt.frisch .balken i { animation: balken-ein .9s cubic-bezier(.2, .8, .2, 1) .25s both; transform-origin: left center; }
+.inhalt.frisch .kuerzel.gross { animation: kachel-ein .5s cubic-bezier(.34, 1.56, .64, 1) both; }
+@keyframes steig-ein { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+@keyframes kachel-ein { from { opacity: 0; transform: translateY(16px) scale(.96); } to { opacity: 1; transform: none; } }
+@keyframes zeile-ein { from { opacity: 0; transform: translateX(-10px); } to { opacity: 1; transform: none; } }
+@keyframes balken-ein { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes strich-ein { from { transform: scaleY(0); opacity: 0; } to { transform: scaleY(1); opacity: 1; } }
+@keyframes glanz { from { left: -60%; } to { left: 130%; } }
+@keyframes puls { 0%, 100% { box-shadow: 0 0 0 0 rgba(194, 98, 12, .55); } 50% { box-shadow: 0 0 0 5px rgba(194, 98, 12, 0); } }
+@keyframes blinken { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
+@keyframes fenster-rein { from { opacity: 0; transform: translateY(18px) scale(.96); } to { opacity: 1; transform: none; } }
+@keyframes toast-rein { from { opacity: 0; transform: translateX(30px); } to { opacity: 1; transform: none; } }
+/* iPad und Handy (Finger statt Maus): Dort bleibt ein „Hover“ nach dem Antippen haengen - deshalb keine Hover-Bewegung,
+   dafuer eine kurze Rueckmeldung beim Druecken. Unschaerfe hinter Fenstern aus (spart Rechenzeit auf aelteren iPads). */
+@media (hover: none) {
+  .nav a:hover, .kz:hover, .fk:hover, .knopf:hover, .verf-knopf:hover, .dok-art:hover { transform: none; }
+  .kz:hover, .fk:hover { box-shadow: var(--schatten); border-color: var(--rand); }
+  .knopf:hover { box-shadow: 0 1px 1px rgba(16, 27, 45, .05); }
+  .knopf.haupt:hover { box-shadow: 0 1px 2px rgba(8, 86, 81, .35), inset 0 1px 0 rgba(255, 255, 255, .16); }
+  .nav a:hover svg, .kz:hover .kz-bild, tr.zeile:hover .kuerzel, .marke:hover .logo { transform: none; }
+  .knopf.haupt:hover::after { animation: none; }
+  .knopf:active, .verf-knopf:active, .dok-art:active, .fk:active, .kz:active { transform: scale(.97); }
+  table.liste tr.zeile:active td { background: #e6f3f2; }
+  .fenster-huelle { backdrop-filter: none; -webkit-backdrop-filter: none; }
+  body { background-attachment: scroll; }
+}
+
 /* ---- nur Portal: Bilder, die das Programm im Browser erst erzeugt, sollen bis dahin kein Platzhalter-Symbol zeigen */
 img[data-api]:not([src]) { visibility: hidden; }
 /* ---- nur Portal: Anzeige, ob alles in der Online-Ablage liegt */

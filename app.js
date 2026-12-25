@@ -417,8 +417,28 @@ const BILDER = {
 const bild = (name, px = 18) => `<svg viewBox="0 0 24 24" width="${px}" height="${px}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${BILDER[name] || ''}</svg>`;
 
 // ---------------------------------------------------------------- Rahmen
+// Kennzahlen zaehlen beim Oeffnen einer Seite kurz hoch (nur Optik; der Endwert ist der echte Text)
+function zaehleHoch() {
+  if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  app.querySelectorAll('.kz-text b').forEach((el) => {
+    const ziel = el.textContent, m = /^(\d[\d.]*)(,\d+)?(.*)$/.exec(ziel.trim());
+    if (!m) return;
+    const wert = parseFloat(m[1].replace(/\./g, '') + (m[2] || '').replace(',', '.')), stellen = m[2] ? m[2].length - 1 : 0, start = performance.now();
+    if (!wert) return;
+    const schritt = (jetzt) => {
+      if (!el.isConnected) return;
+      const t = Math.min(1, (jetzt - start) / 650), e = 1 - Math.pow(1 - t, 3);
+      el.textContent = t < 1 ? (wert * e).toLocaleString('de-DE', { minimumFractionDigits: stellen, maximumFractionDigits: stellen }) + m[3] : ziel;
+      if (t < 1) requestAnimationFrame(schritt);
+    };
+    requestAnimationFrame(schritt);
+  });
+}
 function rahmen(inhalt, akte, tab) {
   const h = location.hash;
+  // „frisch“: eine andere Seite als zuletzt - nur dann laufen die Einblend-Animationen (nicht bei jedem Neuzeichnen nach einer Eingabe)
+  const frisch = rahmen.zuletzt !== h;
+  rahmen.zuletzt = h;
   inhalt = vorfuehrHinweis() + inhalt;
   let aktenNav = '';
   if (akte) {
@@ -443,7 +463,8 @@ function rahmen(inhalt, akte, tab) {
       </nav>
       <div class="fuss"><span id="speicherstand"></span></div>
     </aside>
-    <main class="inhalt">${inhalt}</main>`;
+    <main class="inhalt${frisch ? ' frisch' : ''}">${inhalt}</main>`;
+  if (frisch) zaehleHoch();
   // schmale Fenster: die Navigation ist dort eine Leiste zum Wischen - den aktiven Reiter in die Mitte holen
   const nav = app.querySelector('.nav'), akt = nav && nav.querySelector('a.aktiv');
   if (akt && nav.scrollWidth > nav.clientWidth) nav.scrollLeft = akt.offsetLeft - (nav.clientWidth - akt.offsetWidth) / 2;
