@@ -606,8 +606,11 @@ const Z = (() => {
     set('cb_verm_unterlagen', true);
     set('cb_rsb_beigefuegt', a.antrag.rsb);
     set('ort_datum', ortDatum(a));
-    if (['verheiratet', 'getrennt', 'lebenspartnerschaft'].includes(p.familienstand)) {
-      set('ehe_datum', datum(eh.eheschliessung || p.familienstandSeit));
+    // Tag der Heirat: aus der Akte – oder so, wie er im Antrag von Hand in das Feld geschrieben wurde
+    const ov = a.overrides || {}, vonHand = (ov.vinso || {})['Textfeld 40'] || (ov.antrag || {})['18'] || (ov.antrag || {})['19'] || '';
+    const verheiratet = ['verheiratet', 'getrennt', 'lebenspartnerschaft'].includes(p.familienstand);
+    if (verheiratet || eh.eheschliessung || (vonHand && !p.familienstand)) {
+      set('ehe_datum', datum(eh.eheschliessung) || (verheiratet ? datum(p.familienstandSeit) : '') || String(vonHand).trim());
       set('ehe_trennung', datum(eh.trennung));
       set('ehe_netto', eur(eh.netto) ? eur(eh.netto) + ' EUR' : '');
       set('ehe_vermoegen', eh.vermoegen); set('ehe_verpflichtungen', eh.verpflichtungen);
@@ -657,6 +660,9 @@ const Z = (() => {
     Object.keys(e1).forEach((k) => {
       if (e1[k]) { set(`e1_${k}_ja`, true); set(`e1_${k}_betrag`, eur(e1[k])); } else if (alleNein) set(`e1_${k}_nein`, true);
     });
+    // F: Abzuege vom Lohn (aus dem Lohnnachweis)
+    if (zahl(ek.arbeit.steuern)) { set('f1_steuern', 'Lohnsteuer, Solidaritätszuschlag, Kirchensteuer'); set('f1_steuern_betrag', eur(ek.arbeit.steuern)); }
+    if (zahl(ek.arbeit.sozial)) { set('f1_sv', 'Kranken-, Pflege-, Renten- und Arbeitslosenversicherung'); set('f1_sv_betrag', eur(ek.arbeit.sozial)); }
     const andere = ['sozialhilfe', 'fortlaufend', 'oeffentlich'].filter((k) => L[k] && L[k].betrag)
       .map((k) => [zeile(label(LEISTUNGEN, k), L[k].stelle.join(', '), 'monatlich'), L[k].betrag]);
     if (zahl(ek.arbeit.weihnachtsgeld)) andere.push(['Weihnachtsgeld, jährlich', zahl(ek.arbeit.weihnachtsgeld)]);
@@ -956,6 +962,20 @@ const Z = (() => {
   // ============================================================
   // Vollstaendige Glaeubigerliste als eigene Tabelle
   // ============================================================
+  // Anlage 1A fasst 10 Gläubiger: für jeden weiteren Zehnerblock die Werte einer zusätzlichen Seite (gleiche Feldnamen wie die erste)
+  function mehr1A(a, e, fid) {
+    if (!['antrag', 'antragJp'].includes(fid) || a.antrag.verzeichnis === '1B') return null;
+    const alle = glListe(a);
+    if (alle.length <= 10) return null;
+    const erstes = fid === 'antrag' ? 46 : 42, seiten = [];
+    for (let k = 10; k < alle.length; k += 10) {
+      const w = (fid === 'antrag' ? antrag : antragJp)(Object.assign({}, a, { glaeubiger: alle.slice(k, k + 10) }), e);
+      alle.slice(k, k + 10).forEach((x, i) => { w[String(erstes + 9 * i)] = String(k + i + 1); });
+      seiten.push(w);
+    }
+    return { anker: String(erstes), seiten };
+  }
+
   function glaeubigerliste(a, e) {
     const gl = glListe(a);
     const kz = (e && e.kanzlei) || {};
@@ -1128,7 +1148,7 @@ const Z = (() => {
   return {
     zahl, eur, datum, summe, zeile, voll, plzOrt, glSumme, glListe, glGesamt, label, ortDatum,
     FAMILIENSTAND, LEISTUNGEN, KONTOARTEN, GEGENSTAENDE, FORDERUNGEN, GL_KATEGORIEN, VERSAGUNGSGRUENDE, SEITEN, EIGENSCHAFT,
-    formulare: { antrag, antragJp, rsb, vks, erklaerung, vinso }, VINSO_PLATZ,
+    formulare: { antrag, antragJp, rsb, vks, erklaerung, vinso }, VINSO_PLATZ, mehr1A,
     glaeubigerliste,
     gleicheForderung, findeForderung, alsBrief, ordneBriefe, uebernimmDaten, verjaehrung, namePasst,
   };

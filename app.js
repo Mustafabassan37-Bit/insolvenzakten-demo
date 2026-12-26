@@ -47,7 +47,7 @@ function neueAkte() {
     vermoegen: { vollstaendig: false, kasse: '', konten: [], gegenstaende: [], forderungen: [], grundstuecke: [], sonstiges: [], beteiligungen: '',
       betrieb: { anlagen: '', anlagenBel: '', kfz: '', kfzBel: '', ausstattung: '', ausstattungBel: '', waren: '', warenBel: '' } },
     einkommen: { vollstaendig: false, leistungen: [],
-      arbeit: { taetigkeit: '', firma: '', strasse: '', hausnr: '', plz: '', ort: '', personalnr: '', netto: '', brutto: '', zulagen: '', zusatz: '', weihnachtsgeld: '', urlaubsgeld: '' } },
+      arbeit: { taetigkeit: '', firma: '', strasse: '', hausnr: '', plz: '', ort: '', personalnr: '', netto: '', brutto: '', steuern: '', sozial: '', zulagen: '', zusatz: '', weihnachtsgeld: '', urlaubsgeld: '' } },
     unterhalt: [], unterhaltKeine: false,
     wohnen: { qm: '', zimmer: '', personen: '', kalt: '', heizung: '', neben: '', selbst: '', mitbewohner: '' },
     verpflichtungen: [],
@@ -378,6 +378,11 @@ function pruefe(a) {
   }
   f(a.vermoegen.konten.length, 'Mindestens ein Bankkonto', 'vermoegen');
   return { offen, gesamt, quote: gesamt ? Math.round(100 * (gesamt - offen.length) / gesamt) : 0 };
+}
+// Werte für das PDF: dazu die weiteren Seiten der Anlage 1A, wenn es mehr als 10 Gläubiger gibt
+function pdfWerte(a, fid) {
+  const w = werte(a, fid).alle, mehr = Z.mehr1A(a, S.einst, fid);
+  return mehr ? Object.assign({}, w, { _mehr1A: mehr }) : w;
 }
 function werte(akte, fid) {
   // der Vordruck der Verbraucherinsolvenz braucht dazu den Plan, den Briefkopf der Akte und seine eigene Feldliste (Tabellen)
@@ -840,7 +845,7 @@ function tabEinkommen(a) {
   return karte('Arbeitseinkommen', dokHier(a, 'lohnnachweis') + raster(
     feld('Berufliche Tätigkeit', u + 'taetigkeit', { b: 4 }), feld('Arbeitgeber (Name / Firma)', u + 'firma', { b: 4 }), feld('Personal-Nr.', u + 'personalnr', { b: 4 }),
     feld('Straße', u + 'strasse', { b: 4 }), feld('Hausnr.', u + 'hausnr', { b: 2 }), feld('PLZ', u + 'plz', { b: 2 }), feld('Ort', u + 'ort', { b: 4 }),
-    feld('Netto monatlich', u + 'netto', { typ: 'num', b: 2 }), feld('Brutto monatlich', u + 'brutto', { typ: 'num', b: 2 }), feld('Zulagen mtl.', u + 'zulagen', { typ: 'num', b: 2 }),
+    feld('Netto monatlich', u + 'netto', { typ: 'num', b: 2 }), feld('Brutto monatlich', u + 'brutto', { typ: 'num', b: 2 }), feld('Steuern mtl.', u + 'steuern', { typ: 'num', b: 2 }), feld('Sozialvers. mtl.', u + 'sozial', { typ: 'num', b: 2 }), feld('Zulagen mtl.', u + 'zulagen', { typ: 'num', b: 2 }),
     feld('Zusatzleistungen mtl.', u + 'zusatz', { typ: 'num', b: 2 }), feld('Weihnachtsgeld jährl.', u + 'weihnachtsgeld', { typ: 'num', b: 2 }), feld('Urlaubsgeld jährl.', u + 'urlaubsgeld', { typ: 'num', b: 2 }))) +
   karte('Renten, Sozialleistungen und sonstige Einkünfte', liste('einkommen.leistungen', [
     { k: 'art', label: 'Art', typ: 'select', opt: Z.LEISTUNGEN, ohneLeer: true, fr: '1.6fr' },
@@ -886,7 +891,7 @@ function tabFormulare(a) {
     (istVerbraucher(a) ? `<div class="infobox"><b>Verbraucherinsolvenz:</b> Der amtliche Vordruck (Fassung 1/2021) mit Hauptblatt und den Anlagen 1 bis 7 wird aus der Akte befüllt. Anlage 2 und 2 A unterschreibt die bescheinigende Stelle – bitte dort das Scheitern des Einigungsversuchs von Hand ergänzen.</div>` : '') +
     (a.einordnung && a.einordnung.umgestellt && a.einordnung.umgestellt === a.verfahren ? `<div class="infobox"><b>Art des Antrags automatisch gewählt: ${esc(Z.label(VERFAHREN, a.verfahren))}.</b> ${esc((verfEmpfehlung(a) || {}).text || '')} Die Vordrucke unten gehören dazu. Ändern lässt sich das unter <a href="#/akte/${a.id}/person">Person &amp; Gericht</a>.</div>` : '') +
     (istVerbraucher(a) && anzGl > Z.VINSO_PLATZ.anlage7 ? `<div class="hinweisbox">Der Vordruck fasst im Gläubigerverzeichnis (Anlage 6) ${Z.VINSO_PLATZ.anlage6}, im Plan (Anlage 7) ${Z.VINSO_PLATZ.anlage7} und in der Anlage 7 A ${Z.VINSO_PLATZ.anlage7a} Gläubiger. Diese Akte hat ${anzGl}: Die weiteren stehen in der vollständigen Gläubigerliste, die als eigenes PDF erzeugt wird und beigefügt werden sollte.</div>` : '') +
-    (mehr && !istVerbraucher(a) ? `<div class="hinweisbox">Die Anlage 1A des Vordrucks hat nur 10 Zeilen. Eingetragen werden die ersten 10 von ${anzGl} Gläubigern, die vollständige Gläubigerliste wird als eigenes PDF erzeugt und sollte beigefügt werden.</div>` : '') +
+    (mehr && !istVerbraucher(a) ? `<div class="hinweisbox">Die Anlage 1A des Vordrucks hat 10 Zeilen je Seite. Für die ${anzGl} Gläubiger wird sie im PDF um ${Math.ceil(anzGl / 10) - 1 === 1 ? 'eine weitere Seite' : (Math.ceil(anzGl / 10) - 1) + ' weitere Seiten'} erweitert, alle Gläubiger stehen im Antrag. Die Gläubigerliste gibt es zusätzlich als eigenes PDF.</div>` : '') +
     `<div class="kopf" style="margin:18px 0 12px"><h2 style="margin:0">Vordrucke</h2><span class="frei"></span>
       <button class="knopf" data-act="druck" data-fid="alle">${DRUCK_BILD}Alle Formulare drucken</button>
       <button class="knopf haupt" data-act="alle">Alle Formulare erzeugen und im Aktenordner ablegen</button></div>
@@ -1086,7 +1091,7 @@ async function drucken(knopf, name, holen) {
 function alleDokumente(a) {
   const dokumente = formulareFuer(a).filter((fm) => !fm.fehlt)
     .filter((fm) => !((fm.id === 'rsb' && !a.antrag.rsb) || (['vks', 'erklaerung'].includes(fm.id) && !a.antrag.stundung)))
-    .map((fm, i) => ({ formular: fm.id, werte: werte(a, fm.id).alle, name: `${i + 1}_${FORM_KURZ[fm.id]}` }));
+    .map((fm, i) => ({ formular: fm.id, werte: pdfWerte(a, fm.id), name: `${i + 1}_${FORM_KURZ[fm.id]}` }));
   if (a.glaeubiger.length) dokumente.push({ tabelle: Z.glaeubigerliste(a, S.einst), name: `${dokumente.length + 1}_Glaeubigerliste` });
   // das Anschreiben an das Insolvenzgericht liegt als Deckblatt immer ganz vorn
   dokumente.unshift({ deckblatt: gerichtBrief(a), name: '0_Anschreiben-Gericht' });
@@ -1097,7 +1102,7 @@ const dateiBasis = (a) => ((firmaName(a) || Z.zeile(a.person.name, a.person.vorn
 async function pdfLaden(a, fid) {
   try {
     await jetztSpeichern();
-    const r = await api('POST', `/api/formulare/${fid}/pdf`, { werte: werte(a, fid).alle });
+    const r = await api('POST', `/api/formulare/${fid}/pdf`, { werte: pdfWerte(a, fid) });
     herunterladen(await r.blob(), `${dateiBasis(a)}_${FORM_KURZ[fid]}.pdf`.replace(/[\\/:*?"<>|]/g, '-'));
     toast('PDF erzeugt: ' + FORM_KURZ[fid]);
   } catch (e) { toast('PDF konnte nicht erzeugt werden: ' + e.message, true); }
@@ -1182,7 +1187,7 @@ const aktionen = {
     if (fid === 'glBriefe') return drucken(b, `${dateiBasis(a)}_Erstanschreiben-Glaeubiger.pdf`, async () => (await api('POST', '/api/brief/pdf', { briefe: Z.glListe(a).filter(glMitAnschrift).map((g) => briefFuer(a, g, 'erst')) })).blob());
     if (fid === 'gericht') return drucken(b, `${dateiBasis(a)}_Anschreiben-Gericht.pdf`, async () => (await api('POST', '/api/deckblatt/pdf', gerichtBrief(a))).blob());
     if (fid === 'glListe') return drucken(b, `${dateiBasis(a)}_Glaeubigerliste.pdf`, async () => (await api('POST', '/api/tabelle/pdf', Z.glaeubigerliste(a, S.einst))).blob());
-    return drucken(b, `${dateiBasis(a)}_${FORM_KURZ[fid]}.pdf`, async () => (await api('POST', `/api/formulare/${fid}/pdf`, { werte: werte(a, fid).alle })).blob());
+    return drucken(b, `${dateiBasis(a)}_${FORM_KURZ[fid]}.pdf`, async () => (await api('POST', `/api/formulare/${fid}/pdf`, { werte: pdfWerte(a, fid) })).blob());
   },
   async glListe() {
     try {
@@ -3804,7 +3809,7 @@ const DOK_ARTEN = [
   ['kfzschein', 'Kfz-Schein', 'Zulassungsbescheinigung Teil I', 'Die aufgeklappte Innenseite aufnehmen. Erkannt werden Kennzeichen, Marke, Erstzulassung und Fahrzeug-Identnummer.'],
   ['gewerbeanmeldung', 'Gewerbeanmeldung', '2 Seiten', 'Beide Seiten der Anmeldung aufnehmen. Erkannt werden Betrieb, Betriebsstätte, Tätigkeit und Beginn.'],
   ['gewerbeabmeldung', 'Gewerbeabmeldung', '2 Seiten', 'Beide Seiten der Abmeldung aufnehmen. Erkannt werden Betrieb, Betriebsstätte, Tätigkeit und das Datum der Aufgabe.'],
-  ['lohnnachweis', 'Lohnnachweis', 'Lohn- oder Gehaltsabrechnung', 'Die letzte Abrechnung aufnehmen. Erkannt werden Arbeitgeber, Brutto, Netto und Auszahlungsbetrag.'],
+  ['lohnnachweis', 'Lohnnachweis', 'Lohn- oder Gehaltsabrechnung', 'Die letzte Abrechnung aufnehmen. Erkannt werden Arbeitgeber, Personal-Nr., Brutto, Netto, Steuern und Sozialversicherungsbeiträge.'],
   ['handelsregister', 'Handelsregisterauszug', 'aktueller Abdruck', 'Den Auszug als PDF auswählen oder alle Seiten aufnehmen. Erkannt werden Firma, Sitz, Registergericht und Nummer, Geschäftsanschrift, Geschäftsführer und Unternehmensgegenstand.'],
   ['grundbuch', 'Grundbuchauszug', 'bei Haus, Wohnung, Grundstück', 'Den Auszug als PDF auswählen oder alle Seiten der Reihe nach aufnehmen. Erkannt werden Grundbuchamt, Blatt, Gemarkung, Flurstück, Lage, Eigentumsanteil und die Grundpfandrechte aus Abteilung III.'],
   ['kontoauszug', 'Kontoauszug', 'letzter Auszug', 'Den letzten Kontoauszug als PDF auswählen oder aufnehmen. Erkannt werden Bank, IBAN, Stichtag und Kontostand.'],
@@ -4012,7 +4017,18 @@ function dokErgebnis(a, erg) {
   DOK.wahl.clear();
   speichereAkte(a);
   toast(`Aus „${erg.name}“ eingetragen: ${gewaehlt.length === 1 ? 'eine Angabe' : gewaehlt.length + ' Angaben'}. Bitte kurz vergleichen.`);
+  lohnNein(a, erg);
   return true;
+}
+// Nach dem Lohnnachweis: Gibt es sonst keine Einkünfte, werden die übrigen Einkunftsarten (Anlage 5 G) mit „Nein“ angekreuzt
+function lohnNein(a, erg) {
+  if (erg.art !== 'lohnnachweis' || a.einkommen.vollstaendig) return;
+  setTimeout(() => {
+    if (!confirm('Der Lohn ist eingetragen.\n\nGibt es daneben keine weiteren Einkünfte (Rente, Sozialleistungen, Unterhalt, Miete …)?\n\nOK: Die übrigen Einkunftsarten werden in den Formularen mit „Nein“ angekreuzt.\nAbbrechen: Es kommen noch Einkünfte dazu.')) return;
+    a.einkommen.vollstaendig = true;
+    speichereAkte(a);
+    if (aktuelleAkte() === a) zeichne();
+  }, 400);
 }
 
 async function dokSeitenDazu(dateien) {
@@ -4132,6 +4148,7 @@ Object.assign(aktionen, {
     const gerichtNeu = gerichtFuer(a) && gerichtFuer(a) !== gerichtVorher;
     if (gerichtNeu) gerichtSuchen(a);
     toast(`${gewaehlt.length === 1 ? 'Eine Angabe' : gewaehlt.length + ' Angaben'} aus „${erg.titel}“ in die Akte übernommen.${gerichtNeu ? ' Das zuständige Amtsgericht wird aus der Anschrift ermittelt.' : ''}`);
+    lohnNein(a, erg);
   },
   async dokBeispiel(b) {
     const art = DOK.art;
