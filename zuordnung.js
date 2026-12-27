@@ -157,22 +157,23 @@ const Z = (() => {
   // nummern: Feldliste eines Vordrucks, dessen Felder über ihre Nummer angesprochen werden (vordruck_regel.js)
   function zuordner(x, nummern) {
     x = x || {};
-    const { w, set } = sammler(), karte = feldKarte(x.fm), overlay = !!(x.fm && x.fm.overlay), titelVon = x.titel || {}, schrift = x.schrift || {};
+    const { w, set } = sammler(), karte = feldKarte(x.fm), overlay = !!(x.fm && x.fm.overlay), titelVon = x.titel || {}, schrift = x.schrift || {}, ersatz = x.ersatz || (x.ersatz = {});
     const c = { w, set, zusatz: x.zusatz || [], fehler: x.fehler || [] };
     c.name = (k) => (nummern ? nummern.namen[k - 1] : String(k));
     c.feld = (k, v, titel) => {
       if (k === null || v === undefined || v === null || v === '' || v === false) return;
       const name = c.name(k), typ = nummern ? nummern.typ[k - 1] : (karte.size ? (karte.get(name) || {}).t : '');
       if (!name || (karte.size && !typ) || (typ && (v === true) === (typ === 'T' || typ === 'S'))) { c.fehler.push(`Feld ${k} (${typ || 'fehlt'}): ${v}`); return; }
+      if (typeof v === 'object') { ersatz[name] = v; v = v.t; }          // Text mit einer kurzen Fassung (siehe glGrund)
       w[name] = typ === 'B' ? 'X' : (v === true ? true : String(v));
       if (titel) titelVon[name] = titel;
     };
     c.passt = (k, text, min) => { const f = karte.get(c.name(k)); return !f || schriftFuer(text, f, overlay) >= Math.min(min || LESBAR, f.fs || 10); };
-    const alsText = (v) => (v === true ? 'ja' : (v === undefined || v === null || v === false ? '' : String(v)));
+    const alsText = (v) => (v === true ? 'ja' : (v === undefined || v === null || v === false ? '' : (typeof v === 'object' ? v.t : String(v))));
     // was im Vordruck keinen Platz hat, als Tabelle auf das Zusatzblatt
     const aufZusatz = (titel, rest, spalten, ab) => {
       const kt = spalten.findIndex((s) => s[2] === 'text'), kw = spalten.findIndex((s) => s[2] === 'wert'), gesamt = kw < 0 ? '' : eur(summe(rest, (e) => spalten[kw][1](e, 0)));
-      c.zusatz.push({ titel, kopf: spalten.map((s) => s[0]), rechts: kw >= 0 ? [kw] : [], zeilen: rest.map((e, i) => spalten.map(([, wert]) => alsText(wert(e, ab + i)))),
+      c.zusatz.push({ titel, kopf: spalten.map((s) => s[0]), rechts: spalten.map((s, k) => (k === kw || /\bEUR\b/.test(s[0]) ? k : -1)).filter((k) => k >= 0), zeilen: rest.map((e, i) => spalten.map(([, wert]) => alsText(wert(e, ab + i)))),
         summe: gesamt && kt >= 0 && rest.length > 1 ? spalten.map((s, k) => (k === kt ? 'Summe' : (k === kw ? gesamt : ''))) : null });
     };
     // Tabelle im Vordruck, je Eintrag eine Zeile. Hat der Vordruck weniger Zeilen als die Akte Einträge, fällt nichts weg: Der Rest kommt
@@ -250,21 +251,25 @@ const Z = (() => {
   // Summe einer Liste; leer, wenn bei keinem Eintrag ein Betrag bekannt ist (sonst stünde dort 0,00)
   const summeWenn = (liste, f) => ((liste || []).some((q) => zahl(f(q)) !== null) ? summe(liste, f) : '');
   const unterhaltListe = (a) => (a.unterhaltKeine ? [] : zeilen(a.unterhalt, 'unterhalt'));
-  // eigene Wohnung oder eigenes Haus: Zinsen und Tilgung sind eine regelmäßige Verpflichtung (die „Erklärung über die Verhältnisse“ hat dafür ein eigenes Feld)
+  // Zinsen und Tilgung der eigenen Wohnung gehören zu den Wohnkosten (siehe hausrate) und stehen hier nicht noch einmal
   const verpflichtungen = (a, nurEigene) => {
     const liste = zeilen(a.verpflichtungen), b = a.betrieb || {}, vorweg = [];
     if (nurEigene) return liste;
-    if (a.verfahren !== 'kapital' && a.wohnen.art === 'eigentum' && zahl(a.wohnen.zinsen)) vorweg.push({ art: 'Zinsen und Tilgung für selbst genutztes Wohneigentum', betrag: a.wohnen.zinsen });
     // Miete der Geschäftsräume, solange es sie noch gibt - außer sie ist schon als Verpflichtung eingetragen
     if (a.verfahren !== 'verbraucher' && b.raeume === 'vorhanden' && ['miete', 'pacht'].includes(b.raeumeArt) && zahl(b.miete)
       && !liste.some((q) => /miete|pacht|leasing.*(halle|b(ü|ue)ro)/i.test(q.art) && (a.verfahren === 'kapital' || /gesch(ä|ae)ft|gewerbe|betrieb|laden|werkstatt|lager|halle|b(ü|ue)ro|praxis/i.test(q.art))))
       vorweg.push({ art: (b.raeumeArt === 'pacht' ? 'Pacht' : 'Miete') + ' der Geschäftsräume' + (String(b.vermieter || '').trim() ? ', ' + teile(b.vermieter)[0] : ''), betrag: b.miete });
-    return vorweg.concat(liste);
+    // „außergewöhnliche Belastungen“ fragt der Vordruck in derselben Tabelle ab
+    const text = (q) => String(q.art || '').trim().toLowerCase(), lasten = a.verfahren === 'kapital' ? [] : zeilen(a.besondereLasten).filter((q) => !liste.some((r) => text(r) === text(q)));
+    return vorweg.concat(liste, lasten);
   };
   const taetigkeitVon = (a) => { const p = a.person, ar = a.einkommen.arbeit; return p.taetigAls || (p.erwerbslos && !ar.firma && !zahl(ar.netto) ? '' : ar.taetigkeit); };
   // Angaben zur Arbeitsstelle ohne Betrag (Arbeitgeber, Anschrift, Personalnummer, Tätigkeit)
   const stelleDa = (a) => ['firma', 'strasse', 'hausnr', 'plz', 'ort', 'personalnr'].some((k) => String(a.einkommen.arbeit[k] || '').trim()) || (!a.person.erwerbslos && !!String(a.einkommen.arbeit.taetigkeit || '').trim());
-  const wohnkosten = (a) => (zahl(a.wohnen.kalt) || 0) + (zahl(a.wohnen.heizung) || 0) + (zahl(a.wohnen.neben) || 0);
+  // In der eigenen Wohnung treten Zinsen und Tilgung an die Stelle der Kaltmiete (die Erklärung über die Verhältnisse hat dafür eigene Felder)
+  const hausrate = (a) => (a.verfahren !== 'kapital' && a.wohnen.art === 'eigentum' ? zahl(a.wohnen.zinsen) || 0 : 0), kaltmiete = (a) => (zahl(a.wohnen.kalt) || 0) + hausrate(a);
+  const wohnkosten = (a) => kaltmiete(a) + (zahl(a.wohnen.heizung) || 0) + (zahl(a.wohnen.neben) || 0);
+  const hausHinweis = (a) => (hausrate(a) ? [{ art: `Zinsen und Tilgung für die eigene Wohnung (${eur(hausrate(a))} EUR) sind in den Wohnkosten enthalten` }] : []);
   // regelmäßige Verpflichtungen im Monat: Barunterhalt, eigener Anteil an den Wohnkosten, weitere Zahlungen
   const monatlicheLasten = (a) => summe(unterhaltListe(a), (u) => (u.art === 'bar' ? u.betrag : 0)) + (zahl(a.wohnen.selbst) || wohnkosten(a)) + summe(verpflichtungen(a), (q) => q.betrag);
   // Verbindlichkeiten aus Arbeitsverhältnissen: ausdrücklich beantwortet, sonst aus den Rückständen des Betriebs oder der Entscheidungshilfe
@@ -311,7 +316,8 @@ const Z = (() => {
   // Belastungen: die Gläubiger mit Grundschuld oder Hypothek; was beim Grundstück darüber hinaus als Belastung steht, bekommt eine eigene Zeile
   function belastungen(a) {
     const grund = a.vermoegen.grundstuecke || [], eins = grund.length === 1 ? grund[0] : null, je = grund.map((q, i) => ({ nr: String(i + 1), art: 'Grundpfandrechte', abt: 'III', wer: '', betrag: zahl(q.belastung) || 0, lage: q.lage || '' })).filter((q) => q.betrag);
-    const sg = sicherungen(a).filter((s) => s.an === 'grundstueck').map((s) => ({ nr: eins ? '1' : '', art: s.was + (s.tag ? ' vom ' + s.tag : ''), abt: 'III', lfd: String(s.g.sichNr || '').trim(), wer: s.wer, betrag: s.betrag, lage: eins ? eins.lage || '' : '' }));
+    const sg = sicherungen(a).filter((s) => s.an === 'grundstueck').map((s) => ({ nr: eins ? '1' : '', art: wasMitTag(s), abt: 'III', lfd: String(s.g.sichNr || '').trim(), wer: s.wer, betrag: s.betrag, lage: eins ? eins.lage || '' : '' }))
+      .sort((q, r) => (parseInt(q.lfd, 10) || 999) - (parseInt(r.lfd, 10) || 999));          // in der Reihenfolge der Abteilung III
     if (!sg.length) return je;
     const mehr = Math.round((summe(je, (q) => q.betrag) - summe(sg, (q) => q.betrag)) * 100) / 100;
     return mehr > 1 ? sg.concat({ nr: eins ? '1' : '', art: 'weitere eingetragene Belastungen', abt: 'III', wer: '', betrag: mehr, lage: eins ? eins.lage || '' : '' }) : sg;
@@ -326,7 +332,7 @@ const Z = (() => {
     const bv = a.vermoegen.betrieb || {}, geg = (a.vermoegen.gegenstaende || []).filter((q) => istBetrieblich(a, q)), r = {};
     Object.keys(GRUPPEN).forEach((k) => {
       const posten = geg.filter((q) => GRUPPEN[k].includes(q.art)), einzeln = summe(posten, (q) => q.wert), gesamt = zahl(bv[k]) || 0, offen = gesamt - einzeln > 0.004 ? gesamt - einzeln : 0;
-      r[k] = { posten: offen ? posten.concat({ art: k, bez: (posten.length ? 'übrige ' : '') + SAMMEL[k] + ' (Sammelangabe)', wert: offen, sammel: true }) : posten, wert: gesamt || posten.some((q) => zahl(q.wert) !== null) ? Math.max(einzeln, gesamt) : '', bel: zahl(bv[k + 'Bel']) || 0 };
+      r[k] = { posten: offen ? posten.concat({ art: k, bez: (posten.length ? 'übrige ' : '') + SAMMEL[k] + ' (Sammelangabe)', wert: offen, sammel: true }) : posten, wert: gesamt || posten.some((q) => zahl(q.wert) !== null) ? Math.max(einzeln, gesamt) : '', bel: zahl(bv[k + 'Bel']) || 0, belFest: zahl(bv[k + 'Bel']) !== null };
     });
     const im = geg.filter((q) => q.art === 'immateriell');
     r.immateriell = { posten: im, wert: summeWenn(im, (q) => q.wert), bel: 0 };
@@ -363,10 +369,19 @@ const Z = (() => {
   const hatSicherheit = (g) => sicherheitArten(g).length > 0;
   const sicherungen = (a) => glListe(a).map((g, i) => ({ g, nr: i + 1, arten: sicherheitArten(g), an: sicherheitAn(g), betrag: glSumme(g), was: String(g.sicherheit || '').trim() || label(SICHERHEITEN, g.sichArt),
     tag: datum(g.sichDatum), wer: zeile(g.name, g.strasse, plzOrt(g)) })).filter((s) => s.arten.length);
+  const wasMitTag = (s) => s.was + (s.tag && !s.was.includes(s.tag) ? ' vom ' + s.tag : '');
+  // Zwangssicherungshypothek (§ 867 ZPO): steht beim Grundstück und zugleich bei den Maßnahmen der Zwangsvollstreckung
+  const istZwangshypothek = (s) => s.arten[0] === 'grundpfand' && /zwangs-?\s?(sicherungs)?-?hypothek|hypothek.*(zwang|§\s*867|vollstreck)|(zwang|vollstreck).*hypothek/i.test(s.was);
+  const massnahmen = (sich) => sich.filter((s) => s.arten[0] === 'pfaendung' || istZwangshypothek(s));
   // Summe der Forderungen, für die ein Vermögenswert dieser Art als Sicherheit dient
   const gesichertAn = (a, ...an) => sicherungen(a).filter((s) => an.includes(s.an)).reduce((s, q) => s + q.betrag, 0);
   // Forderungsgrund mit Aktenzeichen; „nahestehende Person“, wo der Vordruck dafür kein Kästchen hat
-  const glGrund = (g, nahe) => zeile(g.grund, g.az && !String(g.grund || '').includes(g.az) ? (/^\s*(st\.?-?\s?nr|kd|kunden|az|vertrag|darlehen|konto|bn|betriebsnr|akt|rechnung|re\b|mandat|vorgang)/i.test(g.az) ? '' : 'Az. ') + g.az : '', nahe && g.nahestehend ? 'nahestehende Person (§ 138 InsO)' : '');
+  // Passt Grund und Aktenzeichen zusammen nicht lesbar in das Feld, nimmt einpassen die kurze Fassung k; das Zeichen steht dann auf dem Zusatzblatt (nr: Nummer des Gläubigers)
+  const AZ_ART = /^\s*(az\b|nr\b|re\b|kd\b|bn\b|kredit|darlehen|vertrag|konto|kunden|rechnung|mandat|vorgang|akt|[a-zäöüß.]+[-\s]?(nr|nummer|zeichen|konto)\b)/i;
+  const glGrund = (g, nahe, nr) => {
+    const az = g.az && !String(g.grund || '').includes(g.az) ? (AZ_ART.test(g.az) ? '' : 'Az. ') + g.az : '', nah = nahe && g.nahestehend ? 'nahestehende Person (§ 138 InsO)' : '', t = zeile(g.grund, az, nah);
+    return az && String(g.grund || '').trim() ? { t, k: zeile(g.grund, nah), az: [nr ? String(nr) : '', g.name || '', g.az] } : t;
+  };
   const nachHoehe = (liste) => liste.slice().sort((q, r) => (zahl(r.haupt) || 0) - (zahl(q.haupt) || 0));
 
   // ---------- Namen und Tage ----------
@@ -404,7 +419,7 @@ const Z = (() => {
   // ============================================================
   const N1A = 12;          // Zeilen der Anlage 1 A
   function anlage1A(F, liste, ab) {
-    liste.forEach((q, i) => { const f = 137 + 5 * i; const t = `Anlage 1 A, Gläubiger Nr. ${ab + i + 1}: `; F(f, String(ab + i + 1)); F(f + 1, glAnschrift(q), t + 'Name und Anschrift'); F(f + 2, glGrund(q, true), t + 'Forderungsgrund'); F(f + 3, eur(glSumme(q))); F(f + 4, hatSicherheit(q)); });
+    liste.forEach((q, i) => { const f = 137 + 5 * i; const t = `Anlage 1 A, Gläubiger Nr. ${ab + i + 1}: `; F(f, String(ab + i + 1)); F(f + 1, glAnschrift(q), t + 'Name und Anschrift'); F(f + 2, glGrund(q, true, ab + i + 1), t + 'Forderungsgrund'); F(f + 3, eur(glSumme(q))); F(f + 4, hatSicherheit(q)); });
   }
   function antrag(a, e, x) {
     a = ohnePapiere(ohneLeere(a));
@@ -444,9 +459,16 @@ const Z = (() => {
     ({ ledig: () => F(40, true), verheiratet: () => { F(41, true); F(39, seit); }, geschieden: () => { F(44, true); F(42, seit); }, getrennt: () => { F(45, true); F(43, seit); },
       lebenspartnerschaft: () => { F(46, true); F(49, seit); }, lpbeendet: () => { F(46, true); F(49, seit ? 'beendet ' + seit : 'beendet'); }, verwitwet: () => { F(47, true); F(48, seit); } }[p.familienstand] || (() => {}))();
     if (uh.length) { F(51, true); F(50, String(uh.length)); } else if (a.unterhaltKeine) F(52, true);
-    const beruf = taetigkeitVon(a);
-    if (beruf) { F(54, true); F(53, beruf); }
-    if (p.selbstAls || p.selbstVon || p.selbstBis) { F(56, true); F(55, p.selbstAls); F(57, datum(p.selbstVon)); F(58, datum(p.selbstBis)); }
+    const beruf = taetigkeitVon(a), selbstDa = !!(p.selbstAls || p.selbstVon || p.selbstBis);
+    // Läuft der Betrieb noch, ist die Selbständigkeit die jetzige Tätigkeit und keine ehemalige
+    if (selbstDa && !p.selbstBis && (b.besteht === 'ja' || (a.einordnung || {}).selbst === 'jetzt' || ins.taetig === 'bin')) {
+      const seitWann = p.selbstVon ? ', seit ' + datum(p.selbstVon) : '', neben = beruf && p.selbstAls && (ar.firma || zahl(ar.netto)) && !beruf.toLowerCase().includes(p.selbstAls.toLowerCase());
+      const was = neben ? `${beruf}; selbständig als ${p.selbstAls}` : (beruf || p.selbstAls || 'selbständig');
+      F(54, true); F(53, c.passt(53, was + seitWann) ? was + seitWann : was, 'Fragebogen I: zurzeit tätig als');
+    } else {
+      if (beruf) { F(54, true); F(53, beruf); }
+      if (selbstDa) { F(56, true); F(55, p.selbstAls); F(57, datum(p.selbstVon)); F(58, datum(p.selbstBis)); }
+    }
     F(59, !!p.erwerbslos);
     if (p.berufErlernt) { F(61, true); F(60, p.berufErlernt); }
     F(62, p.firma || [b.name, b.anschrift].filter(Boolean).join('\n'), 'Fragebogen I: Name und Anschrift der Firma');
@@ -501,7 +523,7 @@ const Z = (() => {
     } else {
       const nr = (q) => String(gl.indexOf(q) + 1), reihe = (ab, breit, n) => Array.from({ length: n }, (_, i) => Array.from({ length: breit }, (__, k) => ab + breit * i + k));
       const wer = ['Name und Anschrift des Gläubigers', (q) => glAnschrift(q), 'text'], wieviel = ['Forderung EUR', (q) => eur(glSumme(q)), 'wert'], kopf = ['Nr.', nr, 'nr'];
-      const lang = [kopf, wer, ['Forderungsgrund', (q) => glGrund(q, true), ''], wieviel], sicher = ['gesichert', (q) => hatSicherheit(q), ''];
+      const lang = [kopf, wer, ['Forderungsgrund', (q) => glGrund(q, true, nr(q)), ''], wieviel], sicher = ['gesichert', (q) => hatSicherheit(q), ''];
       c.reihen('', nachHoehe(gl).slice(0, 6), reihe(199, 5, 6), [...lang, sicher]);
       c.reihen('', nachHoehe(gl.filter(hatSicherheit)).slice(0, 6), reihe(229, 5, 6), [...lang, ['gesichert durch', (q) => q.sicherheit || label(SICHERHEITEN, q.sichArt), '']]);
       c.reihen('Anlage 1 B, III. Forderungen der Finanzverwaltung', gl.filter((q) => q.kategorie === 'finanz'), reihe(259, 4, 3), [kopf, wer, wieviel, sicher], 'Gläubiger');
@@ -514,7 +536,7 @@ const Z = (() => {
     // ----- Seiten 11 und 12: Anlage 2, allgemeine geschaeftliche Angaben
     F(383, b.name, 'Anlage 2: Name der Firma'); F(384, b.anschrift, 'Anlage 2: Anschrift der Firma'); F(385, fi.weitereAnschriften, 'Anlage 2: weitere Geschäftsanschriften'); F(386, b.zweig, 'Anlage 2: Geschäftszweig');
     if (b.mitnutzer || b.mitnutzerTelefon) { F(388, true); const [mn, ma] = teile(b.mitnutzer); F(389, mn); F(390, ma); F(391, b.mitnutzerTelefon); } else if (betriebVoll) F(387, true);
-    const kassen = String(b.krankenkasse || '').split(/[;\n]/).map((t) => t.trim()).filter(Boolean);
+    const kk = String(b.krankenkasse || ''), kassen = kk.split(/[;\n]/.test(kk) || /\d/.test(kk) ? /[;\n]/ : /,/).map((t) => t.trim()).filter(Boolean);
     kassen.slice(0, 4).forEach((t, i) => F(392 + i, i === 3 && kassen.length > 4 ? kassen.slice(3).join('; ') : t));
     F(396, fi.betriebsrat === 'nein');
     if (fi.betriebsrat === 'ja') { F(397, true); const [bn, ba] = teile(fi.betriebsratVorsitz); F(398, bn); F(399, ba); }
@@ -544,7 +566,7 @@ const Z = (() => {
     } else if (vollst) F(426, true);
     const bv = betriebsvermoegen(a), privatKfz = (v.gegenstaende || []).some((q) => GRUPPEN.kfz.includes(q.art) && !istBetrieblich(a, q));
     [['anlagen', 440, gesichertAn(a, 'sache')], ['kfz', 442, privatKfz ? 0 : gesichertAn(a, 'fahrzeug')], ['ausstattung', 444, 0], ['waren', 446, gesichertAn(a, 'waren')]].forEach(([k, nr, gesichert]) => {
-      if (bv[k].posten.length || bv[k].bel) { F(nr, eur(bv[k].wert)); F(nr + 1, eur(bv[k].bel || gesichert)); } else if (vollst && hatBetrieb) { F(nr, '0,00'); F(nr + 1, '0,00'); }
+      if (bv[k].posten.length || bv[k].bel) { F(nr, eur(bv[k].wert)); F(nr + 1, eur(bv[k].belFest ? bv[k].bel : gesichert)); } else if (vollst && hatBetrieb) { F(nr, '0,00'); F(nr + 1, '0,00'); }
     });
     F(450, eur(v.kasse) || (vollst ? '0,00' : ''));
 
@@ -564,13 +586,14 @@ const Z = (() => {
     [[ar.weihnachtsgeld, 'Weihnachtsgeld (Betrag im Jahr)'], [ar.urlaubsgeld, 'Urlaubsgeld (Betrag im Jahr)'], [ar.tantiemen, 'Tantiemen, weitere Dienste (Betrag im Jahr)'], [ar.abfindung, 'Abfindung (einmalig)']].forEach(([w1, t]) => { if (zahl(w1)) jaehrlich.push([t, zahl(w1), 'lohn']); });
     const einkuenfte = (liste, plaetze) => {
       const z = liste.length > 4 ? [...liste.slice(0, 3), ['Weitere Einkünfte (siehe Ergänzungsblatt 4 F)', liste.slice(3).reduce((s, q) => s + q[1], 0), liste.slice(3).some((q) => q[2]) ? 'lohn' : '']] : liste;
-      z.forEach(([t, w1], i) => { F(plaetze[i][0], String(i + 1)); F(plaetze[i][1], t); F(plaetze[i][2], eur(w1)); });
+      const wo = z.length < 3 ? [0, 2] : [0, 1, 2, 3];          // bis zu zwei Einkünfte: jede bekommt ihre eigenen Kästchen „nein / ja“
+      z.forEach(([t, w1], i) => { const p = plaetze[wo[i]]; F(p[0], String(i + 1)); F(p[1], t); F(p[2], eur(w1)); });
       return z;
     };
     const lohnSicher = gesichertAn(a, 'lohn');
     [[einkuenfte(mtl, [[null, 471, 472], [474, 475, 476], [479, 480, 481], [483, 484, 485]]), [473, 478, 477], [482, 487, 486]], [einkuenfte(jaehrlich, [[null, 488, 489], [491, 492, 493], [496, 497, 498], [500, 501, 502]]), [490, 495, 494], [499, 504, 503]]]
       .forEach(([z, ...paare]) => paare.forEach(([nein, ja, betrag], i) => {
-        const teil = z.slice(2 * i, 2 * i + 2);
+        const je = z.length < 3 ? 1 : 2, teil = z.slice(je * i, je * i + je);
         if (!teil.length) return;
         if (lohnSicher && teil.some((q) => q[2] === 'lohn')) { F(ja, true); F(betrag, eur(lohnSicher)); } else if (alleNein) F(nein, true);
       }));
@@ -607,9 +630,10 @@ const Z = (() => {
     c.reihen('Ergänzungsblatt 4 D: Unterhaltsberechtigte Personen', uh, [730, 740, 750, 760, 770].map((n) => [n, n + 1, n + 2, n + 3, n + 5, n + 8, n + 4, n + 6, n + 7, n + 9]),
       [['Nr.', (u, i) => String(i + 1), 'nr'], ['Name, Geburtsdatum, Anschrift', (u) => [u.name, u.geb ? 'geb. ' + datum(u.geb) : '', u.anschrift].filter(Boolean).join('\n'), 'text'], ['Verhältnis', (u) => u.verhaeltnis, ''], ['Naturalunterhalt', (u) => u.art === 'natural', ''], ['Barunterhalt', (u) => u.art === 'bar', ''],
         ['monatlich EUR', (u) => (u.art === 'bar' ? eur(u.betrag) : ''), ''], ['keine Einnahmen', (u) => u.einnahmen === 'nein', ''], ['eigene Einnahmen', (u) => u.einnahmen === 'ja', ''], ['Einnahmen EUR', (u) => (u.einnahmen === 'ja' ? eur(u.einnahmenBetrag) : ''), ''], ['nicht bekannt', (u) => u.einnahmen === 'unbekannt', '']], 'Personen');
-    const nebenkosten = (zahl(wo.heizung) || 0) + (zahl(wo.neben) || 0);
-    F(780, wo.qm); F(781, eur(wo.kalt)); F(782, eur(nebenkosten || '')); F(783, eur(wohnkosten(a) || '')); F(784, eur(wo.selbst)); F(785, eur(wo.mitbewohner));
-    c.reihen('Ergänzungsblatt 4 D: Weitere regelmäßige Zahlungsverpflichtungen', verpflichtungen(a), [[786, 787, 788, 789], [793, 790, 791, 792], [794, 795, 796, 797]],
+    const nebenkosten = (zahl(wo.heizung) || 0) + (zahl(wo.neben) || 0), verpfl = verpflichtungen(a);
+    F(780, wo.qm); F(781, eur(kaltmiete(a) || wo.kalt)); F(782, eur(nebenkosten || '')); F(783, eur(wohnkosten(a) || '')); F(784, eur(wo.selbst)); F(785, eur(wo.mitbewohner));
+    if (hausrate(a) && verpfl.length > 2) c.zusatz.push({ titel: 'Ergänzungsblatt 4 D, 2. Wohnkosten', text: `Eigene Wohnung: In der Spalte „Kaltmiete“ stehen die Zinsen und die Tilgung des Darlehens (${eur(hausrate(a))} EUR im Monat).` });
+    c.reihen('Ergänzungsblatt 4 D: Weitere regelmäßige Zahlungsverpflichtungen', verpfl.length < 3 ? verpfl.concat(hausHinweis(a)) : verpfl, [[786, 787, 788, 789], [793, 790, 791, 792], [794, 795, 796, 797]],
       [['Nr.', (q, i) => String(i + 1), 'nr'], ['Art der Verpflichtung', (q) => q.art + (zahl(q.rest) ? ` (Restschuld ${eur(q.rest)} EUR)` : ''), 'text'], ['monatlich EUR', (q) => eur(q.betrag), 'wert'], ['Mitverpflichtete zahlen EUR', (q) => eur(q.mit), '']], 'Verpflichtungen');
 
     // ----- Seite 20: 4 E, Schenkungen und Veraeusserungen
@@ -674,8 +698,8 @@ const Z = (() => {
     c.reihen('Ergänzungsblatt 4 H, 2. Sicherungsabtretungen', mitArt('abtretung'), [[1058, 1059, 1060, 1061, 1062, 1063, 1064], [1065, 1066, 1067, 1068, 1069, 1070, 1071], [1073, 1074, 1075, 1076, 1072, 1077, 1078], [1079, 1080, 1081, 1082, 1083, 1084, 1085], [1087, 1088, 1086, 1089, 1090, 1091, 1092]],
       [...s5, ['offengelegt', (s) => !!s.g.sichOffen, ''], ['pfändbarer Teil wird abgeführt', (s) => !!s.g.sichAbgefuehrt, '']], 'Abtretungen');
     c.reihen('Ergänzungsblatt 4 H, 3. Freiwillige Verpfändungen', mitArt('verpfaendung'), [1093, 1098, 1103, 1108].map(fuenf), s5, 'Verpfändungen');
-    c.reihen('Ergänzungsblatt 4 H, 4. Zwangsvollstreckungen und Pfändungen', mitArt('pfaendung'), [[1113, 1114, 1115, 1116, 1117], [1118, 1119, 1120, 1121, 1122], [1123, 1124, 1125, 1126, 1127], [1128, 1129, 1130, 1131, 1132], [1133, 1135, 1134, 1136, 1137]], s5, 'Maßnahmen');
-    weitereSicherheiten(c, 'Ergänzungsblatt 4 H', mitArt('sonstige').concat(mitArt('grundpfand').filter((s) => !grund.length || s.an === 'dritte')));          // Grundpfandrechte stehen in 4 B
+    c.reihen('Ergänzungsblatt 4 H, 4. Zwangsvollstreckungen und Pfändungen', massnahmen(sich), [[1113, 1114, 1115, 1116, 1117], [1118, 1119, 1120, 1121, 1122], [1123, 1124, 1125, 1126, 1127], [1128, 1129, 1130, 1131, 1132], [1133, 1135, 1134, 1136, 1137]], s5, 'Maßnahmen');
+    weitereSicherheiten(c, 'Ergänzungsblatt 4 H', mitArt('sonstige').concat(mitArt('grundpfand').filter((s) => (!grund.length || s.an === 'dritte') && !istZwangshypothek(s))));          // Grundpfandrechte stehen in 4 B
 
     // ----- Seiten 29 und 30: 4 I, Forderungen, Versicherungen, Erbfaelle
     const zwei = [['Bezeichnung', (q) => q.bez, 'text'], ['Wert EUR', (q) => eur(q.wert), 'wert']];
@@ -720,7 +744,7 @@ const Z = (() => {
   };
   const N1A_JP = 10;          // Zeilen der Anlage 1 A
   // Spalten der Glaeubigertabellen: Nr., Glaeubiger, Grund, Hauptforderung, Zinsen, Zinsen bis, Kosten, gesicherter Betrag, Summe aller Hauptforderungen dieses Glaeubigers
-  const jpSpalten = (gl) => [['Nr.', (q) => String(gl.indexOf(q) + 1), 'nr'], ['Name und Anschrift des Gläubigers', (q) => glAnschrift(q), 'text'], ['Forderungsgrund', (q) => glGrund(q), ''],
+  const jpSpalten = (gl) => [['Nr.', (q) => String(gl.indexOf(q) + 1), 'nr'], ['Name und Anschrift des Gläubigers', (q) => glAnschrift(q), 'text'], ['Forderungsgrund', (q) => glGrund(q, false, gl.indexOf(q) + 1), ''],
     ['Hauptforderung EUR', (q) => eur(q.haupt), 'wert'], ['Zinsen EUR', (q) => eur(q.zinsen), ''], ['Zinsen berechnet bis', (q) => (zahl(q.zinsen) ? datum(q.zinsenBis) : ''), ''], ['Kosten EUR', (q) => eur(q.kosten), ''],
     ['gesichert EUR', (q) => (hatSicherheit(q) ? eur(glSumme(q)) : ''), ''], ['Summe aller Hauptforderungen des Gläubigers EUR', (q) => eur(summe(gl.filter((r) => r === q || (kurzName(q.name) && kurzName(r.name) === kurzName(q.name))), (r) => r.haupt)), ''],
     ['tituliert', (q) => !!q.tituliert, '']];
@@ -780,7 +804,7 @@ const Z = (() => {
       if (b.mitarbeiter) { kreuz(22); F('27', b.mitarbeiter); }
       if (b.azubis) { kreuz('22a'); F('27a', b.azubis); }
     }
-    if (f.gekuendigt === 'nein') { kreuz(24); kreuz(25); }
+    if (f.gekuendigt === 'nein') kreuz(25);
     if (f.gekuendigt === 'ja') { kreuz(24); kreuz(26); F('29', datum(f.gekuendigtZum)); }
     if (b.sv === 'keine') kreuz(27);
     if (b.sv === 'ja') { kreuz(28); F('30', eur(b.svRueckstand)); F('31', zeile(b.svBei, b.svSeit ? 'seit ' + datum(b.svSeit) : ''), 'Fragebogen 3: rückständige Sozialversicherungsbeiträge'); }
@@ -821,9 +845,10 @@ const Z = (() => {
 
     // ----- Seiten 12 und 13: Anlage 2, ergaenzende betriebliche Angaben
     F('419', f.weitereAnschriften, 'Anlage 2: sonstige Geschäftsanschriften');
-    const ges = f.gesellschafter || [];
-    c.reihen('Anlage 2: persönlich haftende Gesellschafter', ges.length || f.eigenschaft !== 'phg' || !voll(p) ? ges : [{ name: voll(p), anschrift: zeile(p.strasse, plzOrt(p)), anteil: '' }], [420, 423, 426, 429, 432].map(drei),
-      [['Name', (q) => q.name, 'text'], ['Anschrift', (q) => q.anschrift, ''], ['Beteiligung', (q) => q.anteil, '']], 'Gesellschafter');
+    // Persönlich haften nur die Gesellschafter einer Personengesellschaft; die einer GmbH, UG oder AG stehen auf dem Zusatzblatt
+    const ges = f.gesellschafter || [], haftend = f.eigenschaft === 'phg' || /\b(kg|ohg|gbr|partg(mbb)?|kgaa|kommandit\S*|offene handels\S*)\b/i.test(f.name || ''), gesS = [['Name', (q) => q.name, 'text'], ['Anschrift', (q) => q.anschrift, ''], ['Beteiligung', (q) => q.anteil, '']];
+    if (haftend || !ges.length) c.reihen('Anlage 2: persönlich haftende Gesellschafter', ges.length || f.eigenschaft !== 'phg' || !voll(p) ? ges : [{ name: voll(p), anschrift: zeile(p.strasse, plzOrt(p)), anteil: '' }], [420, 423, 426, 429, 432].map(drei), gesS, 'Gesellschafter');
+    else c.zusatz.push({ titel: 'Anlage 2: Gesellschafter (haften nicht persönlich)', kopf: gesS.map((s) => s[0]), rechts: [], zeilen: ges.map((q) => gesS.map(([, wert]) => String(wert(q) || ''))), summe: null });
     F('435', b.krankenkasse, 'Anlage 2: Träger der gesetzlichen Krankenversicherung');
     kreuz(103, f.betriebsrat === 'nein');
     if (f.betriebsrat === 'ja') { kreuz(104); F('435a', f.betriebsratVorsitz, 'Anlage 2: Vorsitz des Betriebsrats'); }
@@ -834,9 +859,10 @@ const Z = (() => {
 
     // ----- Seite 14: Anlage 3, Vermoegensuebersicht (sieben Zeilen: Ja, Wert, Sicherungsrechte nein / Hoehe, Nein)
     const ford = forderungenOhneKunden(a), kunden = aussenstaende(a), auf = auftraege(a), grund = v.grundstuecke || [], konten = v.konten || [], sonst = v.sonstiges || [], ant = anteile(a), bv = betriebsvermoegen(a), im = bv.immateriell.posten;
-    const wert = (liste) => summeWenn(liste, (q) => q.wert), bvBel = ['anlagen', 'kfz', 'ausstattung', 'waren'].reduce((s, k) => s + bv[k].bel, 0), frei = String(v.beteiligungen || '').trim();
+    const wert = (liste) => summeWenn(liste, (q) => q.wert), bvBel = [['anlagen', 'sache'], ['kfz', 'fahrzeug'], ['ausstattung'], ['waren', 'waren']].reduce((s, [k, an]) => s + (bv[k].belFest ? bv[k].bel : (an ? gesichertAn(a, an) : 0)), 0), frei = String(v.beteiligungen || '').trim();
+    if (zahl(v.kasse) && konten.length) c.zusatz.push({ titel: 'Anlage 3, Nr. 1: Kassenbestand', text: `Im Gesamtbetrag ist der Kassenbestand von ${eur(v.kasse)} EUR enthalten.` });
     [[summeWenn([{ stand: v.kasse }, ...konten], (k) => k.stand), gesichertAn(a, 'konto', ...(ant.length || frei ? [] : ['beteiligung'])), !!zahl(v.kasse) || konten.length > 0],
-      [bv.summe, bvBel || gesichertAn(a, 'fahrzeug', 'sache', 'waren'), bv.da],
+      [bv.summe, bvBel, bv.da],
       [summeWenn(auf, (q) => q.betrag), 0, auf.length > 0],
       [summeWenn(kunden, (q) => q.betrag), summe(kunden, (q) => q.abgetreten) || gesichertAn(a, 'forderung'), kunden.length > 0],
       [summeWenn(ant, (q) => zahl(q.kurs) || q.nenn), gesichertAn(a, 'beteiligung'), ant.length > 0 || !!frei],
@@ -899,8 +925,8 @@ const Z = (() => {
     c.reihen('Ergänzungsblatt 4 G, 2. Sicherungsabtretungen', mitArt('abtretung'), [['690', '691', '692', '693', K(151), K(152)], ['694', '695', '696', '697', K(153), K(154)], ['698', '699', '700', '701', K(155), K(156)]],
       [...s4, ['offengelegt', (s) => !!s.g.sichOffen, ''], ['pfändbarer Teil wird abgeführt', (s) => !!s.g.sichAbgefuehrt, '']], 'Abtretungen');
     c.reihen('Ergänzungsblatt 4 G, 3. Freiwillige Verpfändungen', mitArt('verpfaendung'), [702, 706].map(vier), s4, 'Verpfändungen');
-    c.reihen('Ergänzungsblatt 4 G, 4. Zwangsvollstreckungen und Pfändungen', mitArt('pfaendung'), [710, 714, 718].map(vier), s4, 'Maßnahmen');
-    weitereSicherheiten(c, 'Ergänzungsblatt 4 G', mitArt('sonstige').concat(mitArt('grundpfand').filter((s) => !grund.length || s.an === 'dritte')));          // Grundpfandrechte stehen in 4 D
+    c.reihen('Ergänzungsblatt 4 G, 4. Zwangsvollstreckungen und Pfändungen', massnahmen(sich), [710, 714, 718].map(vier), s4, 'Maßnahmen');
+    weitereSicherheiten(c, 'Ergänzungsblatt 4 G', mitArt('sonstige').concat(mitArt('grundpfand').filter((s) => (!grund.length || s.an === 'dritte') && !istZwangshypothek(s))));          // Grundpfandrechte stehen in 4 D
 
     // ----- Seiten 23 und 24: 4 H Verpflichtungen, 4 I Schenkungen und Veraeusserungen
     c.reihen('Ergänzungsblatt 4 H: Regelmäßig wiederkehrende Verpflichtungen', verpflichtungen(a), [722, 725, 728].map(drei),
@@ -984,6 +1010,52 @@ const Z = (() => {
   const EINNAHMEN = [['nichtselbst', 'Nichtselbständige Arbeit (brutto)'], ['selbst', 'Selbständige Arbeit / Gewerbebetrieb'], ['vermietung', 'Vermietung und Verpachtung'], ['kapital', 'Kapitalvermögen'],
     ['kindergeld', 'Kindergeld / Kinderzuschlag'], ['wohngeld', 'Wohngeld'], ['unterhalt', 'Unterhalt'], ['rente', 'Rente / Pension'], ['alg', 'Arbeitslosengeld'], ['alg2', 'Grundsicherungsgeld / Bürgergeld'],
     ['krankengeld', 'Krankengeld'], ['elterngeld', 'Elterngeld'], ['sonstige', 'Andere Einnahmen']];
+  // Der Vordruck verlangt die Belege „in Kopie durchnummeriert“ und hat neben jeder Angabe ein Feld „Beleg Nummer“. Die Liste folgt der Reihenfolge des Vordrucks.
+  // Ein Beleg kann mehrere Angaben nachweisen: Auf der Lohnabrechnung stehen auch die Abzüge und das Weihnachtsgeld.
+  // w: ausgefüllte Felder, da: { Feld des Belegs: liegt bei? } -> [{ key, text, felder, aus: gewöhnlich kein Beleg, nr: 0 = liegt nicht bei }]
+  const NACHWEIS = { nichtselbst: 'Lohn- oder Gehaltsabrechnungen', unterhalt: 'Nachweis über Unterhaltszahlungen', selbst: 'Gewinnermittlung, letzter Steuerbescheid', rente: 'Rentenbescheid', vermietung: 'Mietverträge der vermieteten Objekte',
+    alg: 'Bescheid über Arbeitslosengeld', kapital: 'Bescheinigung über Kapitalerträge', alg2: 'Bescheid über Grundsicherungsgeld oder Bürgergeld mit Berechnungsbogen', kindergeld: 'Nachweis über Kindergeld', krankengeld: 'Bescheid über Krankengeld',
+    wohngeld: 'Wohngeldbescheid', elterngeld: 'Elterngeldbescheid' };
+  function belegListe(w, da) {
+    const l = [], fertig = new Set(), ARTEN = Object.keys(NACHWEIS), EHE = ' (Ehegatte oder Lebenspartner)';
+    const nimm = (text, felder, aus) => l.push({ key: felder[0], text: text.replace(/\n/g, '; ').replace(/: siehe Zusatzblatt$/, ' laut Zusatzblatt'), felder, aus: !!aus });
+    const einnahme = (k, e, andere, abzug, wer, vorn) => {
+      if (!w[`${e}_${k}_ja`] || fertig.has(e + k)) return;
+      const felder = [...vorn, `${e}_${k}_beleg`];
+      if (k === 'nichtselbst') {
+        ['steuern', 'sv'].forEach((q) => { if (w[`${abzug}_${q}_betrag`]) felder.push(`${abzug}_${q}_beleg`); });
+        [1, 2].forEach((i) => { if (/^(Weihnachtsgeld|Urlaubsgeld|Tantiemen|Abfindung)/.test(w[`${andere}_text${i}`] || '')) { felder.push(`${andere}_beleg${i}`); fertig.add(andere + i); } });
+      }
+      fertig.add(e + k); nimm(NACHWEIS[k] + wer, felder);
+    };
+    const uebrige = (e, wer) => [1, 2].forEach((i) => {
+      const t = w[`${e}_text${i}`];
+      if (t && !fertig.has(e + i)) nimm(`Nachweis über andere Einnahmen${wer}: ${t.replace(/^monatlich: /, '').replace(/\s*[\d.]+,\d\d EUR/g, '').split('; ').map((q) => q.split(',')[0].trim()).join(', ')}`, [`${e}_beleg${i}`]);
+    });
+    if (w.b1_ja) nimm('Zusage der Kostenübernahme', ['b1_beleg']);
+    if (w.b2_ja) nimm('Schreiben der Rechtsschutzversicherung oder des Vereins', ['b2_beleg']);
+    const ehe = ARTEN.find((k) => w[`e3_${k}_ja`]);          // die Verhältnisse des Ehegatten gehen dann aus E 3 hervor
+    if (w.c_ja && !ehe) nimm('Erklärung über die Verhältnisse der unterhaltspflichtigen Person', ['c_beleg']);
+    [1, 2, 3, 4, 5].forEach((i) => {
+      const zahlt = w[`d${i}_betrag`], hat = w[`d${i}_ein_ja`], wer = ': ' + String(w[`d${i}_name`] || '').split(', ').slice(0, 2).join(', '), feld = `d${i}_beleg`;
+      if (hat && !zahlt && ehe && !fertig.has('e3' + ehe) && /^(ehe|lebenspartner)/i.test(w[`d${i}_verh`] || '')) einnahme(ehe, 'e3', 'e4', 'f2', wer, [feld]);
+      else if (zahlt || hat) nimm('Nachweis über ' + [zahlt && 'Unterhaltszahlungen', hat && 'Einnahmen'].filter(Boolean).join(' und ') + wer, [feld]);
+    });
+    ARTEN.forEach((k) => einnahme(k, 'e1', 'e2', 'f1', '', [])); uebrige('e2', '');
+    ARTEN.forEach((k) => einnahme(k, 'e3', 'e4', 'f2', EHE, [])); uebrige('e4', ' des Ehegatten oder Lebenspartners');
+    [['f1', ''], ['f2', EHE]].forEach(([f, wer]) => [['versicherung', 'Versicherungsschein, Beitragsrechnung'], ['fahrt', 'Nachweis der Fahrtkosten'], ['werbung', 'Nachweis der Werbungskosten']].forEach(([k, t]) => {
+      if (w[`${f}_${k}`] || w[`${f}_${k}_betrag`]) nimm(t + (w[`${f}_${k}`] ? ': ' + w[`${f}_${k}`] : '') + wer, [`${f}_${k}_beleg`]);
+    }));
+    [['konten', 'Kontoauszüge'], ['grund', 'Grundbuchauszug, Nachweis des Verkehrswerts'], ['kfz', 'Zulassungsbescheinigung (Fahrzeugschein)'], ['bargeld', 'Nachweis zu Bargeld und Wertgegenständen', true], ['lv', 'Versicherungsschein, Mitteilung über den Rückkaufswert'],
+      ['sonst', 'Nachweise zu den sonstigen Vermögenswerten']].forEach(([k, t, aus]) => { if (w[`g_${k}_ja`]) nimm(t, [`g_${k}_beleg`], aus); });
+    if (w.h4_ja) nimm('Mietvertrag, letzte Nebenkosten- und Heizkostenabrechnung', ['h4_beleg', 'h1_beleg']);
+    if (w.h5_ja) nimm('Abrechnung über Hausgeld, Heizung und Nebenkosten der eigenen Wohnung', ['h5_beleg', 'h1_beleg']);
+    [['h6_1', 'Darlehensvertrag, Stand der Restschuld'], ['h6_2', 'Darlehensvertrag, Stand der Restschuld'], ['i1', 'Vertrag, Zahlungsnachweis'], ['i2', 'Vertrag, Zahlungsnachweis'], ['i3', 'Vertrag, Zahlungsnachweis'], ['j1', 'Nachweis der Belastung'], ['j2', 'Nachweis der Belastung']]
+      .forEach(([k, t]) => { if (w[k + '_text']) nimm(`${t}: ${w[k + '_text']}`, [k + '_beleg']); });
+    let n = 0;
+    l.forEach((q) => { q.nr = (da || {})[q.key] ?? !q.aus ? ++n : 0; });
+    return l;
+  }
   function erklaerung(a, e, x) {
     a = ohneLeere(a);
     const c = zuordner(x), F = c.feld, p = a.person, g = a.gericht, v = a.vermoegen, ek = a.einkommen, ar = ek.arbeit, wo = a.wohnen, eh = a.ehegatte, s = a.stundung;
@@ -1085,7 +1157,11 @@ const Z = (() => {
     c.reihen('I. Sonstige Zahlungsverpflichtungen', verpflichtungen(a, true), [1, 2, 3].map((i) => [`i${i}_text`, `i${i}_rest`, `i${i}_belastung`, `i${i}_selbst`]),
       [['Art der Verpflichtung', (q) => q.art, 'text'], ['Restschuld EUR', (q) => eur(q.rest), ''], ['monatlich EUR', (q) => eur(q.betrag), 'wert'], ['davon zahle ich EUR', (q) => (zahl(q.betrag) === null ? '' : eur((zahl(q.betrag) || 0) - (zahl(q.mit) || 0))), '']], 'Verpflichtungen');
     c.reihen('J. Besondere Belastungen', a.besondereLasten || [], [1, 2].map((i) => [`j${i}_text`, `j${i}_selbst`]), [['Art der Belastung', (q) => q.art, 'text'], ['monatlich EUR', (q) => eur(q.betrag), 'wert']], 'Belastungen');
-    F('k_belege', s.belege); F('k_ort_datum', ortDatum(a));
+    // Belege durchnummerieren: die Nummer neben jede Angabe, die der Beleg nachweist, ihre Anzahl unter K und das Verzeichnis auf das Zusatzblatt
+    const belege = s.belegeNr ? belegListe(c.w, s.belegDa).filter((q) => q.nr) : [];
+    belege.forEach((q) => q.felder.forEach((k) => F(k, String(q.nr))));
+    if (belege.length) c.zusatz.push({ titel: 'Verzeichnis der beigefügten Belege', kopf: ['Beleg Nr.', 'Unterlage'], rechts: [], zeilen: belege.map((q) => [String(q.nr), q.text]), summe: null });
+    F('k_belege', belege.length ? String(belege.length) : s.belege); F('k_ort_datum', ortDatum(a));
     return c.w;
   }
 
@@ -1103,11 +1179,11 @@ const Z = (() => {
     const sp = spalten.map(([text, , typ]) => spalteVon(fm, seiten, text, typ));
     zeilen.forEach((z, i) => spalten.forEach(([text, wertVon], k) => { if (sp[k][i] !== undefined) c.feld(sp[k][i], wertVon(z, ab + i), /^Name\/Kurz/.test(text) ? '-' : `${titel}, Nr. ${ab + i + 1}: ${text}`); }));
   }
-  const glKurz = (q) => zeile(q.name, q.ort);
+  const glKurz = (q) => (q.name && q.ort ? { t: zeile(q.name, q.ort), k: String(q.name), az: [''] } : zeile(q.name, q.ort));          // passt der Ort nicht lesbar dazu, genügt der Name
   const FORDERUNG7 = [['Hauptforderung in Euro', (q) => eur(q.haupt)], ['Zinsen, Höhe in Euro', (q) => eur(q.zinsen)], ['Zinsen, berechnet zum (Datum)', (q) => (zahl(q.zinsen) ? datum(q.zinsenBis) : '')], ['Kosten in Euro', (q) => eur(q.kosten)]];
   // Anlage 6: Glaeubiger- und Forderungsverzeichnis
-  const anlage6 = (c, fm, seiten, zeilen, ab) => tabelle(c, fm, seiten, 'Anlage 6', [['lfd. Nr. des Gläubigers im SB-Plan AT', (q, i) => String(i + 1)], ['Name/Kurzbeschreibung des Gläubigers', glKurz], ...FORDERUNG7,
-    ['Forderungsgrund', (q) => glGrund(q)], ['Summe aller Forderungen des Gläubigers in Euro', (q) => eur(glSumme(q))], ['Nahestehende Person', (q) => !!q.nahestehend, 'C'], ['Forderung tituliert', (q) => !!q.tituliert, 'C']], zeilen, ab);
+  const anlage6 = (c, fm, seiten, zeilen, ab, mitAz) => tabelle(c, fm, seiten, 'Anlage 6', [['lfd. Nr. des Gläubigers im SB-Plan AT', (q, i) => String(i + 1)], ['Name/Kurzbeschreibung des Gläubigers', glKurz], ...FORDERUNG7,
+    ['Forderungsgrund', (q, i) => glGrund(q, false, mitAz ? i + 1 : 0)], ['Summe aller Forderungen des Gläubigers in Euro', (q) => eur(glSumme(q))], ['Nahestehende Person', (q) => !!q.nahestehend, 'C'], ['Forderung tituliert', (q) => !!q.tituliert, 'C']], zeilen, ab);
   // Anlage 7: Schuldenbereinigungsplan, Allgemeiner Teil. Je Glaeubiger zwei Spalten: links der Glaeubiger, rechts sein Vertreter
   function anlage7(c, fm, seiten, zeilen, ab, gesamt) {
     const links = (text) => spalteVon(fm, seiten, text, 'T', undefined, 200), rechts = (text) => spalteVon(fm, seiten, text, 'T', 200), nur26 = seiten.length === 1;
@@ -1139,7 +1215,7 @@ const Z = (() => {
     const satz = { unberuehrt: 'Diese Sicherheiten werden durch den Schuldenbereinigungsplan nicht berührt. Zahlungen aus ihrer Verwertung werden auf die gesicherte Forderung angerechnet.',
       ruhen: 'Diese Sicherheiten ruhen während der Laufzeit des Plans; die Gläubiger machen sie nicht geltend, solange die Zahlungen des Plans geleistet werden. Mit vollständiger Erfüllung des Plans erlöschen sie.',
       frei: 'Die Gläubiger geben diese Sicherheiten mit Annahme des Plans frei.' }[pl.sicherheiten || 'unberuehrt'];
-    return [sich.length ? 'Sicherheiten der Gläubiger:\n' + sich.map((s) => `Gläubiger Nr. ${s.nr} (${s.g.name}): ${s.was}${s.tag ? ' vom ' + s.tag : ''}`).join('\n') + '\n\n' + satz
+    return [sich.length ? 'Sicherheiten der Gläubiger:\n' + sich.map((s) => `Gläubiger Nr. ${s.nr} (${s.g.name}): ${wasMitTag(s)}`).join('\n') + '\n\n' + satz
       : 'Sicherheiten der Gläubiger (Sicherungsabtretungen, Bürgschaften, Pfandrechte) sind nicht bekannt.', eigen || 'Weitere ergänzende Regelungen werden nicht getroffen.'].join('\n\n');
   }
   // Der Plan in einem Satz, für das Feld „biete ich die folgende Regelung an“
@@ -1339,15 +1415,15 @@ const Z = (() => {
     c.reihen('Ergänzungsblatt 5 H, 2. Sicherungsabtretungen', mitArt('abtretung'), [[null, 352, 138, 353, 354, 355], [1299, 1255, 139, 1256, 1257, 1258], [1300, 1259, 140, 1260, 1261, 1262]].map(([n, t, k, d, wer, b]) => [n === null ? null : 'Textfeld ' + n, 'Textfeld ' + t, 'Textfeld ' + d, 'Textfeld ' + wer, 'Textfeld ' + b, 'Kontrollkästchen ' + k, `Kontrollkästchen ${k}a`]),
       [...sichS('2'), ['offengelegt', (s) => !!s.g.sichOffen, ''], ['pfändbarer Teil wird abgeführt', (s) => !!s.g.sichAbgefuehrt, '']], 'Abtretungen');
     c.spalten('Ergänzungsblatt 5 H, 3. Freiwillige Verpfändungen', TF(1301, 356, 357, 358, 359), mitArt('verpfaendung'), sichS('3'), 'Verpfändungen');
-    c.spalten('Ergänzungsblatt 5 H, 4. Zwangsvollstreckungen und Pfändungen', TF(1302, 360, 361, 362, 363), mitArt('pfaendung'), sichS('4'), 'Maßnahmen');
-    weitereSicherheiten(c, 'Ergänzungsblatt 5 H', mitArt('sonstige').concat(mitArt('grundpfand').filter((s) => !land.length || s.an === 'dritte')));          // Grundpfandrechte stehen in 5 D
+    c.spalten('Ergänzungsblatt 5 H, 4. Zwangsvollstreckungen und Pfändungen', TF(1302, 360, 361, 362, 363), massnahmen(sich), sichS('4'), 'Maßnahmen');
+    weitereSicherheiten(c, 'Ergänzungsblatt 5 H', mitArt('sonstige').concat(mitArt('grundpfand').filter((s) => (!land.length || s.an === 'dritte') && !istZwangshypothek(s))));          // Grundpfandrechte stehen in 5 D
 
     // ----- 5 J: Unterhalt, Wohnkosten, weitere Verpflichtungen
     c.reihen('Ergänzungsblatt 5 J, 1. Unterhaltsberechtigte Personen', uh, [0, 1, 2, 3, 4].map((i) => [`Textfeld ${365 + 4 * i}`, `Textfeld ${366 + 4 * i}`, `Kontrollkästchen ${141 + 2 * i}#1`, `Kontrollkästchen ${141 + 2 * i}#2`, `Textfeld ${367 + 4 * i}`, `Kontrollkästchen ${142 + 2 * i}#1`, `Kontrollkästchen ${142 + 2 * i}#2`, `Textfeld ${368 + 4 * i}`, `Kontrollkästchen ${142 + 2 * i}#3`]),
       [['Name, Geburtsdatum, Anschrift', (u) => [u.name, u.geb ? 'geb. ' + datum(u.geb) : '', u.anschrift].filter(Boolean).join('\n'), 'text'], ['Verhältnis', (u) => u.verhaeltnis, ''], ['Naturalunterhalt', (u) => u.art === 'natural', ''], ['Barunterhalt', (u) => u.art === 'bar', ''], ['monatlich EUR', (u) => (u.art === 'bar' ? eur(u.betrag) : ''), ''],
         ['keine Einnahmen', (u) => u.einnahmen === 'nein', ''], ['eigene Einnahmen', (u) => u.einnahmen === 'ja', ''], ['Einnahmen EUR', (u) => (u.einnahmen === 'ja' ? eur(u.einnahmenBetrag) : ''), ''], ['nicht bekannt', (u) => u.einnahmen === 'unbekannt', '']], 'Personen');
-    T(385, wo.qm); T(386, eur(wo.kalt)); T(387, eur((zahl(wo.heizung) || 0) + (zahl(wo.neben) || 0) || '')); T(388, eur(wohnkosten(a) || '')); T(389, eur(wo.selbst)); T(390, eur(wo.mitbewohner));
-    c.spalten('Ergänzungsblatt 5 J, 3. Weitere regelmäßige Zahlungsverpflichtungen', TF(391, 392, 393), verpfl, [['Art der Verpflichtung', (q) => q.art + (zahl(q.rest) ? ` (Restschuld ${eur(q.rest)} EUR)` : ''), 'text'], ['monatlich EUR', (q) => eur(q.betrag), 'wert'], ['Mitverpflichtete zahlen EUR', (q) => eur(q.mit), '']], 'Verpflichtungen');
+    T(385, wo.qm); T(386, eur(kaltmiete(a) || wo.kalt)); T(387, eur((zahl(wo.heizung) || 0) + (zahl(wo.neben) || 0) || '')); T(388, eur(wohnkosten(a) || '')); T(389, eur(wo.selbst)); T(390, eur(wo.mitbewohner));
+    c.spalten('Ergänzungsblatt 5 J, 3. Weitere regelmäßige Zahlungsverpflichtungen', TF(391, 392, 393), verpfl.concat(hausHinweis(a)), [['Art der Verpflichtung', (q) => q.art + (zahl(q.rest) ? ` (Restschuld ${eur(q.rest)} EUR)` : ''), 'text'], ['monatlich EUR', (q) => eur(q.betrag), 'wert'], ['Mitverpflichtete zahlen EUR', (q) => eur(q.mit), '']], 'Verpflichtungen');
 
     // ----- 5 K: Schenkungen und Veraeusserungen
     if (sch.length) { K(151); c.spalten('Ergänzungsblatt 5 K, 1. Schenkungen', TF(1303, 395, 396, 397, 398), sch, [['Nr.', (q, i) => `1.${i + 1}`, 'nr'], ['Empfänger', (q) => q.empfaenger, 'text'], ['Datum', (q) => datum(q.datum), ''], ['Gegenstand', (q) => q.gegenstand, ''], ['Wert EUR', (q) => eur(q.wert), 'wert']], 'Schenkungen'); }
@@ -1362,7 +1438,7 @@ const Z = (() => {
     }
 
     // ----- Anlage 6: Glaeubiger- und Forderungsverzeichnis; Anlage 7: Schuldenbereinigungsplan (weitere Glaeubiger: siehe mehrSeiten)
-    anlage6(c, fm, [23, 24], gl.slice(0, VINSO_PLATZ.anlage6), 0);
+    anlage6(c, fm, [23, 24], gl.slice(0, VINSO_PLATZ.anlage6), 0, !planArt);          // mit Plan steht das Geschäftszeichen in Anlage 7
     T(635, name); T(636, p.strasse); T(637, plzOrt(p)); if (vertreten) T(638, zeile(kz.berater, kz.name), 'Anlage 7: Verfahrensbevollmächtigte');
     T(1231, tag); T(1232, planRegelungen(a), 'Anlage 7 B: Ergänzende Regelungen');
     if (String((a.plan || {}).erlaeuterung || '').trim()) { T(1234, tag); T(1235, a.plan.erlaeuterung, 'Anlage 7 C: Erläuterungen'); }
@@ -1394,7 +1470,7 @@ const Z = (() => {
         : zeile(voll(a.person), a.person.geburtsdatum ? 'geb. ' + datum(a.person.geburtsdatum) : '', a.person.strasse, plzOrt(a.person)),
         zeile(a.az ? 'Aktenzeichen ' + a.az : '', 'Stand ' + datum(a.antrag.datum || heuteIso()))],
       kopf: ['Nr.', 'Gläubiger, Anschrift', 'Aktenzeichen des Gläubigers', 'Forderungsgrund', 'Hauptforderung EUR', 'Zinsen EUR', 'Kosten EUR', 'Gesamt EUR', 'Titel', 'Sicherheit'],
-      breiten: [3, 19, 10, 13, 9, 7, 7, 9, 4, 12],
+      breiten: [3, 17, 10, 13, 9, 9, 7, 9, 4, 12],
       rechts: [4, 5, 6, 7],
       zeilen: gl.map((g, i) => [i + 1, glAnschrift(g, true), g.az || '', g.grund || '', eur(g.haupt), eur(g.zinsen) + (zahl(g.zinsen) && g.zinsenBis ? '\nbis ' + datum(g.zinsenBis) : ''), eur(g.kosten), eur(glSumme(g)), g.tituliert ? 'ja' : '', g.sicherheit || (g.sichArt ? label(SICHERHEITEN, g.sichArt) : '')]),
       summe: ['', `Summe (${gl.length} Gläubiger)`, '', '', eur(summe(gl, (g) => g.haupt)), eur(summe(gl, (g) => g.zinsen)), eur(summe(gl, (g) => g.kosten)), eur(glGesamt(a)), '', ''],
@@ -1488,20 +1564,28 @@ const Z = (() => {
   // Eintraege mit dem Titel „-“ sind Kurzbezeichnungen, sie werden nur gekuerzt (die volle Angabe steht an anderer Stelle des Vordrucks).
   // ============================================================
   function einpassen(fid, fm, w, x) {
-    const kurz = Object.assign({}, w);
+    const kurz = Object.assign({}, w), ersatz = x.ersatz || {}, zeichen = [];
     if (!fm || !fm.felder) return kurz;
     const kopf = KOPF[fid] || new Set(), seiten = SEITEN[fid] || [];
     fm.felder.forEach((f) => {
       const t = w[f.n];
       if (f.t !== 'T' || typeof t !== 'string' || t.length < 20 || kopf.has(f.n) || kurz[f.n] !== t) return;
-      const fs = f.fs || 10, titel = x.titel[f.n];
-      if (schriftFuer(t, f, fm.overlay) >= Math.min(6, fs - 1)) return;
-      const ende = titel === '-' ? ' …' : ' … siehe Zusatzblatt', worte = t.split(/(?<=\s)/), passt = (s) => schriftFuer(s, f, fm.overlay) >= Math.min(LESBAR, fs), rumpf = (n) => worte.slice(0, n).join('').replace(/[\s,;:–-]+$/, '');
+      const fs = f.fs || 10, titel = x.titel[f.n], groesse = (s) => schriftFuer(s, f, fm.overlay), e = ersatz[f.n] && ersatz[f.n].t === t ? ersatz[f.n] : null;
+      if (groesse(t) >= Math.min(e ? 7 : 6, fs - 1)) return;
+      if (e && groesse(e.k) >= Math.min(6, fs - 1)) { kurz[f.n] = e.k; if (e.az[0]) zeichen.push(e.az); return; }          // ohne Aktenzeichen passt es
+      const ganz = e ? e.k : t, ende = titel === '-' ? ' …' : ' … siehe Zusatzblatt', worte = ganz.split(/(?<=\s)/), passt = (s) => groesse(s) >= Math.min(LESBAR, fs), rumpf = (n) => worte.slice(0, n).join('').replace(/[\s,;:–-]+$/, '');
       let von = 0, bis = worte.length;
       while (von < bis) { const n = (von + bis + 1) >> 1; if (passt(rumpf(n) + ende)) von = n; else bis = n - 1; }
-      kurz[f.n] = von ? rumpf(von) + ende : (titel === '-' ? t.slice(0, Math.max(8, Math.floor(t.length / 2))) + '…' : 'siehe Zusatzblatt');
-      if (titel !== '-') x.zusatz.push({ titel: titel || [seiten[f.p - 1], f.l].filter(Boolean).join(' – '), text: t });
+      kurz[f.n] = von ? rumpf(von) + ende : (titel === '-' ? ganz.slice(0, Math.max(8, Math.floor(ganz.length / 2))) + '…' : 'siehe Zusatzblatt');
+      if (titel === '-') return;
+      // mehrere Zeilen derselben Tabelle stehen unter einer Überschrift
+      const kopfzeile = titel || [seiten[f.p - 1], f.l].filter(Boolean).join(' – '), m = /^(.*) \(Zeile (\d+)\)$/.exec(kopfzeile), da = m && x.zusatz.find((q) => q.titel === m[1] && typeof q.text === 'string');
+      if (da) da.text += `\nZeile ${m[2]}: ${t}`; else x.zusatz.push(m ? { titel: m[1], text: `Zeile ${m[2]}: ${t}` } : { titel: kopfzeile, text: t });
     });
+    if (zeichen.length) {          // je Gläubiger eine Zeile, auch wenn er in mehreren Tabellen steht
+      const titel = 'Aktenzeichen der Gläubiger (zum Gläubigerverzeichnis)', da = x.zusatz.find((q) => q.titel === titel), zeilen = [...new Map(((da && da.zeilen) || []).concat(zeichen).map((q) => [q[0], q])).values()].sort((q, r) => q[0] - r[0]);
+      if (da) da.zeilen = zeilen; else x.zusatz.push({ titel, kopf: ['Nr.', 'Gläubiger', 'Aktenzeichen'], rechts: [], zeilen, summe: null });
+    }
     return kurz;
   }
   // Das Zusatzblatt wird auf dem Hauptblatt genannt: unter „Sonstige“ Anlagen oder „weiter werden folgende Unterlagen überreicht“.
@@ -1522,13 +1606,13 @@ const Z = (() => {
   function mehrSeiten(a, e, fid, fm, x) {
     const gl = glListe(a), r = [], folge = (anker, ab, je, liste, bau, nummern) => {
       const seiten = [];
-      for (let k = ab; k < liste.length; k += je) { const y = Object.assign({}, x, { fm, titel: {}, schrift: {} }), c = zuordner(y, nummern); bau(c, liste.slice(k, k + je), k); seiten.push(einpassen(fid, fm, c.w, y)); }
+      for (let k = ab; k < liste.length; k += je) { const y = Object.assign({}, x, { fm, titel: {}, schrift: {}, ersatz: {} }), c = zuordner(y, nummern); bau(c, liste.slice(k, k + je), k); seiten.push(einpassen(fid, fm, c.w, y)); }
       if (seiten.length) r.push({ anker, seiten });
     };
     if (fid === 'antrag' && a.antrag.verzeichnis !== '1B') folge(REGEL_FELDER.namen[136], N1A, N1A, gl, (c, block, k) => { anlage1A(c.feld, block, k); c.feld(197, ortDatum(a)); }, REGEL_FELDER);
     if (fid === 'antragJp' && a.antrag.verzeichnis !== '1B') folge('42', N1A_JP, N1A_JP, gl, (c, block, k) => { anlage1AJp(c.feld, gl, k); jpKopf(a, c.feld); });
     if (fid === 'vinso') {
-      folge('Textfeld 535', VINSO_PLATZ.anlage6, 12, gl, (c, block, k) => { anlage6(c, fm, [24], block, k); c.feld('Textfeld 633', ortDatum(a)); });
+      folge('Textfeld 535', VINSO_PLATZ.anlage6, 12, gl, (c, block, k) => { anlage6(c, fm, [24], block, k, !(x.plan && x.plan.zeilen.length)); c.feld('Textfeld 633', ortDatum(a)); });
       if (x.plan && x.plan.zeilen.length) {
         folge('Textfeld 676', VINSO_PLATZ.anlage7, 6, gl, (c, block, k) => anlage7(c, fm, [26], block, k, glGesamt(a)));
         folge(x.plan.art === 'null' ? 'Textfeld 1060' : 'Textfeld 815', VINSO_PLATZ.anlage7a, 17, x.plan.zeilen, (c, block, k) => anlage7a(c, fm, [x.plan.art === 'null' ? 30 : 28], x.plan, block, k));
@@ -1709,6 +1793,6 @@ const Z = (() => {
     eigenschaftVon, vertretung, FAMILIENSTAND, LEISTUNGEN, KONTOARTEN, GEGENSTAENDE, FORDERUNGEN, GL_KATEGORIEN, VERSAGUNGSGRUENDE, SEITEN, EIGENSCHAFT, SICHERHEITEN, SICHER_AN, STELLEN, NAHESTEHEND, EINNAHMEN, PLAN_SICHERHEITEN,
     formulare: { antrag, antragJp, rsb, vks, erklaerung, vinso }, VINSO_PLATZ, N1A, N1A_JP, BLAETTER, blattwahl, einpassen, nenneZusatzblatt, mehrSeiten, migriere, FASSUNG,
     glaeubigerliste, hatSicherheit, sicherungen, sicherheitArten, sicherheitAn, betriebsvermoegen, belastungen, einigungStand, PLAN_FRIST, tagImMonat, personTeile, planRegelungen, unterhaltListe, wohnkosten, monatlicheLasten,
-    gleicheForderung, findeForderung, alsBrief, ordneBriefe, uebernimmDaten, verjaehrung, namePasst,
+    gleicheForderung, findeForderung, alsBrief, ordneBriefe, uebernimmDaten, verjaehrung, namePasst, belege: (a) => belegListe(erklaerung(Object.assign({}, a, { stundung: Object.assign({}, a.stundung, { belegeNr: false }) }), {}, {}), a.stundung.belegDa),
   };
 })();

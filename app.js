@@ -29,7 +29,7 @@ function neueAkte() {
       eheSchulden: '', eheSchuldenNr: '', umstaende: '', einnahmen: [], vollstaendig: false, steuern: '', sozial: '', versicherungText: '', versicherungBetrag: '', fahrtText: '', fahrtBetrag: '', werbungText: '', werbungBetrag: '' },
     antrag: { ort: st.ort || '', datum: '', rsb: true, abtretung: true, stundung: true, bevollmaechtigt: '', vollmacht: '', unterlagen: '', verzeichnis: '1A', leereBlaetter: false },
     rsbFrueher: { gestellt: '', gestelltAngaben: '', ergebnis: '', ergebnisAngaben: '', versagungsgrund: '' },
-    stundung: { dritte: '', dritteBetrag: '', versicherung: '', versicherungText: '', unterhaltAnspruch: '', unterhaltAnspruchText: '', belege: '', vertreter: '' },
+    stundung: { dritte: '', dritteBetrag: '', versicherung: '', versicherungText: '', unterhaltAnspruch: '', unterhaltAnspruchText: '', belege: '', belegeNr: false, belegDa: {}, vertreter: '' },
     insolvenz: { grund: '', ursachen: '', taetig: '', bereich: '', anwalt: false, anwaltName: '', anwaltAnschrift: '', steuerberater: false, arbeitsverbindlichkeiten: '', arbeitsBetrag: '' },
     betrieb: { name: '', anschrift: '', zweig: '', hr: '', hrGericht: '', hrNr: '', alter: '', besteht: '', mitarbeiter: '', azubis: '', keineMitarbeiterSeit: '',
       sv: '', svRueckstand: '', svBei: '', svSeit: '', lohn: '', lohnRueckstand: '', lohnFuer: '', lohnSeit: '', raeume: '', raeumeSeit: '', raeumeArt: '', miete: '', vermieter: '',
@@ -181,7 +181,7 @@ function toast(text, fehler, knopf) {
 
 // ---------------------------------------------------------------- Bausteine
 function feld(label, pfad, o = {}) {
-  const v = hole(K.wurzel, pfad) ?? '';
+  const v = hole(K.wurzel, pfad) ?? (o.vor || '');          // vor: gilt, solange nichts eingetragen ist
   const at = `data-p="${pfad}"${o.neu ? ' data-neu="1"' : ''}`;
   const kl = 'f' + (o.b ? ' b' + o.b : '');
   if (o.typ === 'check') return `<label class="${kl} check"><input type="checkbox" ${at} ${v ? 'checked' : ''}><span>${esc(label)}</span></label>`;
@@ -380,6 +380,11 @@ function pruefe(a) {
   f(a.gericht.ort, 'Zuständiges Amtsgericht', 'person');
   f(a.antrag.datum, 'Datum des Antrags', 'person');
   if (a.antrag.rsb && !kap) f(a.rsbFrueher.gestellt, 'Erklärung zu früheren Restschuldbefreiungsanträgen', 'person');
+  if (a.antrag.rsb && !kap && a.rsbFrueher.gestellt === 'ja') {
+    const rf = a.rsbFrueher, da = (t) => !!String(t || '').trim();
+    f(da(rf.gestelltAngaben), 'Früherer Antrag auf Restschuldbefreiung: Datum, Aktenzeichen und Gericht', 'person');
+    if (rf.ergebnis) f(da(rf.ergebnisAngaben), `Frühere Restschuldbefreiung: ${rf.ergebnis === 'erteilt' ? 'erteilt' : 'versagt'} am (Datum, Aktenzeichen, Gericht)`, 'person');
+  }
   if (a.antrag.stundung && !kap) f(a.stundung.dritte, 'Verfahrenskostenstundung: Übernahme der Kosten durch Dritte (nein oder ja)', 'person');
   if (istVerbraucher(a)) {          // die Privatinsolvenz fragt nicht nach dem Insolvenzgrund, dafür nach der gescheiterten Einigung
     f(anredeVon(a) || p.geschlecht, 'Geschlecht', 'person');
@@ -392,6 +397,7 @@ function pruefe(a) {
   } else {
     f(a.insolvenz.grund, 'Insolvenzgrund', 'insolvenz');
     if (!kap) f(a.insolvenz.ursachen, 'Ursachen der Insolvenz', 'insolvenz');
+    if (fi.buchhaltung === 'intern' || (fi.buchhaltung === 'extern' && !kap)) f(String(fi.buchhaltungBis || '').trim(), 'Buchhaltung: bis wann sie geführt ist', 'insolvenz');
   }
   if (a.antrag.stundung && !kap) {
     f(a.stundung.versicherung, 'Rechtsschutzversicherung oder Verein, der die Kosten tragen könnte (nein oder ja)', 'person');
@@ -419,6 +425,13 @@ function pruefe(a) {
   f(a.vermoegen.konten.length, 'Mindestens ein Bankkonto', 'vermoegen');
   if (!kap && (a.vermoegen.gegenstaende || []).some((q) => q.noetig)) f(a.vermoegen.benoetigtGrund, 'Begründung, warum die angekreuzten Gegenstände für die Arbeit gebraucht werden', 'vermoegen');
   if (!istVerbraucher(a) && (a.vermoegen.kunden || []).length && Z.sicherungen(a).some((q) => q.an === 'forderung')) f(a.vermoegen.kunden.some((q) => Z.zahl(q.abgetreten)), 'Außenstände: Betrag „davon abgetreten“ (laut Gläubigerliste sind Forderungen abgetreten)', 'vermoegen');
+  // Der Vordruck fragt nach Schenkungen der letzten vier und Verkäufen an nahestehende Personen der letzten zwei Jahre; eine geleistete Kaution ist ein eigener Vermögenswert
+  const tag = a.antrag.datum || heute(), vorJahren = (n) => String(parseInt(tag.slice(0, 4), 10) - n) + tag.slice(4), aelter = (liste, n) => (liste || []).some((q) => q.datum && q.datum < vorJahren(n)), ver = a.vermoegen;
+  if (aelter(ver.veraeusserungen, 2)) f(false, 'Verkauf an nahestehende Personen: Ein Eintrag ist älter als zwei Jahre – danach fragt der Vordruck nicht', 'vermoegen');
+  if (aelter(ver.schenkungen, 4)) f(false, 'Schenkungen: Ein Eintrag ist älter als vier Jahre – danach fragt der Vordruck nicht', 'vermoegen');
+  if (!istVerbraucher(a) && fi.mietsicherheit && Z.zahl(fi.mietsicherheitBetrag) && (a.betrieb || {}).raeume === 'vorhanden') {
+    f([...(ver.forderungen || []), ...(ver.sonstiges || []), ...(ver.konten || [])].some((q) => /kaution|(miet|pacht)sicherheit/i.test(`${q.bez || ''} ${q.bank || ''}`)), 'Mietsicherheit der Geschäftsräume: Die Rückzahlung ist auch ein Vermögenswert (unter „Versicherungen, Forderungen“ eintragen)', 'vermoegen');
+  }
   f(a.vermoegen.vollstaendig, 'Haken „Vermögen ist vollständig erfasst“ (sonst bleiben die Kästchen „Nein“ leer)', 'vermoegen');
   return { offen, gesamt, quote: gesamt ? Math.round(100 * (gesamt - offen.length) / gesamt) : 0 };
 }
@@ -549,8 +562,8 @@ function ansichtUebersicht() {
   const schulden = a.reduce((s, x) => s + Z.glGesamt(x), 0);
   const zeilen = a.map((x) => {
     const pr = pruefe(x);
-    return `<tr class="zeile" data-act="oeffnen" data-id="${x.id}" data-suche="${esc((aktenName(x) + ' ' + x.az + ' ' + x.person.ort + ' ' + Z.label(VERFAHREN, x.verfahren)).toLowerCase())}">
-      <td><div class="wer"><span class="kuerzel" aria-hidden="true">${esc(kuerzel(x))}</span><div><b>${esc(aktenName(x))}</b><div class="unter">${esc(Z.zeile(Z.plzOrt(x.person), x.az, x.verfahren ? Z.label(VERFAHREN, x.verfahren) : ''))}</div></div></div></td>
+    return `<tr class="zeile" data-act="oeffnen" data-id="${x.id}" data-suche="${esc((aktenName(x) + ' ' + x.az + ' ' + gerichtOrt(x).ort + ' ' + Z.label(VERFAHREN, x.verfahren)).toLowerCase())}">
+      <td><div class="wer"><span class="kuerzel" aria-hidden="true">${esc(kuerzel(x))}</span><div><b>${esc(aktenName(x))}</b><div class="unter">${esc(Z.zeile(Z.plzOrt(gerichtOrt(x)), x.az, x.verfahren ? Z.label(VERFAHREN, x.verfahren) : ''))}</div></div></div></td>
       <td><span class="marke-status ${x.status}">${esc(Z.label(STATUS, x.status))}</span>${briefKurz(x)}</td>
       <td class="r">${x.glaeubiger.length}</td>
       <td class="r">${Z.eur(Z.glGesamt(x)) || '0,00'} €</td>
@@ -682,6 +695,12 @@ async function gerichtSuchen(a, vonHand) {
   }
 }
 const GESCHLECHT = [['m', 'männlich'], ['w', 'weiblich'], ['d', 'divers']];
+// Belege zur Erklärung über die Verhältnisse: danach werden sie nummeriert. Haken weg = liegt nicht bei, die folgenden rücken auf.
+function belegAuswahl(a) {
+  const l = Z.belege(a), n = l.filter((q) => q.nr).length;
+  return `<h3 class="unterkopf">${n === 1 ? 'Ein Beleg liegt' : n + ' Belege liegen'} bei<span class="hinweis">Bitte in dieser Reihenfolge nummerieren. Fehlt ein Beleg, den Haken wegnehmen.</span></h3>`
+    + (l.length ? raster(...l.map((q) => feld(`${q.nr ? 'Beleg ' + q.nr : 'ohne Beleg'}: ${q.text}`, 'stundung.belegDa.' + q.key, { typ: 'check', neu: true, b: 6, vor: !q.aus }))) : '<div class="unter" style="color:var(--leise)">Noch keine Angaben zu Einkommen, Vermögen oder Wohnkosten.</div>');
+}
 function tabPerson(a) {
   const p = a.person;
   const verh = ['verheiratet', 'getrennt', 'lebenspartnerschaft'].includes(p.familienstand);
@@ -719,7 +738,7 @@ function tabPerson(a) {
     ...(privat && p.erwerbslos ? [feld('Grund', 'person.erwerbslosArt', { typ: 'select', neu: true, b: 4, opt: [['arbeitslos', 'arbeitslos'], ['rentner', 'Rentner/in, Pensionär/in'], ['schueler', 'Schüler/in, Student/in'], ['hausmann', 'Hausmann, Hausfrau'], ['sonstiges', 'Sonstiges']] }),
       ...(['arbeitslos', 'rentner', 'schueler'].includes(p.erwerbslosArt) ? [feld(p.erwerbslosArt === 'schueler' ? 'bis voraussichtlich' : 'seit', 'person.erwerbslosSeit', { typ: 'date', b: 4 })] : []),
       ...(p.erwerbslosArt === 'sonstiges' ? [feld('und zwar', 'person.erwerbslosText', { b: 4 })] : [])] : []),
-    feld('Ehemals selbständig tätig als', 'person.selbstAls', { b: 4 }), feld('von', 'person.selbstVon', { typ: 'date', b: 2 }), feld('bis', 'person.selbstBis', { typ: 'date', b: 2 }),
+    feld('Selbständig tätig als (jetzt oder früher)', 'person.selbstAls', { b: 4 }), feld('von', 'person.selbstVon', { typ: 'date', b: 2 }), feld('bis', 'person.selbstBis', { typ: 'date', b: 2 }),
     ...(privat ? [] : [feld('Name und Anschrift der (ehemaligen) Firma', 'person.firma', { b: 4, ph: 'leer = aus Betriebsdaten' })]))) +
   (verh ? karte('Ehegatte / Lebenspartner', raster(
     feld('Eheschließung am', 'ehegatte.eheschliessung', { typ: 'date' }), feld('Getrennt seit', 'ehegatte.trennung', { typ: 'date' }),
@@ -754,12 +773,13 @@ function tabPerson(a) {
   (a.antrag.stundung ? karte('Verfahrenskostenstundung', raster(
     feld('Übernahme der Kosten durch Dritte', 'stundung.dritte', { typ: 'select', opt: [['nein', 'nein'], ['voll', 'ja, in voller Höhe'], ['teil', 'ja, teilweise']], b: 4, neu: true }),
     ...(st.dritte === 'teil' ? [feld('Betrag in EUR', 'stundung.dritteBetrag', { typ: 'num', b: 2 })] : []),
-    feld('Anzahl der beigefügten Belege', 'stundung.belege', { b: st.dritte === 'teil' ? 6 : 8, ph: 'steht am Ende der Erklärung über die Verhältnisse' }),
+    feld('Belege automatisch durchnummerieren', 'stundung.belegeNr', { typ: 'check', neu: true, b: (st.dritte === 'teil' ? 3 : 4) * (st.belegeNr ? 2 : 1) }),
+    ...(st.belegeNr ? [] : [feld('Anzahl der beigefügten Belege', 'stundung.belege', { b: st.dritte === 'teil' ? 3 : 4, ph: 'z. B. 12' })]),
     feld('Rechtsschutzversicherung oder Verein (z. B. Gewerkschaft), der die Kosten tragen könnte', 'stundung.versicherung', { typ: 'select', opt: JN, b: 6, neu: true }),
     ...(st.versicherung === 'ja' ? [feld('Bezeichnung der Versicherung oder des Vereins', 'stundung.versicherungText', { b: 6 })] : []),
     feld(['verheiratet', 'lebenspartnerschaft'].includes(a.person.familienstand) ? 'Unterhaltsanspruch gegen den Ehegatten oder andere Angehörige (auch wenn nichts gezahlt wird)' : 'Unterhaltsanspruch gegen Angehörige (auch wenn nichts gezahlt wird)', 'stundung.unterhaltAnspruch', { typ: 'select', opt: JN, b: 6, neu: true }),
     ...(st.unterhaltAnspruch === 'ja' ? [feld('Name der unterhaltspflichtigen Person', 'stundung.unterhaltAnspruchText', { b: 6, ph: 'z. B. Ehegatte, Mutter, Vater' })] : []),
-    feld('Gesetzlicher Vertreter oder Betreuer, falls vorhanden (Name, Anschrift, Telefon)', 'stundung.vertreter', { b: 12 })), 'für die Erklärung über die persönlichen und wirtschaftlichen Verhältnisse') : '') +
+    feld('Gesetzlicher Vertreter oder Betreuer, falls vorhanden (Name, Anschrift, Telefon)', 'stundung.vertreter', { b: 12 })) + (st.belegeNr ? belegAuswahl(a) : ''), 'für die Erklärung über die persönlichen und wirtschaftlichen Verhältnisse') : '') +
   karte('Notizen zur Akte', raster(feld('Interne Notiz (erscheint in keinem Formular)', 'notiz', { typ: 'area', b: 12, zeilen: 3 })));
 }
 
@@ -811,9 +831,9 @@ function tabInsolvenzKapital(a) {
     feld('Im Vorjahr mindestens 50 Arbeitnehmer im Jahresdurchschnitt', 'firma.kennMa50', { typ: 'check', b: 4 }),
     feld('Bilanzsumme im Vorjahr mindestens 6.000.000 EUR', 'firma.kennBilanz', { typ: 'check', b: 4 }),
     feld('Umsatzerlöse im Vorjahr mindestens 12.000.000 EUR', 'firma.kennUmsatz', { typ: 'check', b: 4 })), 'Fragebogen 2 und 3') +
-  (fi.eigenschaft === 'phg' || (fi.gesellschafter || []).length ? karte('Persönlich haftende Gesellschafter', liste('firma.gesellschafter', [
+  (fi.eigenschaft === 'phg' || (fi.gesellschafter || []).length ? karte(fi.eigenschaft === 'phg' ? 'Persönlich haftende Gesellschafter' : 'Gesellschafter', liste('firma.gesellschafter', [
     { k: 'name', label: 'Name, Vorname', fr: '1.4fr' }, { k: 'anschrift', label: 'Anschrift', fr: '2fr' }, { k: 'anteil', label: 'Beteiligung', ph: 'z. B. 50 %' }],
-  { name: '', anschrift: '', anteil: '' }, 'Gesellschafter', 'Ohne Eintrag steht dort die vertretungsberechtigte Person.'), 'Anlage 2') : '') +
+  { name: '', anschrift: '', anteil: '' }, 'Gesellschafter', fi.eigenschaft === 'phg' ? 'Ohne Eintrag steht dort die vertretungsberechtigte Person.' : ''), fi.eigenschaft === 'phg' ? 'Anlage 2' : 'Anlage 2 fragt nur nach persönlich haftenden; andere stehen auf dem Zusatzblatt') : '') +
   karte('Geschäftsbetrieb und Mitarbeiter', raster(
     feld('Geschäftsbetrieb', 'betrieb.besteht', { typ: 'select', b: 3, neu: true, opt: [['ja', 'noch nicht eingestellt'], ['nein', 'eingestellt']] }),
     ...(b.besteht === 'nein' ? [feld('eingestellt seit', 'firma.eingestelltSeit', { typ: 'date', b: 3 })] : []),
