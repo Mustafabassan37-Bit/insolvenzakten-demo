@@ -37,7 +37,10 @@ const Z = (() => {
   const glGesamt = (a) => summe(glListe(a), glSumme);
   // im Vordruck ist wenig Platz: vom Vertreter nur der Name, in der eigenen Liste die volle Angabe
   const glAnschrift = (g, voll) => zeile(g.name, g.strasse, plzOrt(g)) + (g.vertreter ? '; vertr. d. ' + (voll ? g.vertreter : ((g.vt && g.vt.name) || String(g.vertreter).split(',')[0])) : '');
-  const ortDatum = (a) => zeile(a.antrag.ort || a.person.ort, datum(a.antrag.datum));
+  // Datum des Antrags: steht keines in der Akte, gilt der Tag, an dem das Formular erzeugt wird
+  const heuteIso = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+  const antragTag = (a) => datum(a.antrag.datum || heuteIso());
+  const ortDatum = (a) => zeile(a.antrag.ort || a.person.ort, antragTag(a));
 
   const FAMILIENSTAND = [['ledig', 'ledig'], ['verheiratet', 'verheiratet'], ['lebenspartnerschaft', 'eingetragene Lebenspartnerschaft'],
     ['geschieden', 'geschieden'], ['getrennt', 'getrennt lebend'], ['verwitwet', 'verwitwet']];
@@ -89,7 +92,7 @@ const Z = (() => {
     set('ort_datum', ortDatum(a));
     set('des/der', name);
     set('antragsteller', name);
-    set('vom', datum(an.datum));
+    set('vom', antragTag(a));
 
     // ----- Seite 1: Antrag
     set('1', g.ort);
@@ -367,12 +370,12 @@ const Z = (() => {
     const kz = e.kanzlei || {};
     const gl = glListe(a);
     const sitz = f.sitz || f.ort;
-    const ortDat = zeile(an.ort || f.ort || p.ort, datum(an.datum));
+    const ortDat = zeile(an.ort || f.ort || p.ort, antragTag(a));
 
     // ----- Kopfzeilen, die auf vielen Seiten wiederkehren
     set('Ort, Datum', ortDat); set('Ort, Datm', ortDat);          // "Datm": Schreibweise im Vordruck (Anlagen 3 und 4)
     set('der/des', f.name);
-    set('vom', datum(an.datum));
+    set('vom', antragTag(a));
 
     // ----- Seite 1: Antrag
     set('1', g.ort);
@@ -723,7 +726,7 @@ const Z = (() => {
     const name = voll(p), gl = glListe(a), uh = a.unterhaltKeine ? [] : (a.unterhalt || []).filter((u) => String(u.name || '').trim());
     const hausnr = (str) => { const m = /^(.*?)[\s,]+(\d+\s?[a-zA-Z]?(?:\s?[-\/]\s?\d+\s?[a-zA-Z]?)?)$/.exec(String(str || '').trim()); return m ? [m[1], m[2]] : [String(str || '').trim(), '']; };
     const plzUndOrt = (t) => { const m = /^(\d{4,5})\s+(.*)$/.exec(String(t || '').trim()); return m ? [m[1], m[2]] : ['', String(t || '').trim()]; };
-    const od = ortDatum(a), tag = datum(an.datum);
+    const od = ortDatum(a), tag = antragTag(a);
     const vertreten = !!(an.bevollmaechtigt && (kz.name || kz.berater));
     const planArt = pr && pr.zeilen.length ? pr.art : '';
 
@@ -785,6 +788,7 @@ const Z = (() => {
     if (kz.name || kz.berater) {
       const [ks, kn] = hausnr(kz.strasse), [kp, ko] = plzUndOrt(kz.plzOrt);
       T(70, kz.name || kz.berater); T(71, ks); T(72, kn); T(73, kp); T(74, ko); T(75, kz.name ? kz.berater : '');
+      T(83, zeile(ko, tag));          // Ort und Datum der Bescheinigung: Sitz der Stelle
       if (/^\s*(Rechtsanw|Fachanw)/i.test(kz.berater || '')) { K(32, 2); set('Kontrollkästchen 32a#1', true); }
       const zweit = gl.map((q) => q.zweit).filter(Boolean).sort();
       if (zweit.length) { T(80, datum(zweit[0])); if (zweit.length === gl.length) K(33, 1); }
