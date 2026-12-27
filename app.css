@@ -75,6 +75,7 @@ a { color: var(--akzent); }
 .knopf:disabled, .knopf.aus { opacity: .45; cursor: default; pointer-events: none; }
 .raster { display: grid; grid-template-columns: repeat(12, 1fr); gap: 14px 16px; }
 .f { grid-column: span 3; display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.raster > .f:not(.check) { justify-content: flex-end; }          /* zweizeilige Beschriftung: die Felder einer Reihe bleiben auf gleicher Höhe */
 .f.b2 { grid-column: span 2; } .f.b4 { grid-column: span 4; } .f.b6 { grid-column: span 6; } .f.b8 { grid-column: span 8; } .f.b12 { grid-column: span 12; }
 .f > span { font-size: 12.5px; font-weight: 500; color: var(--leise); }
 .f input, .f select, .f textarea, .suche { border: 1px solid var(--rand2); border-radius: var(--radius-k); padding: 6px 10px; min-height: 36px; background: #fff; width: 100%; min-width: 0;
@@ -140,7 +141,13 @@ table.liste .klein { color: var(--leise); font-size: 12.5px; }
 /* ---------- Listen in der Akte ---------- */
 .zeilen { display: flex; flex-direction: column; gap: 8px; }
 .eintrag { display: grid; gap: 8px 12px; align-items: end; padding: 12px 14px; border: 1px solid var(--rand); border-radius: 10px; background: #fafbfd; }
-.eintrag .f { grid-column: auto; }
+.eintrag:not(.breit) .f { grid-column: auto; }
+.eintrag.breit { display: block; }
+.eintrag-kopf { display: flex; justify-content: space-between; align-items: center; margin: 0 0 8px; }
+.eintrag-kopf b { font-size: 13px; color: var(--leise); font-weight: 600; }
+.unterkopf { font-size: 14.5px; margin: 20px 0 10px; } .unterkopf:first-child { margin-top: 0; } .unterkopf .hinweis { margin-left: 10px; font-size: 12.5px; font-weight: 400; color: var(--leise); }
+@media (max-width: 1150px) { .luecke { display: none; } }
+@media (max-width: 640px) { .eintrag:not(.breit) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) !important; } .eintrag:not(.breit) .weg { grid-column: 1 / -1; justify-self: end; } }
 .eintrag .weg { align-self: end; padding: 3px 6px; }
 details.gl { border: 1px solid var(--rand); border-radius: 10px; background: #fff; box-shadow: 0 1px 1px rgba(16, 27, 45, .03); transition: border-color .12s, box-shadow .12s; }
 details.gl:hover { border-color: var(--rand2); }
@@ -170,6 +177,7 @@ details.gl .innen { padding: 4px 16px 16px; border-top: 1px solid #edf0f4; }
 
 /* ---------- Formularkarten ---------- */
 .formulare { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 14px; }
+.formulare + .karte { margin-top: 16px; }
 .fk { background: #fff; border: 1px solid var(--rand); border-radius: var(--radius); padding: 18px 20px; display: flex; flex-direction: column; gap: 8px; box-shadow: var(--schatten);
   transition: box-shadow .15s, border-color .15s, transform .15s; }
 .fk:hover { box-shadow: var(--schatten-hoch); border-color: var(--rand2); transform: translateY(-1px); }

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>Insolvenzakten</title>
-<link rel="stylesheet" href="app.css?v=202612271153">
+<link rel="stylesheet" href="app.css?v=202612271619">
 <style>
 /* Anmeldung: aus dem Passwort entstehen die Schluessel fuer die Online-Ablage. Die Seite selbst enthaelt keine Akten. */
 html.gesperrt #app, html.gesperrt #toast, html.gesperrt #lade { display: none; }
@@ -78,7 +78,7 @@ if (!localStorage.getItem('insoAblage')) document.documentElement.classList.add(
   }
   function programm() {
     document.documentElement.classList.remove('gesperrt');
-    for (const name of ['zuordnung.js?v=202612271153', 'portal.js?v=202612271153', 'app.js?v=202612271153', 'portal-nach.js?v=202612271153']) {
+    for (const name of ['vordruck_regel.js?v=202612271619', 'zuordnung.js?v=202612271619', 'portal.js?v=202612271619', 'app.js?v=202612271619', 'portal-nach.js?v=202612271619']) {
       const s = document.createElement('script');
       s.src = name;
       s.async = false;          // der Reihe nach ausfuehren
