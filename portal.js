@@ -13,6 +13,8 @@ const PORTAL = (() => {
   const wartend = new Map();
   let nr = 0, fertig, kaputt;
   const bereit = new Promise((ok, nein) => { fertig = ok; kaputt = nein; });
+  let laeuft = false;          // erst nach dem Start; davor laedt sich die Seite bei einem Fehler selbst noch einmal (portal-index.html)
+  const nochmal = () => !laeuft && !!window.startNochmal && window.startNochmal();
 
   // ---- Ladeanzeige: beim ersten Besuch werden rund 30 MB geladen, danach kommt das meiste aus dem Zwischenspeicher
   const lade = () => document.getElementById('lade');
@@ -26,8 +28,8 @@ const PORTAL = (() => {
   kern.onmessage = (e) => {
     const m = e.data;
     if (m.art === 'stand') zeige(m.text);
-    else if (m.art === 'bereit') fertig();
-    else if (m.art === 'kaputt') { zeige('Das Programm konnte nicht gestartet werden: ' + m.text + ' Bitte die Seite neu laden.', true); kaputt(new Error(m.text)); }
+    else if (m.art === 'bereit') { laeuft = true; try { sessionStorage.removeItem('insoStart'); } catch (_) { /* privater Modus */ } fertig(); }
+    else if (m.art === 'kaputt') { if (nochmal()) return; zeige('Das Programm konnte nicht gestartet werden: ' + m.text + ' Bitte die Seite neu laden.', true); kaputt(new Error(m.text)); }
     else if (m.art === 'antwort') { const ok = wartend.get(m.id); wartend.delete(m.id); if (ok) ok(m); }
     else if (m.art === 'ablage') ablageMeldung(m);
   };
@@ -64,7 +66,7 @@ const PORTAL = (() => {
     window.addEventListener('online', nachsehen);
     window.addEventListener('beforeunload', (e) => { if (offen) { e.preventDefault(); e.returnValue = ''; } });
   }
-  kern.onerror = (e) => { zeige('Das Programm konnte nicht gestartet werden. Bitte die Seite neu laden. (' + (e.message || 'Fehler beim Laden') + ')', true); kaputt(new Error(e.message)); };
+  kern.onerror = (e) => { if (nochmal()) return; zeige('Das Programm konnte nicht gestartet werden. Bitte die Seite neu laden. (' + (e.message || 'Fehler beim Laden') + ')', true); kaputt(new Error(e.message)); };
   const sende = (nachricht) => new Promise((ok) => { const id = ++nr; wartend.set(id, ok); kern.postMessage(Object.assign({ id }, nachricht)); });
 
   // ---- Texterkennung fuer Scans und Fotos (tesseract.js, laeuft ebenfalls in diesem Browser)

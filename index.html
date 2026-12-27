@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>Insolvenzakten</title>
-<link rel="stylesheet" href="app.css?v=202612271626">
+<link rel="stylesheet" href="app.css?v=202612271634">
 <style>
 /* Anmeldung: aus dem Passwort entstehen die Schluessel fuer die Online-Ablage. Die Seite selbst enthaelt keine Akten. */
 html.gesperrt #app, html.gesperrt #toast, html.gesperrt #lade { display: none; }
@@ -76,12 +76,30 @@ if (!localStorage.getItem('insoAblage')) document.documentElement.classList.add(
     const lokal = ['localhost', '127.0.0.1'].includes(location.hostname) && localStorage.getItem('insoAblageOrt');          // nur beim Entwickeln
     return lokal || 'https://insolvenzakten.mustafabassan.workers.dev';
   }
+  // Faellt der Start aus (etwa in der Minute, in der gerade eine neue Fassung eingespielt wird), versucht es die Seite
+  // zweimal von selbst noch einmal. false: genug versucht, dann erscheint die Fehlermeldung.
+  let neustart = false;
+  window.startNochmal = () => {
+    if (neustart) return true;
+    let n = 2;
+    try { n = +(sessionStorage.getItem('insoStart') || 0); sessionStorage.setItem('insoStart', n + 1); } catch (_) { n = 2; /* ohne Merker kein zweiter Versuch */ }
+    if (n >= 2) return false;
+    neustart = true;
+    document.querySelector('#lade .lade-text').textContent = 'Einen Moment bitte, das Programm startet noch einmal …';
+    setTimeout(() => location.reload(), 4000 * (n + 1));
+    return true;
+  };
   function programm() {
     document.documentElement.classList.remove('gesperrt');
-    for (const name of ['vordruck_regel.js?v=202612271626', 'zuordnung.js?v=202612271626', 'portal.js?v=202612271626', 'app.js?v=202612271626', 'portal-nach.js?v=202612271626']) {
+    for (const name of ['vordruck_regel.js?v=202612271634', 'zuordnung.js?v=202612271634', 'portal.js?v=202612271634', 'app.js?v=202612271634', 'portal-nach.js?v=202612271634']) {
       const s = document.createElement('script');
       s.src = name;
       s.async = false;          // der Reihe nach ausfuehren
+      s.onerror = () => {
+        if (window.startNochmal()) return;
+        document.getElementById('lade').classList.add('fehler');
+        document.querySelector('#lade .lade-text').textContent = 'Das Programm konnte nicht geladen werden. Bitte die Seite neu laden.';
+      };
       document.body.appendChild(s);
     }
   }
