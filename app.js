@@ -195,11 +195,18 @@ function feld(label, pfad, o = {}) {
   return `<label class="${kl}"><span>${esc(label)}</span>${inp}</label>`;
 }
 const JN = [['ja', 'ja'], ['nein', 'nein']];
+// Breite, die ein Feld einer Listenzeile mindestens braucht. Passt nicht alles nebeneinander (iPad, schmales Fenster),
+// rutscht der Rest in die naechste Zeile – sonst waeren Datum und Betraege nicht mehr lesbar.
+function spaltenMass(s) {
+  const fr = parseFloat(s.fr) || 1, laenge = s.typ === 'select' ? Math.max(4, ...s.opt.map(([, l]) => String(l).length)) : s.label.length;
+  const min = s.typ === 'date' ? 120 : s.typ === 'num' ? 108 : s.typ === 'check' ? 36 + Math.min(12, laenge) * 7 : s.typ === 'select' ? Math.min(180, 48 + laenge * 7) : 80 + fr * 30;
+  return `flex:${fr} 1 ${Math.round(min)}px`;
+}
 function liste(pfad, spalten, vorlage, neuText, leer) {
   const arr = hole(K.wurzel, pfad) || [];
   const cols = spalten.map((s) => s.fr || '1fr').join(' ') + ' 34px';
   const zeilen = arr.map((x, i) => `<div class="eintrag" style="grid-template-columns:${cols}">
-      ${spalten.map((s) => feld(s.label, `${pfad}.${i}.${s.k}`, s)).join('')}
+      ${spalten.map((s) => feld(s.label, `${pfad}.${i}.${s.k}`, s).replace('<label ', `<label style="${spaltenMass(s)}" `)).join('')}
       <button class="knopf leer klein weg" data-act="weg" data-pfad="${pfad}" data-i="${i}" title="Zeile entfernen" aria-label="Zeile entfernen">✕</button>
     </div>`).join('');
   return `<div class="zeilen">${zeilen || (leer ? `<div class="unter" style="color:var(--leise)">${esc(leer)}</div>` : '')}</div>
@@ -556,7 +563,7 @@ function ansichtUebersicht() {
   rahmen(`<div class="kopf"><div><h1>Übersicht</h1><div class="unter">Alle Insolvenzakten dieses Büros</div></div><span class="frei"></span>
       <input class="suche" id="suche" type="search" placeholder="Akte suchen …" style="max-width:260px" aria-label="Akte suchen">
       <button class="knopf haupt" data-act="neueAkte">＋ Neue Akte</button></div>
-    <div class="kennzahlen">
+    <div class="kennzahlen" style="--z:${Math.max(9, ((Z.eur(schulden) || '0,00') + ' €').length)}">
       ${kz('', 'ordner', a.length, 'Akten gesamt')}
       ${kz('blau', 'uhr', laufend, 'in Bearbeitung')}
       ${kz('gruen', 'haken', fertig, 'Anträge fertig zur Einreichung')}
@@ -2858,9 +2865,12 @@ app.addEventListener('change', async (e) => {
 });
 function postKarte() {
   const p = S.post || {}, kz = S.einst.kanzlei || {};
-  if (p.aus || !S.post) return `<section class="karte" id="postKarte"><h2>E-Mail-Versand<span class="hinweis">${S.status.vorfuehrung ? 'in der Vorführung abgeschaltet' : 'hier abgeschaltet'}</span></h2>
+  if ((p.aus || !S.post) && !S.status.vorfuehrung) return `<section class="karte" id="postKarte"><h2>E-Mail-Versand<span class="hinweis">noch nicht freigeschaltet</span></h2>
+    <p class="ki-text" style="margin:0">Das Programm verschickt selbst keine E-Mails. Der Knopf „E-Mail“ an den Schreiben und „Per E-Mail an den Mandanten“ legen einen fertigen Entwurf an – mit dem Schreiben als PDF im Anhang.
+      Diese Datei im Mailprogramm öffnen, prüfen und von dort absenden.</p></section>`;
+  if (p.aus || !S.post) return `<section class="karte" id="postKarte"><h2>E-Mail-Versand<span class="hinweis">in der Vorführung abgeschaltet</span></h2>
     <p class="ki-text" style="margin:0">Im Programm trägt das Büro einmal sein eigenes Postfach ein. Danach gehen Erstschreiben, Erinnerungen, der Schuldenbereinigungsplan und die Post an den Mandanten
-      mit einem Klick als E-Mail hinaus – mit dem Brief als PDF und der Vollmacht im Anhang.${S.status.vorfuehrung ? ' In der Vorführung wird kein Postfach angenommen und nichts versendet.' : ''}</p></section>`;
+      mit einem Klick als E-Mail hinaus – mit dem Brief als PDF und der Vollmacht im Anhang. In der Vorführung wird kein Postfach angenommen und nichts versendet.</p></section>`;
   const f = (titel, id, wert, b, mehr = '') => `<label class="f b${b}"><span>${titel}</span><input id="${id}" value="${esc(wert ?? '')}" autocomplete="off" ${mehr}></label>`;
   return `<section class="karte" id="postKarte"><h2>E-Mail-Versand<span class="hinweis">${p.eingerichtet ? 'eingerichtet – ' + esc(p.von) : 'noch nicht eingerichtet'}</span></h2>
     <p class="ki-text">Mit dem eigenen Postfach verschickt das Programm Erstschreiben, Erinnerungen, den Schuldenbereinigungsplan und die Post an den Mandanten selbst – als E-Mail mit dem Brief als PDF
@@ -3419,7 +3429,7 @@ function ansichtEinstellungen() {
         ? 'Das Programm läuft vollständig in diesem Browser auf Ihrem eigenen Gerät, gelesen und gerechnet wird nur dort. Akten, Schreiben und Unterlagen werden zusätzlich verschlüsselt in der Online-Ablage gespeichert und sind auf jedem Gerät da, auf dem Sie sich anmelden. Der Schlüssel entsteht aus Ihrem Passwort und verlässt den Browser nicht. Erzeugte PDF-Dateien landen im Download-Ordner. Nur wenn unten die Suche nach Anschriften eingeschaltet ist, geht dafür der Name eines Gläubigers an die KI. Für das zuständige Gericht werden Postleitzahl und Wohnort beim Gerichtsverzeichnis der Justiz abgefragt.'
         : S.status.online
         ? 'Im eigenen Büro läuft das Programm nur auf dem eigenen Rechner und überträgt nichts ins Internet, solange die KI-Unterstützung ausgeschaltet ist. Nur diese Vorführung ist online erreichbar.'
-        : 'Das Programm läuft nur auf diesem Rechner und überträgt nichts ins Internet, solange die KI-Unterstützung ausgeschaltet ist. Einzige Ausnahme: Für das zuständige Gericht werden Postleitzahl und Wohnort beim Gerichtsverzeichnis der Justiz abgefragt.'}</p></section>` + postKarte() + eingangKarte() + mandantKarte() + briefkopfKarte() + gerichtVorlageKarte() + (typeof portalKarte === 'function' ? portalKarte() : '') + briefKarte() + pfKarte() + kiKarte());
+        : 'Das Programm läuft nur auf diesem Rechner und überträgt nichts ins Internet, solange die KI-Unterstützung ausgeschaltet und unter „Posteingang prüfen“ kein Postfach eingetragen ist. Einzige Ausnahme: Für das zuständige Gericht werden Postleitzahl und Wohnort beim Gerichtsverzeichnis der Justiz abgefragt.'}</p></section>` + postKarte() + eingangKarte() + mandantKarte() + briefkopfKarte() + gerichtVorlageKarte() + (typeof portalKarte === 'function' ? portalKarte() : '') + briefKarte() + pfKarte() + kiKarte());
 }
 
 // ---------------------------------------------------------------- KI-Unterstuetzung (freiwillig, eigener Schluessel des Bueros)
@@ -4535,6 +4545,6 @@ window.addEventListener('hashchange', () => { offeneGl.clear(); zeichne(); });
       if (n) toast(`${n} Schreiben vom Handy liegen zum Prüfen bereit.`);
     }).catch(() => {});
   } catch (e) {
-    app.innerHTML = `<main class="inhalt"><div class="karte"><h2>Der Server antwortet nicht</h2><p>Bitte das Programm über <b>start.bat</b> starten und diese Seite neu laden. (${esc(e.message)})</p></div></main>`;
+    app.innerHTML = `<main class="inhalt"><div class="karte"><h2>Der Server antwortet nicht</h2><p>Bitte das Programm über <b>Insolvenzakten starten.bat</b> starten und diese Seite neu laden. (${esc(e.message)})</p></div></main>`;
   }
 })();

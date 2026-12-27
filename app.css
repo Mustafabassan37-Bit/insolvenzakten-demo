@@ -91,6 +91,8 @@ input[type="search"].suche { padding-left: 34px; background: #fff url("data:imag
 @media (max-width: 1150px) { .f, .f.b2 { grid-column: span 4; } .f.b4 { grid-column: span 6; } .f.b8 { grid-column: span 12; } }
 @media (max-width: 800px) { #app { grid-template-columns: minmax(0, 1fr); } .seitenleiste { position: static; height: auto; } .f, .f.b2, .f.b4, .f.b6 { grid-column: span 12; } .inhalt { padding: 18px 16px 60px; }
   .nav a.aktiv::before { display: none; } }
+/* iPad im Hochformat: neben der Seitenleiste zwei Felder je Zeile statt drei zu schmaler */
+@media (min-width: 801px) and (max-width: 900px) { .f, .f.b2 { grid-column: span 6; } }
 
 /* ---------- Kennzahlen, Tabellen ---------- */
 .kennzahlen { display: grid; grid-template-columns: repeat(auto-fit, minmax(205px, 1fr)); gap: 14px; margin-bottom: 18px; }
@@ -99,8 +101,8 @@ input[type="search"].suche { padding-left: 34px; background: #fff url("data:imag
 .kz-bild.blau { background: #e6eefb; color: #2457b3; }
 .kz-bild.gruen { background: #e4f4e6; color: #22753a; }
 .kz-bild.gold { background: var(--warn-hell); color: var(--warn); }
-.kz-text { min-width: 0; }
-.kz-text b { display: block; font-size: 23px; line-height: 1.2; font-weight: 650; letter-spacing: -.01em; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kz-text { flex: 1; min-width: 0; container-type: inline-size; }          /* Schrift der Zahlen richtet sich nach der Breite der Kachel und der laengsten Zahl (--z): grosse Betraege bleiben vollstaendig */
+.kz-text b { display: block; font-size: 23px; font-size: clamp(12.5px, calc(188cqw / var(--z, 12)), 23px); line-height: 1.2; font-weight: 650; letter-spacing: -.01em; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .kz-text span { display: block; color: var(--leise); font-size: 13px; }
 .karte.tabelle { padding: 0; overflow: hidden; }
 .tabelle-rahmen { overflow-x: auto; }
@@ -149,10 +151,15 @@ table.liste .klein { color: var(--leise); font-size: 12.5px; }
 @media (max-width: 1150px) { .luecke { display: none; } }
 @media (max-width: 640px) { .eintrag:not(.breit) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) !important; } .eintrag:not(.breit) .weg { grid-column: 1 / -1; justify-self: end; } }
 .eintrag .weg { align-self: end; padding: 3px 6px; }
+/* Listenzeilen: nebeneinander, solange jedes Feld genug Platz hat (Mindestbreiten aus spaltenMass), sonst auf mehrere Zeilen */
+@media (min-width: 641px) {
+  .eintrag:not(.breit) { display: flex; flex-wrap: wrap; position: relative; padding-right: 50px; }
+  .eintrag:not(.breit) .weg { position: absolute; right: 9px; bottom: 15px; }
+}
 details.gl { border: 1px solid var(--rand); border-radius: 10px; background: #fff; box-shadow: 0 1px 1px rgba(16, 27, 45, .03); transition: border-color .12s, box-shadow .12s; }
 details.gl:hover { border-color: var(--rand2); }
 details.gl[open] { border-color: var(--rand2); box-shadow: var(--schatten-hoch); }
-details.gl summary { display: grid; grid-template-columns: 30px minmax(0, 1fr) minmax(0, 190px) 130px 20px; gap: 12px; align-items: center; padding: 11px 14px; cursor: pointer; list-style: none; border-radius: 10px; }
+details.gl summary { display: grid; grid-template-columns: 30px minmax(0, 1.2fr) minmax(0, 1fr) 130px 20px; gap: 12px; align-items: center; padding: 11px 14px; cursor: pointer; list-style: none; border-radius: 10px; }
 details.gl summary::-webkit-details-marker { display: none; }
 details.gl summary:focus-visible { outline: none; box-shadow: var(--ring); }
 details.gl summary .nr { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: #eef1f5; color: var(--leise); font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -357,8 +364,9 @@ table.briefliste td .klein { margin-top: 2px; }
   .kennzahlen { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .kz { padding: 12px; gap: 10px; }
   .kz-bild { width: 36px; height: 36px; border-radius: 10px; }
-  .kz-text b { font-size: 16px; }
+  .kz-text b { font-size: 16px; font-size: clamp(12px, calc(188cqw / var(--z, 12)), 16px); }
   .kz-text span { font-size: 12px; }
+  .knopf[data-act="alle"] { white-space: normal; }
 }
 
 /* ---------- Unterlagen vom Mandanten (Upload-Link) ---------- */
