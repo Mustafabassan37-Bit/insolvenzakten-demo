@@ -952,8 +952,8 @@ const Z = (() => {
     F('aktenzeichen', a.gericht.az);
     F('name', p.name); F('vorname', p.vorname); F('strasse', p.strasse); F('plz_ort', plzOrt(p));
     F('cb_unterlagen', true);
-    // der Vordruck kennt nur die beiden Ja-Kaestchen: ein ausdrueckliches Nein wird neben das leere Kaestchen geschrieben
-    if (s.dritte === 'nein') F('dritte_nein', 'Nein');
+    // der Vordruck kennt nur die beiden Ja-Kaestchen: ein ausdrueckliches Nein steht ausgeschrieben darueber (neben dem leeren Kaestchen saehe es aus wie ein nicht angekreuztes Nein)
+    if (s.dritte === 'nein') F('dritte_nein', 'Nein, keine Übernahme durch Dritte');
     if (s.dritte === 'voll') { F('cb_dritte', true); F('cb_dritte_voll', true); }
     if (s.dritte === 'teil') { F('cb_dritte', true); F('cb_dritte_teil', true); F('dritte_betrag', eur(s.dritteBetrag)); }
     F('cb_verm_305', a.verfahren === 'verbraucher'); F('cb_verm_unterlagen', true);
