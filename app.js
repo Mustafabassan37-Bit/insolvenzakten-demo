@@ -6,7 +6,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const S = { akten: [], einst: {}, formulare: [], ki: {}, status: {}, unterlagen: {} };
 const STATUS = [['aufnahme', 'Aufnahme'], ['unterlagen', 'Unterlagen fehlen'], ['bearbeitung', 'In Bearbeitung'],
   ['fertig', 'Antrag fertig'], ['eingereicht', 'Eingereicht'], ['eroeffnet', 'Verfahren eröffnet']];
-const TABS = [['person', 'Person & Gericht'], ['unterlagen', 'Unterlagen'], ['mandant', 'Mandantenpost'], ['insolvenz', 'Insolvenz & Betrieb'], ['glaeubiger', 'Gläubiger'], ['anschreiben', 'Anschreiben'], ['plan', 'Plan'],
+const TABS = [['person', 'Person & Gericht'], ['unterlagen', 'Unterlagen'], ['mandant', 'Mandantenpost'], ['insolvenz', 'Insolvenz & Betrieb'], ['glaeubiger', 'Gläubiger'], ['anschreiben', 'Anschreiben'], ['plan', 'Plan & Auswertung'],
   ['vermoegen', 'Vermögen'], ['einkommen', 'Einkommen & Ausgaben'], ['formulare', 'Formulare']];
 const VERFAHREN = [['regel', 'Firmeninsolvenz · Einzelfirma'], ['kapital', 'Firmeninsolvenz · Kapitalgesellschaft'], ['verbraucher', 'Privatinsolvenz']];
 const DRUCK_BILD = '<svg class="knopf-bild" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 8V3h10v5M7 17H5a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M7 14h10v7H7z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>';
@@ -188,7 +188,7 @@ function feld(label, pfad, o = {}) {
   let inp;
   if (o.typ === 'select') {
     inp = `<select ${at}>${o.ohneLeer ? '' : '<option value=""></option>'}${o.opt.map(([k, l]) => `<option value="${esc(k)}" ${String(v) === String(k) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
-  } else if (o.typ === 'area') inp = `<textarea ${at} rows="${o.zeilen || 4}">${esc(v)}</textarea>`;
+  } else if (o.typ === 'area') inp = `<textarea ${at} rows="${o.zeilen || 4}"${o.ph ? ` placeholder="${esc(o.ph)}"` : ''}>${esc(v)}</textarea>`;
   else if (o.typ === 'date') inp = `<input type="date" ${at} value="${esc(v)}">`;
   else if (o.typ === 'num') inp = `<input type="text" inputmode="decimal" class="num" ${at} value="${esc(v)}" placeholder="${esc(o.ph || '0,00')}">`;
   else inp = `<input type="text" ${at} value="${esc(v)}"${o.ph ? ` placeholder="${esc(o.ph)}"` : ''}${o.liste ? ` list="${o.liste}" autocomplete="off"` : ''}>`;
@@ -394,6 +394,11 @@ function pruefe(a) {
     const st = Z.einigungStand(a, '', fristNach);
     f(st.gescheitert, 'Scheitern der außergerichtlichen Einigung (Antworten der Gläubiger oder Datum)', 'plan');
     if (st.gescheitert && !st.erfasst && !['vollstreckung', 'vollstreckungAz', 'vollstreckungGericht'].some((k) => String(a.einigung[k] || '').trim())) f(false, 'Antworten der Gläubiger auf den Plan (Anlage 2 A: wie viele zugestimmt haben)', 'plan');
+    if (st.gescheitert) {
+      const a2 = Z.anlage2A(a, st, planRechnung(a));
+      if (st.nein.length) f(String(a2.gruende || '').trim(), 'Gründe der Gläubiger für die Ablehnung des Plans (Anlage 2 A)', 'plan');
+      f(a2.abweichung && a2.aussicht, 'Gerichtlicher Plan: Unterschiede und Aussichten auswählen (Anlage 2 A)', 'plan');
+    }
   } else {
     f(a.insolvenz.grund, 'Insolvenzgrund', 'insolvenz');
     if (!kap) f(a.insolvenz.ursachen, 'Ursachen der Insolvenz', 'insolvenz');
@@ -402,6 +407,10 @@ function pruefe(a) {
   if (a.antrag.stundung && !kap) {
     f(a.stundung.versicherung, 'Rechtsschutzversicherung oder Verein, der die Kosten tragen könnte (nein oder ja)', 'person');
     f(a.stundung.unterhaltAnspruch, 'Unterhaltsanspruch gegen Angehörige (nein oder ja)', 'person');
+  }
+  if (istVerbraucher(a) || a.antrag.bevollmaechtigt !== 'nein') {          // steht als Bevollmächtigter im Antrag und bescheinigt in Anlage 2 das Scheitern
+    const bu = gbBuero(a), waehlen = !kopfName(bu) && briefkoepfe().length > 1;
+    f(kopfName(bu) && bu.strasse && bu.plzOrt, waehlen ? 'Rechtsanwalt für diese Akte auswählen (Feld „Rechtsanwalt im Briefkopf“)' : 'Name und Anschrift des Büros (Einstellungen)', waehlen ? 'anschreiben' : 'einstellungen');
   }
   f(gl.length, 'Mindestens ein Gläubiger', 'glaeubiger');
   const ohneName = gl.filter((g) => !String(g.name || '').trim()).length, ohneAnschrift = gl.filter((g) => !glAnschriftDa(g)).length;
@@ -440,7 +449,8 @@ function pruefe(a) {
 // mehr = wiederholte Seiten für weitere Gläubiger, zusatz = Abschnitte des Zusatzblatts, blaetter / ohne = welche Blätter benutzt sind und welche Seiten wegbleiben
 function werteNeu(akte, fid) {
   const fm = S.formulare.find((f) => f.id === fid && !f.fehlt), x = { fm, zusatz: [], fehler: [], titel: {}, schrift: {}, frist: fristNach };
-  if (fid === 'vinso') Object.assign(x, { plan: planRechnung(akte), buero: gbBuero(akte), nurTeil: nurTeil(akte) });
+  x.buero = gbBuero(akte);          // Bevollmächtigte im Antrag: der in der Akte gewählte Rechtsanwalt, sonst das Büro
+  if (fid === 'vinso') Object.assign(x, { plan: planRechnung(akte), nurTeil: nurTeil(akte) });
   const auto = Z.formulare[fid](akte, S.einst, x), man = (akte.overrides && akte.overrides[fid]) || {};
   const b = Z.blattwahl(fid, fm, akte, auto, man, x);
   Object.assign(auto, b.kreuze);
@@ -1092,11 +1102,12 @@ function tabFormulare(a) {
   const jeBlatt = istVerbraucher(a) ? Z.VINSO_PLATZ.anlage7 : (a.antrag.verzeichnis === '1B' ? Infinity : (istKapital(a) ? Z.N1A_JP : Z.N1A));
   const st = istVerbraucher(a) && anzGl ? Z.einigungStand(a, '', fristNach) : null;
   return (pr.offen.length ? `<section class="karte"><h2>Noch offen<span class="hinweis">${pr.offen.length} von ${pr.gesamt} Kernangaben fehlen</span></h2>
-      <ul class="offen-liste">${pr.offen.map((o) => `<li><a href="#/akte/${a.id}/${o.tab}">${esc(o.text)}</a></li>`).join('')}</ul></section>`
+      <ul class="offen-liste">${pr.offen.map((o) => `<li><a href="${o.tab === 'einstellungen' ? '#/einstellungen' : `#/akte/${a.id}/${o.tab}`}">${esc(o.text)}</a></li>`).join('')}</ul></section>`
     : '<div class="infobox">Alle Kernangaben sind erfasst. Die Formulare können erzeugt werden.</div>') + altHinweis(a) +
     (istVerbraucher(a) ? `<div class="infobox"><b>Verbraucherinsolvenz:</b> Der amtliche Vordruck (Fassung 1/2021) mit Hauptblatt und den Anlagen 1 bis 7 wird aus der Akte befüllt. ${st && st.gescheitert
-      ? `Die Anlagen 2 und 2 A bescheinigen das Scheitern des Einigungsversuchs${st.am ? ' am ' + esc(Z.datum(st.am)) : ''}; die Angaben dazu stehen unter <a href="#/akte/${a.id}/plan">Plan</a>.`
-      : `Die Anlagen 2 und 2 A bescheinigen das Scheitern des Einigungsversuchs – das ist in dieser Akte noch nicht eingetragen. Bitte unter <a href="#/akte/${a.id}/plan">Plan</a> die Antworten der Gläubiger oder den Tag des Scheiterns eintragen.`}</div>` : '') +
+      ? `Anlage 2 und 2 A bescheinigen das Scheitern des Einigungsversuchs${st.am ? ' am ' + esc(Z.datum(st.am)) : ''}${st.erfasst ? `: ${st.ja.length} von ${anzGl} Gläubigern haben zugestimmt, ${st.nein.length} abgelehnt, ${st.stumm.length} nicht geantwortet` : ''}.
+        <span class="ausw-links"><a href="#/akte/${a.id}/formular/vinso/4">Anlage 2 ansehen</a><a href="#/akte/${a.id}/formular/vinso/5">Anlage 2 A ansehen</a><a href="#/akte/${a.id}/plan">Antworten der Gläubiger ändern</a></span>`
+      : `<b>Anlage 2 und 2 A sind noch nicht fertig:</b> Es fehlt, welche Gläubiger dem Plan zugestimmt oder ihn abgelehnt haben. <a class="knopf haupt klein" href="#/akte/${a.id}/plan">Antworten der Gläubiger eintragen</a>`}</div>` : '') +
     (a.einordnung && a.einordnung.umgestellt && a.einordnung.umgestellt === a.verfahren ? `<div class="infobox"><b>Art des Antrags automatisch gewählt: ${esc(Z.label(VERFAHREN, a.verfahren))}.</b> ${esc((verfEmpfehlung(a) || {}).text || '')} Die Vordrucke unten gehören dazu. Ändern lässt sich das unter <a href="#/akte/${a.id}/person">Person &amp; Gericht</a>.</div>` : '') +
     (anzGl > jeBlatt ? `<div class="infobox">Die Akte hat ${anzGl} Gläubiger, mehr als auf ein Blatt des Vordrucks passen. Im PDF werden die Blätter so oft wiederholt, dass alle Gläubiger im Antrag stehen. Die Gläubigerliste gibt es zusätzlich als eigenes PDF.</div>` : '') +
     `<div class="kopf" style="margin:18px 0 12px"><h2 style="margin:0">Vordrucke</h2><span class="frei"></span>
@@ -1109,7 +1120,7 @@ function tabFormulare(a) {
         <div class="aktionen"><button class="knopf" data-act="gbZeigen">Ansehen und ergänzen</button>
           <button class="knopf" data-act="gbPdf">PDF herunterladen</button>
           <button class="knopf" data-act="druck" data-fid="gericht">${DRUCK_BILD}Drucken</button></div></div>
-      ${karten}
+      ${karten}${einigungFk(a)}
       <div class="fk"><h2>Erstanschreiben an die Gläubiger</h2><p>Ein Brief je Gläubiger in einem PDF · Anschrift, Aktenzeichen und Mandant kommen aus der Akte · wird nicht mit dem Antrag gedruckt</p>
         <div class="stand"><span class="a">${Z.glListe(a).filter(glMitAnschrift).length} von ${anzGl} Gläubigern mit Anschrift</span></div>
         <div class="aktionen"><a class="knopf" href="#/akte/${a.id}/anschreiben">Ansehen und ergänzen</a>
@@ -1145,7 +1156,8 @@ function ausgaben() {
   const pe = (a.eingang || [])[PRUEF.i];
   if (pe) o['pruef.summe'] = (Z.eur(Z.glSumme(pe.vorschlag)) || '0,00') + ' €';
   a.glaeubiger.forEach((g, i) => { o[`gl.${i}.name`] = g.name || 'Neuer Gläubiger'; o[`gl.${i}.grund`] = g.grund || ''; o[`gl.${i}.fehlt`] = glFehltText(a, g); o[`gl.${i}.verj`] = verjText(g); o[`gl.${i}.summe`] = (Z.eur(Z.glSumme(g)) || '0,00') + ' €'; });
-  app.querySelectorAll('[data-out]').forEach((el) => { if (el.dataset.out in o) el.textContent = o[el.dataset.out]; });
+  if (app.querySelector('[data-out^="eg."]')) { const v = Z.anlage2A(a, einigungAntrag(a), planRechnung(a)).vorschlag; ['gruende', 'abweichungText', 'aussichtText'].forEach((k) => { o['eg.' + k] = v[k]; }); }
+  app.querySelectorAll('[data-out]').forEach((el) => { if (el.dataset.out in o) { el.textContent = o[el.dataset.out]; const p = el.closest('.vorschlag'); if (p) p.hidden = !el.textContent; } });
 }
 
 // ---------------------------------------------------------------- Formularansicht
@@ -1299,12 +1311,15 @@ async function drucken(knopf, name, holen) {
     druckFenster(datei);          // das Gerät verlangt ein eigenes Antippen, oder es kann nicht teilen
   } catch (e) { toast('Drucken nicht möglich: ' + e.message, true); } finally { knopf.disabled = false; knopf.innerHTML = inhalt; }
 }
+const glTabelle = (a) => Z.glaeubigerliste(a, { kanzlei: gbBuero(a) });
 // Die Formulare dieser Akte in der Reihenfolge des Antrags (ohne nicht beantragte), dazu die Gläubigerliste
 function alleDokumente(a) {
   const dokumente = formulareFuer(a).filter((fm) => !fm.fehlt)
     .filter((fm) => !((fm.id === 'rsb' && !a.antrag.rsb) || (['vks', 'erklaerung'].includes(fm.id) && !a.antrag.stundung)))
     .map((fm, i) => ({ formular: fm.id, werte: pdfWerte(a, fm.id), name: `${i + 1}_${FORM_KURZ[fm.id]}` }));
-  if (a.glaeubiger.length) dokumente.push({ tabelle: Z.glaeubigerliste(a, S.einst), name: `${dokumente.length + 1}_Glaeubigerliste` });
+  if (a.glaeubiger.length) dokumente.push({ tabelle: glTabelle(a), name: `${dokumente.length + 1}_Glaeubigerliste` });
+  // Privatinsolvenz: der gescheiterte außergerichtliche Plan muss beiliegen (§ 305 Abs. 1 Nr. 1 InsO), dazu die Auswertung der Antworten
+  [[planFuerAntrag(a), 'Aussergerichtlicher-Plan'], [auswertungFuerAntrag(a), 'Auswertung-Antworten']].forEach(([tab, name]) => { if (tab) dokumente.push({ tabelle: tab, name: `${dokumente.length + 1}_${name}` }); });
   // das Anschreiben an das Insolvenzgericht liegt als Deckblatt immer ganz vorn
   dokumente.unshift({ deckblatt: gerichtBrief(a), name: '0_Anschreiben-Gericht' });
   return dokumente;
@@ -1398,12 +1413,16 @@ const aktionen = {
     if (fid === 'alle') return drucken(b, `${dateiBasis(a)}_Formulare.pdf`, async () => (await api('POST', '/api/ausgabe/druck', { dokumente: alleDokumente(a) })).blob());
     if (fid === 'glBriefe') return drucken(b, `${dateiBasis(a)}_Erstanschreiben-Glaeubiger.pdf`, async () => (await api('POST', '/api/brief/pdf', { briefe: Z.glListe(a).filter(glMitAnschrift).map((g) => briefFuer(a, g, 'erst')) })).blob());
     if (fid === 'gericht') return drucken(b, `${dateiBasis(a)}_Anschreiben-Gericht.pdf`, async () => (await api('POST', '/api/deckblatt/pdf', gerichtBrief(a))).blob());
-    if (fid === 'glListe') return drucken(b, `${dateiBasis(a)}_Glaeubigerliste.pdf`, async () => (await api('POST', '/api/tabelle/pdf', Z.glaeubigerliste(a, S.einst))).blob());
+    if (fid === 'glListe') return drucken(b, `${dateiBasis(a)}_Glaeubigerliste.pdf`, async () => (await api('POST', '/api/tabelle/pdf', glTabelle(a))).blob());
+    if (fid === 'planAntrag' || fid === 'auswertung') {
+      const tab = fid === 'planAntrag' ? planFuerAntrag(a) : auswertungTabelle(a);
+      return tab && drucken(b, `${dateiBasis(a)}_${fid === 'planAntrag' ? 'Aussergerichtlicher-Plan' : 'Auswertung-Antworten'}.pdf`, async () => (await api('POST', '/api/tabelle/pdf', tab)).blob());
+    }
     return drucken(b, `${dateiBasis(a)}_${FORM_KURZ[fid]}.pdf`, async () => (await api('POST', `/api/formulare/${fid}/pdf`, { werte: pdfWerte(a, fid) })).blob());
   },
   async glListe() {
     try {
-      const r = await api('POST', '/api/tabelle/pdf', Z.glaeubigerliste(aktuelleAkte(), S.einst));
+      const r = await api('POST', '/api/tabelle/pdf', glTabelle(aktuelleAkte()));
       herunterladen(await r.blob(), `${dateiBasis(aktuelleAkte())}_Glaeubigerliste.pdf`);
     } catch (e) { toast('PDF konnte nicht erzeugt werden: ' + e.message, true); }
   },
@@ -1441,7 +1460,7 @@ const aktionen = {
 const PRUEF = { i: 0, seite: 1, laeuft: false };
 const LEERER_GL = { name: '', vertreter: '', vertreterAz: '', gesetzlich: '', strasse: '', plz: '', ort: '', az: '', grund: '', haupt: '', zinsen: '', zinsenBis: '', kosten: '',
   tituliert: false, nahestehend: false, sicherheit: '', sichArt: '', sichAn: '', sichDatum: '', sichNr: '', sichOffen: false, sichAbgefuehrt: false,
-  kategorie: 'sonstige', email: '', erst: '', erinnerung: '', antwort: '', zweit: '', planAntwort: '', planAntwortAm: '',
+  kategorie: 'sonstige', email: '', erst: '', erinnerung: '', antwort: '', zweit: '', planAntwort: '', planAntwortAm: '', planGrund: '',
   entstanden: '', zahlung: '', mahnbescheid: '', titelVom: '' };
 const normName = (s) => String(s || '').toLowerCase().replace(/ß/g, 'ss').replace(/[^a-z0-9äöü]+/g, ' ').trim();
 
@@ -1617,7 +1636,7 @@ function fasseZusammen(a, i, j) {
   ergaenzeForderung(neu, hinten, Z.namePasst(vorn.name, hinten.name));
   if (!vTeile(neu).name && vTeile(hinten).name) { vSetze(neu, vTeile(hinten)); neu.vertreterAz = hinten.vertreterAz || ''; }
   else if (!neu.vertreterAz && hinten.vertreterAz && Z.namePasst(vTeile(neu).name, vTeile(hinten).name)) neu.vertreterAz = hinten.vertreterAz;
-  if (!neu.planAntwort && hinten.planAntwort) neu.planAntwortAm = hinten.planAntwortAm || '';
+  if (!neu.planAntwort && hinten.planAntwort) { neu.planAntwortAm = hinten.planAntwortAm || ''; neu.planGrund = hinten.planGrund || ''; }
   ['erst', 'erinnerung', 'antwort', 'zweit', 'planAntwort'].forEach((k) => { if (!neu[k] && hinten[k]) neu[k] = hinten[k]; });
   if (hinten.nahestehend) neu.nahestehend = true;
   neu.briefe = [...hinten.briefe, ...vorn.briefe];
@@ -2246,7 +2265,7 @@ const briefDatei = (a, text) => `${dateiBasis(a)}_${text}`.replace(/[\\/:*?"<>|]
 
 function tabAnschreiben(a) {
   const st = glStaende(a), n = (z) => st.filter((x) => x.z === z).length;
-  const kz = S.einst.kanzlei || {};
+  const kz = gbBuero(a);
   if (!st.length) return `<div class="karte leer-hinweis"><b>Noch keine Gläubiger erfasst</b>Sobald Gläubiger in der Akte stehen, lassen sich hier die Anschreiben erzeugen und die Antworten verfolgen.
     <p><a class="knopf haupt" href="#/akte/${a.id}/glaeubiger">Zu den Gläubigern</a></p></div>`;
   const neu = st.filter((x) => x.z === 'offen'), neuMit = neu.filter((x) => glMitAnschrift(x.g));
@@ -2276,7 +2295,7 @@ function tabAnschreiben(a) {
   const weiter = (stummGl.length ? `<div class="infobox">${stummGl.length === 1 ? 'Ein Gläubiger hat' : stummGl.length + ' Gläubiger haben'} in der Frist nicht geantwortet. Für sie gilt weiter der Betrag aus dem eingelesenen Schreiben – er steht schon in der Gläubigerliste und im Plan.</div>` : '')
     + (planBereit ? `<div class="infobox">Alle Fristen sind abgelaufen oder beantwortet. Als Nächstes geht der Schuldenbereinigungsplan an die Gläubiger. <a class="knopf haupt klein" href="#/akte/${a.id}/plan">Zum Plan</a></div>` : '');
   gbAkte(a);
-  const anredeFeld = `<div class="raster" style="margin-bottom:12px">${a.verfahren === 'verbraucher' && !firmaName(a) ? anredeWahl(a, 'Anrede des Mandanten im Brief', 4) : ''}${feld(`Rechtsanwalt im Briefkopf (leer = ${kopfName(S.einst.kanzlei || {}) || 'Büro aus den Einstellungen'})`, 'gerichtBrief.kopf', { typ: 'select', opt: briefkoepfe().map((k) => [kopfName(k), kopfName(k)]), b: 5, neu: true })}<div class="f b3" style="align-self:end;display:flex;gap:8px"><button type="button" class="knopf" data-act="kopfBearbeiten" style="flex:1" title="Den gewählten Rechtsanwalt in den Einstellungen ändern">Bearbeiten</button><button type="button" class="knopf" data-act="kopfAnlegen" style="flex:1" title="Einen weiteren Rechtsanwalt anlegen">＋ Neu</button></div></div>`;
+  const anredeFeld = `<div class="raster" style="margin-bottom:12px">${a.verfahren === 'verbraucher' && !firmaName(a) ? anredeWahl(a, 'Anrede des Mandanten im Brief', 4) : ''}${feld(`Rechtsanwalt im Briefkopf (leer = ${kopfVorgabe()})`, 'gerichtBrief.kopf', { typ: 'select', opt: briefkoepfe().map((k) => [kopfName(k), kopfName(k)]), b: 5, neu: true })}<div class="f b3" style="align-self:end;display:flex;gap:8px"><button type="button" class="knopf" data-act="kopfBearbeiten" style="flex:1" title="Den gewählten Rechtsanwalt in den Einstellungen ändern">Bearbeiten</button><button type="button" class="knopf" data-act="kopfAnlegen" style="flex:1" title="Einen weiteren Rechtsanwalt anlegen">＋ Neu</button></div></div>`;
   return hinweise + weiter + anredeFeld + eingangKasten(a) + `<div class="summenzeile">
       <div><span>Angeschrieben</span><b>${angeschrieben} von ${st.length}</b></div>
       <div><span>Antworten</span><b>${antworten} von ${st.length}</b></div>
@@ -2302,11 +2321,11 @@ Object.assign(aktionen, {
     herunterladen(await r.blob(), briefDatei(a, `${BRIEF_NAME[b.dataset.art][0]}_${g.name}`) + '.pdf');
   },
   async briefMail(b) {
-    const a = aktuelleAkte(), g = a.glaeubiger[+b.dataset.i], brief = briefFuer(a, g, b.dataset.art);
+    const a = aktuelleAkte(), g = a.glaeubiger[+b.dataset.i], brief = briefFuer(a, g, b.dataset.art), kz = gbBuero(a);
     const name = `${BRIEF_NAME[b.dataset.art][0]}_${g.name}`;
     const mailtext = 'Sehr geehrte Damen und Herren,\n\nbitte beachten Sie unser Schreiben im Anhang.\n\nMit freundlichen Grüßen\n\n'
-      + [(S.einst.kanzlei || {}).berater, (S.einst.kanzlei || {}).name].filter(Boolean).join('\n');
-    const r = await api('POST', '/api/brief/eml', { an: String(g.email || '').trim(), von: (S.einst.kanzlei || {}).email || '', brief, mailtext, anhang: name });
+      + [kz.berater, kz.name].filter(Boolean).join('\n');
+    const r = await api('POST', '/api/brief/eml', { an: String(g.email || '').trim(), von: kz.email || '', brief, mailtext, anhang: name });
     herunterladen(await r.blob(), briefDatei(a, 'E-Mail_' + g.name) + '.eml');
     toast('E-Mail-Entwurf heruntergeladen. Datei öffnen, Vollmacht anhängen und im Mailprogramm absenden.');
   },
@@ -2323,10 +2342,12 @@ Object.assign(aktionen, {
       herunterladen(await r.blob(), briefDatei(a, BRIEF_NAME[art][1] + '_' + heute()) + '.pdf');
       const tag = heute();
       wer.forEach((g) => { g[feldName] = tag; });
+      const vorher = a.einigung.plan, jetzt = art === 'plan' ? planMerken(a) : null;
       speichereAkte(a);
       if (aktuelleAkte() === a) zeichne();
       toast(`${wer.length} ${BRIEF_NAME[art][wer.length === 1 ? 0 : 1]} erzeugt und mit heutigem Datum vermerkt.`, false, { text: 'Rückgängig', aktion() {
         wer.forEach((g) => { if (g[feldName] === tag) g[feldName] = ''; });
+        if (jetzt && a.einigung.plan === jetzt) { if (vorher) a.einigung.plan = vorher; else delete a.einigung.plan; }
         speichereAkte(a);
         if (aktuelleAkte() === a) zeichne();
         this.closest('div').remove();
@@ -2416,7 +2437,7 @@ function mdRechnung(a) {
     werte: { 'rechnungsnummer': m.rechnungNr || '', 'rechnungsbetrag': eur(brutto), 'leistung': r.leistung || '', 'steuerzeile': steuerzeile, 'zahlung': zahlung } };
 }
 function mandantBrief(a, art) {
-  const t = mandantTexte()[art], kz = S.einst.kanzlei || {}, m = mdAkte(a), p = a.person, gl = Z.glListe(a);
+  const t = mandantTexte()[art], kz = hausBuero(), m = mdAkte(a), p = a.person, gl = Z.glListe(a);
   const wer = firmaName(a) || Z.voll(p), anschrift = firmaName(a) ? [a.firma.strasse, Z.plzOrt(a.firma)] : [p.strasse, Z.plzOrt(p)];
   const tag = art === 'rechnung' ? (m.rechnungDatum || heute()) : heute();
   const w = Object.assign({
@@ -2448,7 +2469,7 @@ function mandantPaket(a) {
   return { briefe: ['info', ...(mitListe ? ['liste'] : []), 'rechnung'].map((k) => mandantBrief(a, k)), akte: a.id, dateien: vm ? [vm.datei] : [] };
 }
 function tabMandant(a) {
-  const m = mdAkte(a), r = rechnungEinst(), re = mdRechnung(a), vm = mdVollmacht(a), kz = S.einst.kanzlei || {}, gl = Z.glListe(a);
+  const m = mdAkte(a), r = rechnungEinst(), re = mdRechnung(a), vm = mdVollmacht(a), kz = hausBuero(), gl = Z.glListe(a);
   const mail = String(a.person.email || '').trim();
   const punkt = (ok, titel, unter, knopf) => `<div class="md-punkt${ok ? ' ok' : ''}"><span class="md-haken" aria-hidden="true">${ok ? '✓' : ''}</span><div><b>${titel}</b><div class="klein">${unter}</div></div><span class="frei"></span>${knopf}</div>`;
   return (!(kz.name && kz.strasse && kz.plzOrt) ? '<div class="hinweisbox">Für den Briefkopf fehlen Name und Anschrift des Büros – bitte unter <a href="#/einstellungen">Einstellungen</a> eintragen.</div>' : '') +
@@ -2596,7 +2617,8 @@ function gbAnlagenVorschlag(a) {
   const W = werte(a, 'vinso');
   return [...W.blaetter.filter((b) => b.benutzt || a.antrag.leereBlaetter).map((b) => (b.id === 'haupt' ? GB_FRUEHER[0] : (b.ergaenzung ? `Ergänzungsblatt ${b.id} zum Vermögensverzeichnis` : `Anlage ${b.id.replace(/ (fest|flexibel)$/, '')} zum Eröffnungsantrag`))),
     ...(W.zusatz.length ? ['Zusatzblatt zum Eröffnungsantrag'] : []), ...(a.antrag.stundung ? ['Antrag auf Verfahrenskostenstundung', 'Erklärung über die persönlichen und wirtschaftlichen Verhältnisse'] : []),
-    ...(a.antrag.rsb ? ['Antrag auf Erteilung der Restschuldbefreiung (nebst Anlagen)'] : []), ...(Z.glListe(a).length ? ['Gläubiger- und Forderungsverzeichnis (Übersicht)'] : [])].filter((z, i, l) => l.indexOf(z) === i);
+    ...(a.antrag.rsb ? ['Antrag auf Erteilung der Restschuldbefreiung (nebst Anlagen)'] : []), ...(Z.glListe(a).length ? ['Gläubiger- und Forderungsverzeichnis (Übersicht)'] : []),
+    ...(planFuerAntrag(a) ? ['Außergerichtlicher Schuldenbereinigungsplan vom ' + Z.datum(Z.planTag(a, einigungAntrag(a)))] : []), ...(auswertungFuerAntrag(a) ? ['Auswertung der Antworten der Gläubiger zum außergerichtlichen Plan'] : [])].filter((z, i, l) => l.indexOf(z) === i);
 }
 function gbAnlagenRegel(a) {
   return [...formulareFuer(a).filter((fm) => !fm.fehlt && !((fm.id === 'rsb' && !a.antrag.rsb) || (['vks', 'erklaerung'].includes(fm.id) && !a.antrag.stundung))).map((fm) => fm.titel),
@@ -2610,7 +2632,7 @@ function gbEigen(a) {
 const gbAnlagen = (a) => { const eigen = gbEigen(a); return eigen.length ? eigen : gbAnlagenVorschlag(a); };
 // Passt die eigene Liste noch zu dem, was gedruckt wird? Verglichen werden die Anlagen und Ergänzungsblätter
 function gbUnterschied(a) {
-  const nr = (z) => { const m = /(Anlage|Ergänzungsblatt)\s+(\d+(?:\s?[A-K](?![a-zäöüß]))?)/.exec(z); return m ? `${m[1]} ${m[2].replace(/(\d)\s?([A-K])/, '$1 $2')}` : ''; };
+  const nr = (z) => { const m = /(Anlage|Ergänzungsblatt)\s+(\d+(?:\s?[A-K](?![a-zäöüß]))?)/.exec(z); return m ? `${m[1]} ${m[2].replace(/(\d)\s?([A-K])/, '$1 $2')}` : (/auswertung.*(antwort|gläubiger)/i.test(z) ? 'Auswertung der Antworten der Gläubiger' : (/au(ß|ss)ergerichtlich.*plan/i.test(z) ? 'Außergerichtlicher Schuldenbereinigungsplan' : '')); };
   const eigen = gbEigen(a).map(nr).filter(Boolean), soll = gbAnlagenVorschlag(a).map(nr).filter(Boolean);
   if (gbArt(a) !== 'verbraucher' || !eigen.length) return '';
   const fehlt = soll.filter((z) => !eigen.includes(z)), zuviel = eigen.filter((z) => !soll.includes(z));
@@ -2634,9 +2656,13 @@ let KOPF_OFFEN = -1;          // welcher Anwalt in den Einstellungen aufgeklappt
 const KOPF_LEER = { name: '', stelle: '', stelleText: '', sachbearbeiter: '', zusatz: '', berater: '', strasse: '', plzOrt: '', telefon: '', telefax: '', email: '', web: '', bank: '', iban: '', bic: '' };
 const kopfName = (k) => [String(k.berater || '').trim(), String(k.name || '').trim()].filter(Boolean).join(' – ');
 const briefkoepfe = () => (S.einst.briefkoepfe || []).filter((k) => kopfName(k));
-const kopfGewaehlt = (a) => { const wahl = String(gbAkte(a).kopf || ''); return (wahl && briefkoepfe().find((x) => kopfName(x) === wahl)) || null; };
+// Steht in den Einstellungen oben kein Büro, aber genau ein Rechtsanwalt, gilt dieser für alle Schreiben und Vordrucke
+const kopfAllein = () => { const l = briefkoepfe(); return l.length === 1 && !kopfName(S.einst.kanzlei || {}) ? l[0] : null; };
+const kopfGewaehlt = (a) => { const wahl = String(gbAkte(a).kopf || ''); return (wahl && briefkoepfe().find((x) => kopfName(x) === wahl)) || kopfAllein(); };
+const hausBuero = () => kopfAllein() || S.einst.kanzlei || {};          // für alles, wofür in der Akte kein Rechtsanwalt gewählt wird
+const kopfVorgabe = () => kopfName(hausBuero()) || 'Büro aus den Einstellungen';
 function gbBuero(a) {
-  const wahl = String(gbAkte(a).kopf || ''), k = wahl && briefkoepfe().find((x) => kopfName(x) === wahl);
+  const k = kopfGewaehlt(a);
   if (k) return Object.assign({}, KOPF_LEER, k);
   const kz = S.einst.kanzlei || {}, r = rechnungEinst();
   return Object.assign({}, KOPF_LEER, kz, { bank: r.bank, iban: r.iban, bic: r.bic });
@@ -2680,7 +2706,7 @@ function gerichtBriefKarte(a) {
       ${firmaName(a) ? '' : anredeWahl(a, 'Anrede des Mandanten', 3)}
       ${feld(`Datum (leer = ${a.antrag.datum ? 'Datum des Antrags' : 'heute'})`, 'gerichtBrief.datum', { typ: 'date', b: 3, neu: true })}
       ${feld(`Text (leer = ${Z.label(GERICHT_ARTEN, a.verfahren === 'regel' || a.verfahren === 'kapital' ? 'regel' : 'verbraucher')})`, 'gerichtBrief.art', { typ: 'select', opt: GERICHT_ARTEN, b: 6, neu: true })}
-      ${feld(`Rechtsanwalt im Briefkopf (leer = ${kopfName(S.einst.kanzlei || {}) || 'Büro aus den Einstellungen'})`, 'gerichtBrief.kopf', { typ: 'select', opt: briefkoepfe().map((k) => [kopfName(k), kopfName(k)]), b: 9, neu: true })}
+      ${feld(`Rechtsanwalt im Briefkopf (leer = ${kopfVorgabe()})`, 'gerichtBrief.kopf', { typ: 'select', opt: briefkoepfe().map((k) => [kopfName(k), kopfName(k)]), b: 9, neu: true })}
       <div class="f b3" style="align-self:end;display:flex;gap:8px"><button type="button" class="knopf" data-act="kopfBearbeiten" style="flex:1" title="Den gewählten Rechtsanwalt in den Einstellungen ändern">Bearbeiten</button><button type="button" class="knopf" data-act="kopfAnlegen" style="flex:1" title="Einen weiteren Rechtsanwalt anlegen">＋ Neu</button></div>
       ${feld('Anlagen – eine je Zeile (leer = Vorschlag unten)', 'gerichtBrief.anlagen', { typ: 'area', b: 12, zeilen: eigen ? Math.min(20, liste.length + 2) : 3, neu: true })}
     </div>
@@ -2772,7 +2798,7 @@ function gerichtVorlageKarte() {
 // Ist das Postfach unter Einstellungen eingetragen, verschickt das Programm die Schreiben selbst: Brief als PDF im Anhang,
 // dazu die unterschriebene Vollmacht aus den Unterlagen. Ohne Postfach bleibt es beim Entwurf fuer das Mailprogramm.
 const postBereit = () => !!(S.post && S.post.eingerichtet && !S.post.aus);
-const mailGruss = () => { const kz = S.einst.kanzlei || {}; return 'Mit freundlichen Grüßen\n\n' + [kz.berater, kz.name].filter(Boolean).join('\n'); };
+const mailGruss = () => { const kz = hausBuero(); return 'Mit freundlichen Grüßen\n\n' + [kz.berater, kz.name].filter(Boolean).join('\n'); };
 const vollmachtAnhang = (a) => { const vm = mdVollmacht(a); return vm ? [{ name: 'Vollmacht', akte: a.id, dateien: [vm.datei] }] : []; };
 function briefPost(a, g, art) {
   const brief = briefFuer(a, g, art), vm = vollmachtAnhang(a);
@@ -2806,6 +2832,7 @@ Object.assign(aktionen, {
       await jetztSpeichern();
       await api('POST', '/api/post/senden', briefPost(a, g, art));
       if (!g[BRIEF_FELD[art]]) g[BRIEF_FELD[art]] = heute();
+      if (art === 'plan') planMerken(a);
       speichereAkte(a);
       toast(`${BRIEF_NAME[art][0]} an ${g.email} gesendet.`);
     } catch (e) { toast(e.message, true); }
@@ -2826,6 +2853,7 @@ Object.assign(aktionen, {
       try {
         await api('POST', '/api/post/senden', briefPost(a, g, art));
         g[BRIEF_FELD[art]] = heute();
+        if (art === 'plan' && !gut) planMerken(a);
         gut++;
         speichereAkte(a);
       } catch (e) {
@@ -2840,7 +2868,7 @@ Object.assign(aktionen, {
   async mdMail(b) {
     const a = aktuelleAkte(), m = mdAkte(a), an = String(a.person.email || '').trim(), wer = firmaName(a) || Z.voll(a.person);
     if (!an) return;
-    const nachricht = { an, von: (S.einst.kanzlei || {}).email || '', betreff: 'Ihre Unterlagen zum Entschuldungsverfahren',
+    const nachricht = { an, von: hausBuero().email || '', betreff: 'Ihre Unterlagen zum Entschuldungsverfahren',
       text: `Guten Tag ${wer},\n\nim Anhang erhalten Sie unser Anschreiben zum weiteren Ablauf, Ihre Gläubigerliste, unsere Rechnung und eine Kopie Ihrer Vollmacht.\n\n`
         + 'Bitte vergleichen Sie jede Post, die Sie noch erhalten, mit der Gläubigerliste. Steht der Gläubiger nicht darauf, senden Sie uns das Schreiben bitte unverzüglich zu.\n\n' + mailGruss(),
       anhaenge: [Object.assign({ name: 'Unterlagen_' + wer }, mandantPaket(a))] };
@@ -3259,13 +3287,13 @@ function planWerte(a, pr, g) {
     'pfändbar-satz': pr.pf > 0 ? `Somit ergibt sich ${beiUnterhalt} ein pfändbarer Betrag nach der Tabelle zu § 850c ZPO von ${Z.eur(pr.pf)} € monatlich.` : `Somit ergibt sich ${beiUnterhalt} nach der Tabelle zu § 850c ZPO kein pfändbarer Betrag.` };
 }
 // Der Plan als Tabelle (PDF): eigene Datei und Anlage zu jedem Zweitschreiben
-function planTabelle(a, pr) {
-  const kz = S.einst.kanzlei || {}, raten = pr.art === 'raten';
+function planTabelle(a, pr, tag) {
+  const kz = gbBuero(a), raten = pr.art === 'raten';
   const spalte = (alle, nurRaten) => (raten ? alle : alle.filter((_, i) => i !== nurRaten));
   return {
     titel: 'Außergerichtlicher Schuldenbereinigungsplan',
     unter: [firmaName(a) ? Z.zeile(a.firma.name, a.firma.strasse, Z.plzOrt(a.firma)) : Z.zeile(Z.voll(a.person), a.person.geburtsdatum ? 'geb. ' + Z.datum(a.person.geburtsdatum) : '', a.person.strasse, Z.plzOrt(a.person)),
-      Z.zeile(a.az ? 'Aktenzeichen ' + a.az : '', 'Stand ' + Z.datum(heute())), planSatz(a, pr),
+      Z.zeile(a.az ? 'Aktenzeichen ' + a.az : '', 'Stand ' + Z.datum(tag || heute())), planSatz(a, pr),
       ...(firmaName(a) ? [] : [`Persönliche Verhältnisse: ${planVerhaeltnisse(a, pr)}. Pfändbar nach § 850c ZPO: ${planPfaendbar(pr)}.`])],
     kopf: spalte(['Nr.', 'Gläubiger, Anschrift', 'Aktenzeichen des Gläubigers', 'Forderung EUR', 'Anteil %', 'monatlich EUR', 'Zahlung gesamt EUR'], 5),
     breiten: spalte([3, 24, 13, 10, 7, 9, 10], 5),
@@ -3276,19 +3304,169 @@ function planTabelle(a, pr) {
   };
 }
 
+// Den Plan so festhalten, wie er gerade verschickt wird: Genau diese Fassung liegt später dem Antrag bei
+function planMerken(a) {
+  const pr = planRechnung(a);
+  a.einigung.plan = { am: heute(), art: pr.art, rate: pr.rate, einmal: pr.einmal, laufzeit: pr.laufzeit, beginn: pr.beginn, summe: pr.summe, gesamt: pr.gesamt, zahl: pr.zeilen.length, tabelle: planTabelle(a, pr) };
+  return a.einigung.plan;
+}
+// Der außergerichtliche Plan für den Antrag: die verschickte Fassung, sonst aus den Angaben der Akte; null, solange er nicht verschickt ist
+function planFuerAntrag(a) {
+  if (!istVerbraucher(a)) return null;
+  const st = einigungAntrag(a), tag = Z.planTag(a, st), alt = a.einigung.plan;
+  if (!tag) return null;
+  if (alt && alt.tabelle) return Object.assign({}, alt.tabelle, { unter: (alt.tabelle.unter || []).map((z) => z.replace(/Stand \d{2}\.\d{2}\.\d{4}$/, 'Stand ' + Z.datum(tag))) });
+  const pr = planRechnung(a);
+  return planFehler(pr) ? null : planTabelle(a, pr, tag);
+}
+
+// ---- Auswertung: Wie viele Gläubiger haben dem Plan zugestimmt, wie viele nicht?
+// Auf der Seite gilt der heutige Tag. Im Antrag gilt der Tag des Antrags: Liegt er in der Zukunft, sind Fristen bis dahin abgelaufen.
+const einigungAntrag = (a) => Z.einigungStand(a, a.antrag.datum && a.antrag.datum > heute() ? a.antrag.datum : '', fristNach);
+const AUSWERTUNG = [['ja', 'stimmen zu', 'stimmt zu', '<path d="M5 12.5l4.5 4.5L19 7.5"/>'], ['still', 'keine Antwort', 'keine Antwort', '<path d="M6 12h12"/>'], ['laeuft', 'Frist läuft noch', 'Frist läuft', '<circle cx="12" cy="12" r="7.5"/><path d="M12 8v4.3l2.8 1.7"/>'],
+  ['ohne', 'Plan nicht verschickt', 'nicht verschickt', '<rect x="4.5" y="7" width="15" height="10.5" rx="1.5"/><path d="M5 8l7 5.2L19 8"/>'], ['nein', 'lehnen ab', 'lehnt ab', '<path d="M7 7l10 10M17 7L7 17"/>']];
+const AUSW_FOLGE = ['ja', 'nein', 'still', 'laeuft', 'ohne'];          // Reihenfolge in Kacheln und Tabelle; in den Balken steht die Ablehnung am anderen Ende
+function auswertungTeile(st) {
+  const n = st.gl.length;
+  return AUSWERTUNG.map(([k, titel, einzeln, bild]) => { const summe = st.betrag(st[k]); return { k, titel, einzeln, bild, liste: st[k], n: st[k].length, summe, kopf: n ? st[k].length / n : 0, teil: st.summe ? summe / st.summe : 0 }; });
+}
+// Das Ergebnis in Sätzen, für das PDF und (ohne den Satz zum Scheitern, der dort die Überschrift ist) für die Seite
+function auswertungSaetze(st, seite) {
+  const n = st.gl.length, ja = st.ja.length, l = [];
+  if (n && ja === n) return ['Alle Gläubiger haben dem Plan zugestimmt. Die außergerichtliche Einigung ist zustande gekommen.'];
+  const nichts = st.gescheitert ? `Keiner der ${n} Gläubiger hat zugestimmt` : `Bisher hat keiner der ${n} Gläubiger ${st.nein.length ? 'zugestimmt' : 'geantwortet'}`;
+  l.push(`${ja ? `Zugestimmt ${ja === 1 ? 'hat' : 'haben'} ${st.gescheitert ? '' : 'bisher '}${ja} von ${n} Gläubigern` : (n === 1 ? nichts.replace('keiner der 1 Gläubiger', 'der einzige Gläubiger nicht').replace('Keiner der 1 Gläubiger hat', 'Der einzige Gläubiger hat nicht') : nichts)}${ja ? ` mit ${Z.eur(st.jaSumme) || '0,00'} EUR von ${Z.eur(st.summe) || '0,00'} EUR (${prozent(st.summe ? st.jaSumme / st.summe : 0)} % der Forderungssumme)` : ''}.`);
+  if (st.gescheitert && !seite) l.push(`Die außergerichtliche Einigung ist ${st.am ? `am ${Z.datum(st.am)} ` : ''}endgültig gescheitert${st.offen && st.laut ? '; das steht fest, auch wenn noch Antworten fehlen' : ''}.`);
+  if (!st.gescheitert && (st.laeuft.length || st.ohne.length)) l.push([st.laeuft.length ? `${st.laeuft.length === 1 ? 'Ein Gläubiger kann' : st.laeuft.length + ' Gläubiger können'} noch bis ${Z.datum(st.laeuft.map(st.ende).sort().pop())} antworten` : '', st.ohne.length ? `an ${st.ohne.length === 1 ? 'einen Gläubiger' : st.ohne.length + ' Gläubiger'} ist der Plan noch nicht verschickt` : ''].filter(Boolean).join(', ').replace(/^./, (c) => c.toUpperCase()) + '.');
+  if (st.mehrheit) l.push('Mehr als die Hälfte nach Köpfen und Summen hat zugestimmt: Das Gericht kann die fehlenden Zustimmungen auf Antrag ersetzen (§ 309 InsO).');
+  else if (st.gescheitert) l.push('Eine Ersetzung der fehlenden Zustimmungen durch das Gericht setzt mehr als die Hälfte nach Köpfen und Summen voraus (§ 309 InsO); das ist ' + (st.laeuft.length ? 'bisher ' : '') + 'nicht erreicht.');
+  return l;
+}
+// Die Auswertung als Blatt für den Antrag und die Akte
+function auswertungTabelle(a) {
+  const st = einigungAntrag(a), teile = auswertungTeile(st), n = st.gl.length, kz = gbBuero(a);
+  const wort = { ja: 'Zustimmung', nein: 'Ablehnung', still: 'keine Antwort innerhalb der Frist', laeuft: 'noch keine Antwort, Frist läuft', ohne: 'Plan nicht verschickt' }, von = (g) => teile.find((x) => x.liste.includes(g)).k;
+  const zeigen = AUSW_FOLGE.map((k) => teile.find((x) => x.k === k)).filter((x) => x.n || ['ja', 'nein', 'still'].includes(x.k));
+  return {
+    titel: 'Auswertung der Antworten auf den außergerichtlichen Schuldenbereinigungsplan',
+    unter: [firmaName(a) ? Z.zeile(a.firma.name, a.firma.strasse, Z.plzOrt(a.firma)) : Z.zeile(Z.voll(a.person), a.person.geburtsdatum ? 'geb. ' + Z.datum(a.person.geburtsdatum) : '', a.person.strasse, Z.plzOrt(a.person)),
+      Z.zeile(a.az ? 'Aktenzeichen ' + a.az : '', Z.planTag(a, st) ? 'Plan vom ' + Z.datum(Z.planTag(a, st)) : '', 'Stand ' + Z.datum(a.antrag.datum > heute() ? a.antrag.datum : heute())), ...auswertungSaetze(st)],
+    kurz: { kopf: ['Ergebnis', 'Gläubiger', 'Anteil nach Köpfen %', 'Forderungen EUR', 'Anteil nach Summen %'], breiten: [14, 6, 10, 9, 10], rechts: [1, 2, 3, 4], anteil: 0.72,
+      zeilen: zeigen.map((x) => [wort[x.k].replace(/^./, (c) => c.toUpperCase()), String(x.n), prozent(x.kopf), Z.eur(x.summe) || '0,00', prozent(x.teil)]),
+      summe: ['Summe', String(n), n ? '100,00' : '0,00', Z.eur(st.summe) || '0,00', st.summe ? '100,00' : '0,00'] },
+    kopf: ['Nr.', 'Gläubiger', 'Aktenzeichen des Gläubigers', 'Forderung EUR', 'Anteil %', 'Plan verschickt', 'Antwort', 'Antwort am', 'Angegebener Grund'],
+    breiten: [3, 20, 12, 9, 6, 8, 12, 9, 17], rechts: [3, 4],
+    zeilen: st.gl.map((g, i) => { const k = von(g); return [i + 1, g.name || '', g.az || '', Z.eur(Z.glSumme(g)) || '0,00', prozent(st.summe ? Z.glSumme(g) / st.summe : 0), Z.datum(g.zweit), wort[k],
+      g.planAntwort ? Z.datum(g.planAntwortAm) : (g.zweit ? 'Frist bis ' + Z.datum(st.ende(g)) : ''), k === 'nein' ? g.planGrund || '' : '']; }),
+    summe: ['', `Summe (${n} Gläubiger)`, '', Z.eur(st.summe) || '0,00', st.summe ? '100,00' : '0,00', '', '', '', ''],
+    fuss: Z.zeile(kz.name, kz.strasse, kz.plzOrt),
+  };
+}
+const auswertungFuerAntrag = (a) => (istVerbraucher(a) && einigungAntrag(a).erfasst ? auswertungTabelle(a) : null);
+// Seite „Plan & Auswertung“: Kacheln, zwei Balken (nach Köpfen und nach Forderungen) und das Ergebnis
+function auswertungKarte(a) {
+  const st = Z.einigungStand(a, '', fristNach), priv = istVerbraucher(a), n = st.gl.length, ohneTag = st.gl.filter((g) => !g.zweit);
+  const datum = ohneTag.length ? `<span class="ausw-datum"><input type="date" class="tagfeld" id="planAlleAm" max="${heute()}" aria-label="Plan verschickt am"><button type="button" class="knopf klein" data-act="planAlleVerschickt">bei ${ohneTag.length === n ? `allen ${n} Gläubigern` : (ohneTag.length === 1 ? 'einem Gläubiger' : `den übrigen ${ohneTag.length} Gläubigern`)} eintragen</button></span>` : '';
+  if (!st.erfasst) {
+    return !priv ? '' : `<section class="karte ausw" id="auswertung"><h2>Auswertung: Wer stimmt dem Plan zu?<span class="hinweis">daraus entstehen Anlage 2 und 2 A</span></h2>
+      <p class="ki-text">Noch ist keine Antwort eingetragen. In drei Schritten ist die Auswertung fertig:</p>
+      <ol class="ausw-schritte">
+        <li><div><b>Plan verschicken</b> – unten mit „Zweitschreiben erzeugen“. Ist der Plan schon verschickt, genügt das Datum: ${datum}</div></li>
+        <li><div><b>Antworten eintragen</b> – in der Tabelle bei jedem Gläubiger „stimmt zu“ oder „lehnt ab“ wählen. <button type="button" class="knopf klein" data-act="planAntworten">Zur Tabelle</button></div></li>
+        <li><div><b>Fertig</b> – das Programm zählt aus, wer zugestimmt, abgelehnt oder in ${fristTage()} Tagen nicht geantwortet hat, und füllt Anlage 2 und 2 A aus.</div></li>
+      </ol></section>`;
+  }
+  const teile = auswertungTeile(st).filter((x) => x.n || ['ja', 'still', 'nein'].includes(x.k)), gewinn = st.ja.length === n;
+  const kachel = (x) => `<div class="ausw-kachel ${x.k}${x.n ? '' : ' null'}"><span class="ausw-bild"><svg viewBox="0 0 24 24" aria-hidden="true">${x.bild}</svg></span><div><span>${x.titel}</span><b>${x.n}<small> von ${n}</small></b><em>${Z.eur(x.summe) || '0,00'} €<i>${prozent(x.teil)} %</i></em></div></div>`;
+  const balken = (titel, wert, einheit) => { const da = teile.filter((x) => x[wert] > 0), ja = teile.find((x) => x.k === 'ja');
+    return `<div class="ausw-zeile"><span class="ausw-name">${titel}</span><div class="ausw-leiste" role="img" aria-label="${titel}: ${da.map((x) => `${x.titel} ${prozent(x[wert])} %`).join(', ')}">${da.map((x) => `<i class="${x.k}" style="flex-grow:${(x[wert] * 100).toFixed(3)}" title="${x.titel}: ${einheit(x)} (${prozent(x[wert])} %)"></i>`).join('')}</div><span class="ausw-wert"><b>${prozent(ja[wert])} %</b> Zustimmung</span></div>`; };
+  const saetze = auswertungSaetze(st, true), stA = einigungAntrag(a), spaeter = !st.gescheitert && stA.gescheitert, keine = !st.ja.length && !st.nein.length && st.still.length > 0;
+  const anders = Z.planAenderungen(a.einigung.plan, planRechnung(a));
+  return `<section class="karte ausw" id="auswertung"><h2>Auswertung: Wer stimmt dem Plan zu?<span class="hinweis">${priv ? 'daraus entstehen Anlage 2 und 2 A · ' : ''}Stand ${Z.datum(heute())}</span></h2>
+    <div class="ausw-kacheln">${AUSW_FOLGE.map((k) => teile.find((x) => x.k === k)).filter(Boolean).map(kachel).join('')}</div>
+    <div class="ausw-balken">${balken('nach Köpfen', 'kopf', (x) => `${x.n} Gläubiger`)}${balken('nach Forderungen', 'teil', (x) => `${Z.eur(x.summe) || '0,00'} €`)}
+      <p class="ausw-haelfte">Gestrichelte Linie: die Hälfte. Liegt die Zustimmung in beiden Balken darüber, kann das Gericht die fehlenden Zustimmungen ersetzen (§ 309 InsO).</p></div>
+    <div class="ausw-fazit ${gewinn ? 'ja' : (st.gescheitert ? 'nein' : 'laeuft')}"><b>${esc(gewinn ? 'Einigung erreicht.' : (st.gescheitert ? `Der außergerichtliche Einigungsversuch ist ${st.am ? `am ${Z.datum(st.am)} ` : ''}gescheitert${st.offen && st.laut ? ' – das steht schon fest, auch wenn noch Antworten fehlen' : ''}.` : 'Noch offen.'))}</b> ${esc(saetze.join(' '))}
+      ${keine ? '<b>Es ist noch keine einzige Antwort eingetragen – bitte prüfen, ob Gläubiger geantwortet haben.</b>' : (st.gescheitert && !gewinn ? 'Der Insolvenzantrag kann jetzt gestellt werden.' : '')}${spaeter ? ` Im Antrag mit Datum ${esc(Z.datum(a.antrag.datum))} gilt die Einigung als gescheitert, weil die Fristen bis dahin abgelaufen sind.` : ''}</div>
+    ${anders.length ? `<div class="hinweisbox">Verschickt wurde der Plan vom ${esc(Z.datum(a.einigung.plan.am))}. Seitdem hat sich geändert: ${esc(anders.join('; '))}. Dem Antrag liegt die verschickte Fassung bei${priv ? ', die Unterschiede stehen in Anlage 2 A' : ''}.
+      <button type="button" class="knopf klein" data-act="planAlt">Verschickten Plan ansehen</button> <button type="button" class="knopf klein" data-act="planAltWeg" title="Nur wenn die Gläubiger den Plan mit den heutigen Angaben bekommen haben">Heutigen Plan als verschickt eintragen</button></div>` : ''}
+    ${ohneTag.length ? `<p class="ausw-nach">Plan auf anderem Weg verschickt? Datum ${datum}</p>` : ''}
+    <div class="ausw-knoepfe">
+      <button type="button" class="knopf${keine || (st.offen && !st.gescheitert) ? ' haupt' : ''}" data-act="planAntworten">Antworten eintragen</button>
+      <button type="button" class="knopf" data-act="auswertungPdf">Auswertung als PDF</button><button type="button" class="knopf" data-act="druck" data-fid="auswertung">${DRUCK_BILD}Drucken</button>
+      ${priv ? `<a class="knopf" href="#/akte/${a.id}/formular/vinso/4">Anlage 2 ansehen</a><a class="knopf" href="#/akte/${a.id}/formular/vinso/5">Anlage 2 A ansehen</a>` : ''}
+      ${st.gescheitert && !gewinn ? `<a class="knopf${keine ? '' : ' haupt'}" href="#/akte/${a.id}/formulare">Zum Insolvenzantrag</a>` : ''}
+    </div></section>`;
+}
+// Reiter „Formulare“: die Auswertung und der außergerichtliche Plan als eigene Blätter
+function einigungFk(a) {
+  if (!istVerbraucher(a)) return '';
+  const st = einigungAntrag(a), plan = planFuerAntrag(a);
+  return `<div class="fk"><h2>Auswertung der Gläubiger-Antworten</h2><p>Wer dem außergerichtlichen Plan zugestimmt hat und wer nicht · Grundlage für Anlage 2 und 2 A · liegt beim Drucken aller Formulare bei</p>
+        <div class="stand">${st.erfasst ? `<span class="a">${st.ja.length} von ${st.gl.length} ${st.ja.length === 1 ? 'stimmt' : 'stimmen'} zu, ${st.nein.length} ${st.nein.length === 1 ? 'lehnt' : 'lehnen'} ab, ${st.stumm.length} ohne Antwort</span>` : '<span class="m">noch keine Antworten eingetragen</span>'}</div>
+        <div class="aktionen"><a class="knopf${st.erfasst ? '' : ' haupt'}" href="#/akte/${a.id}/plan">${st.erfasst ? 'Ansehen und ergänzen' : 'Antworten eintragen'}</a>
+          <button class="knopf" data-act="auswertungPdf" ${st.erfasst ? '' : 'disabled'}>PDF herunterladen</button>
+          <button class="knopf" data-act="druck" data-fid="auswertung" ${st.erfasst ? '' : 'disabled'}>${DRUCK_BILD}Drucken</button></div></div>
+      <div class="fk"><h2>Außergerichtlicher Schuldenbereinigungsplan</h2><p>Der gescheiterte Plan muss dem Antrag beiliegen (§ 305 InsO)${plan ? ` · verschickt am ${esc(Z.datum(Z.planTag(a, st)))} · liegt beim Drucken aller Formulare bei` : ''}</p>
+        <div class="stand">${plan ? '' : `<span class="m">${st.raus.length ? 'Angebot noch unvollständig' : 'noch nicht verschickt'}</span>`}</div>
+        <div class="aktionen"><a class="knopf" href="#/akte/${a.id}/plan">Ansehen und ergänzen</a>
+          <button class="knopf" data-act="planAlt" ${plan ? '' : 'disabled'}>PDF herunterladen</button>
+          <button class="knopf" data-act="druck" data-fid="planAntrag" ${plan ? '' : 'disabled'}>${DRUCK_BILD}Drucken</button></div></div>`;
+}
+Object.assign(aktionen, {
+  planAntworten() { const k = document.getElementById('planAntworten'); if (k) k.scrollIntoView({ behavior: 'smooth', block: 'start' }); },
+  // Plan auf anderem Weg verschickt: das Datum bei allen Gläubigern eintragen, bei denen noch keines steht
+  planAlleVerschickt() {
+    const a = aktuelleAkte(), el = document.getElementById('planAlleAm'), tag = (el && el.value) || '';
+    if (!tagVon(tag)) { if (el) el.focus(); return toast('Bitte zuerst das Datum wählen, an dem der Plan verschickt wurde.', true); }
+    if (tag > heute()) return toast('Das Datum liegt in der Zukunft.', true);
+    const wer = Z.glListe(a).filter((g) => !g.zweit);
+    wer.forEach((g) => { g.zweit = tag; });
+    speichereAkte(a); zeichne();
+    toast(`Versand am ${Z.datum(tag)} bei ${wer.length === 1 ? 'einem Gläubiger' : wer.length + ' Gläubigern'} eingetragen.`, false, { text: 'Rückgängig', aktion() {
+      wer.forEach((g) => { if (g.zweit === tag) g.zweit = ''; });
+      speichereAkte(a);
+      if (aktuelleAkte() === a) zeichne();
+      this.closest('div').remove();
+    } });
+  },
+  async auswertungPdf() {
+    const a = aktuelleAkte(), r = await api('POST', '/api/tabelle/pdf', auswertungTabelle(a));
+    herunterladen(await r.blob(), briefDatei(a, 'Auswertung-Antworten') + '.pdf');
+  },
+  async planAlt() {
+    const a = aktuelleAkte(), alt = a.einigung.plan, tab = planFuerAntrag(a) || (alt && alt.tabelle);
+    if (!tab) return;
+    const r = await api('POST', '/api/tabelle/pdf', tab);
+    herunterladen(await r.blob(), briefDatei(a, 'Aussergerichtlicher-Plan') + '.pdf');
+  },
+  planAltWeg() {
+    const a = aktuelleAkte(), alt = a.einigung.plan;
+    if (!alt || !confirm('Den Plan mit den heutigen Angaben als verschickt eintragen?\n\nNur richtig, wenn die Gläubiger genau diesen Plan bekommen haben. Die bisher gespeicherte Fassung wird dabei ersetzt.')) return;
+    const neu = planMerken(a);
+    neu.am = alt.am;
+    speichereAkte(a); zeichne();
+  },
+});
+
 // Verbraucherinsolvenz: Angaben zum Scheitern der Einigung (Anlagen 2 und 2 A) und Texte zum gerichtlichen Plan (Anlagen 7 B und 7 C)
+const GRUENDE_ABLEHNUNG = ['Quote zu gering', 'Nullplan wird grundsätzlich abgelehnt', 'Laufzeit zu lang', 'Abtretung oder andere Sicherheit soll bestehen bleiben', 'Forderung aus unerlaubter Handlung', 'Bürge oder Mithaftender vorhanden', 'ohne Begründung'];
+// Was das Programm in Anlage 2 A einsetzt, solange ein Feld leer ist
+const vorschlagText = (id, text) => `<p class="f b12 vorschlag"${text ? '' : ' hidden'}>Leer gelassen steht im Antrag: „<span data-out="${id}">${esc(text)}</span>“</p>`;
 function einigungKarten(a) {
   if (!istVerbraucher(a)) return '';
-  const e = a.einigung, st = Z.einigungStand(a, '', fristNach);
-  return karte('Scheitern der Einigung', `<p class="ki-text">Aus den Antworten oben: ${st.laut ? `gescheitert${st.vorschlag ? ' am ' + esc(Z.datum(st.vorschlag)) : ''}, zugestimmt haben ${st.ja.length} von ${st.gl.length} Gläubigern.` : 'noch nicht gescheitert – ein Gläubiger lehnt ab oder die Frist läuft ohne Antwort ab.'} Ein Datum unten geht vor.</p>` + raster(
+  const e = a.einigung, st = einigungAntrag(a), a2 = Z.anlage2A(a, st, planRechnung(a)), v = a2.vorschlag, leer = (k) => !String(e[k] || '').trim();
+  const wahl = (k, opt) => [['', v[k] ? `automatisch: ${Z.label(opt, v[k])}` : ''], ...opt];
+  return karte('Scheitern der Einigung', `<p class="ki-text">Aus den Antworten der Gläubiger: ${st.laut ? `gescheitert${st.vorschlag ? ' am ' + esc(Z.datum(st.vorschlag)) : ''}, zugestimmt haben ${st.ja.length} von ${st.gl.length} Gläubigern.` : 'noch nicht gescheitert – ein Gläubiger lehnt ab oder die Frist läuft ohne Antwort ab.'} Was hier leer bleibt, setzt das Programm aus den Antworten ein; ein eigener Eintrag geht vor.</p>` + raster(
     feld(`Endgültig gescheitert am${st.vorschlag ? ` (leer = ${Z.datum(st.vorschlag)})` : ''}`, 'einigung.gescheitertAm', { typ: 'date', b: 4, neu: true }),
-    feld('Als wesentliche Gründe für die Ablehnung wurden genannt', 'einigung.gruende', { typ: 'area', b: 12, zeilen: 3 }),
+    feld(`Als wesentliche Gründe für die Ablehnung wurden genannt${v.gruende ? ' (leer = Vorschlag)' : ''}`, 'einigung.gruende', { typ: 'area', b: 12, zeilen: 3, ph: v.gruende ? '' : 'oben bei jeder Ablehnung den Grund eintragen oder hier zusammenfassen' }),
+    leer('gruende') ? vorschlagText('eg.gruende', v.gruende) : '',
     feld('Nach Aufnahme der Verhandlungen hat die Zwangsvollstreckung betrieben (Gläubiger; sonst leer)', 'einigung.vollstreckung', { b: 12 }),
     feld('Aktenzeichen des Gerichts oder Gerichtsvollziehers', 'einigung.vollstreckungAz', { b: 6 }), feld('Amtsgericht', 'einigung.vollstreckungGericht', { b: 6 }),
-    feld('Der gerichtliche Plan unterscheidet sich vom außergerichtlichen', 'einigung.abweichung', { typ: 'select', neu: true, b: 6, opt: [['nein', 'nicht'], ['ja', 'in folgenden Punkten']] }),
-    feld('Das gerichtliche Schuldenbereinigungsverfahren erscheint', 'einigung.aussicht', { typ: 'select', neu: true, b: 6, opt: [['ja', 'aussichtsreich'], ['nein', 'nicht aussichtsreich']] }),
-    ...(e.abweichung === 'ja' ? [feld('Unterschiede', 'einigung.abweichungText', { typ: 'area', b: 12, zeilen: 3 })] : []),
-    ...(e.aussicht ? [feld('Begründung', 'einigung.aussichtText', { typ: 'area', b: 12, zeilen: 3 })] : [])), 'für die Bescheinigung – Anlagen 2 und 2 A') +
+    feld('Der gerichtliche Plan unterscheidet sich vom außergerichtlichen', 'einigung.abweichung', { typ: 'select', neu: true, ohneLeer: true, b: 6, opt: wahl('abweichung', [['nein', 'nicht'], ['ja', 'in folgenden Punkten']]) }),
+    feld('Das gerichtliche Schuldenbereinigungsverfahren erscheint', 'einigung.aussicht', { typ: 'select', neu: true, ohneLeer: true, b: 6, opt: wahl('aussicht', [['ja', 'aussichtsreich'], ['nein', 'nicht aussichtsreich']]) }),
+    ...(a2.abweichung === 'ja' ? [feld(`Unterschiede${v.abweichungText ? ' (leer = Vorschlag)' : ''}`, 'einigung.abweichungText', { typ: 'area', b: 12, zeilen: 3 }), leer('abweichungText') ? vorschlagText('eg.abweichungText', v.abweichungText) : ''] : []),
+    ...(a2.aussicht ? [feld(`Begründung${a2.aussicht === v.aussicht ? ' (leer = Vorschlag)' : ''}`, 'einigung.aussichtText', { typ: 'area', b: 12, zeilen: 3 }), leer('aussichtText') && a2.aussicht === v.aussicht ? vorschlagText('eg.aussichtText', v.aussichtText) : ''] : [])), 'für die Bescheinigung – Anlagen 2 und 2 A') +
   karte('Regelungen zum Plan', raster(
     feld('Sicherheiten der Gläubiger', 'plan.sicherheiten', { typ: 'select', ohneLeer: true, b: 12, opt: Z.PLAN_SICHERHEITEN }),
     feld('Ergänzende Regelungen (stehen zusätzlich in Anlage 7 B)', 'plan.regelungen', { typ: 'area', b: 12, zeilen: 3 }),
@@ -3301,39 +3479,22 @@ function tabPlan(a) {
   const liste = (t) => t.map(([n, b]) => `${esc(n)} ${Z.eur(b)} €`).join(', ');
   const frei = g.grund + (pr.personen ? g.erste + (pr.personen - 1) * g.weitere : 0);
   const fehler = planFehler(pr), offen = planOffen(a);
-  const ja = pr.zeilen.filter((z) => z.g.planAntwort === 'ja'), nein = pr.zeilen.filter((z) => z.g.planAntwort === 'nein');
-  const versandt = pr.zeilen.filter((z) => z.g.zweit), stumm = versandt.filter((z) => !z.g.planAntwort);
-  const ueber = stumm.filter((z) => fristNach(z.g.zweit) < heute());
-  const jaSumme = ja.reduce((s, z) => s + z.forderung, 0);
+  const ja = pr.zeilen.filter((z) => z.g.planAntwort === 'ja');
   const raten = pr.art === 'raten';
   const zeilen = pr.zeilen.map((z) => {
     const i = a.glaeubiger.indexOf(z.g), mit = glMitAnschrift(z.g);
     const frist = z.g.zweit && !z.g.planAntwort ? fristNach(z.g.zweit) : '';
     return `<tr>
       <td><b>${i + 1}. ${esc(z.g.name || 'ohne Namen')}</b>${mit ? '' : '<div class="klein fehlt">Anschrift fehlt</div>'}</td>
-      <td class="r">${eurC(z.forderung)} €</td><td class="r">${prozent(z.anteil)} %</td>
-      ${raten ? `<td class="r">${eurC(z.mtl)} €</td>` : ''}<td class="r"><b>${eurC(z.gesamt)} €</b></td>
-      <td><input type="date" class="tagfeld" data-p="glaeubiger.${i}.zweit" data-neu="1" value="${esc(z.g.zweit || '')}" aria-label="Plan versandt am – ${esc(z.g.name)}">${frist ? `<div class="klein${frist < heute() ? ' fehlt' : ''}">Frist ${esc(Z.datum(frist))}</div>` : ''}</td>
-      <td><select class="tagfeld antwort-${esc(z.g.planAntwort || 'offen')}" data-p="glaeubiger.${i}.planAntwort" data-neu="1" aria-label="Antwort auf den Plan – ${esc(z.g.name)}">
-        ${[['', '–'], ['ja', 'stimmt zu'], ['nein', 'lehnt ab']].map(([k, l]) => `<option value="${k}" ${(z.g.planAntwort || '') === k ? 'selected' : ''}>${l}</option>`).join('')}</select>${z.g.planAntwort ? `<input type="date" class="tagfeld" data-p="glaeubiger.${i}.planAntwortAm" data-neu="1" value="${esc(z.g.planAntwortAm || '')}" title="Tag der Antwort" aria-label="Tag der Antwort – ${esc(z.g.name)}" style="margin-top:4px">` : ''}</td>
+      <td class="r" data-t="Forderung">${eurC(z.forderung)} €</td><td class="r" data-t="Anteil">${prozent(z.anteil)} %</td>
+      ${raten ? `<td class="r" data-t="monatlich">${eurC(z.mtl)} €</td>` : ''}<td class="r" data-t="Zahlung gesamt"><b>${eurC(z.gesamt)} €</b></td>
+      <td data-t="Plan versandt"><input type="date" class="tagfeld" data-p="glaeubiger.${i}.zweit" data-neu="1" value="${esc(z.g.zweit || '')}" aria-label="Plan versandt am – ${esc(z.g.name)}">${frist ? `<div class="klein${frist < heute() ? ' fehlt' : ''}">Frist ${esc(Z.datum(frist))}</div>` : ''}</td>
+      <td data-t="Antwort"><select class="tagfeld antwort-${esc(z.g.planAntwort || 'offen')}" data-p="glaeubiger.${i}.planAntwort" data-neu="1" aria-label="Antwort auf den Plan – ${esc(z.g.name)}">
+        ${[['', !frist ? '–' : (frist < heute() ? 'keine Antwort' : 'noch offen')], ['ja', 'stimmt zu'], ['nein', 'lehnt ab']].map(([k, l]) => `<option value="${k}" ${(z.g.planAntwort || '') === k ? 'selected' : ''}>${l}</option>`).join('')}</select>${z.g.planAntwort ? `<input type="date" class="tagfeld" data-p="glaeubiger.${i}.planAntwortAm" data-neu="1" value="${esc(z.g.planAntwortAm || '')}" title="Tag der Antwort" aria-label="Tag der Antwort – ${esc(z.g.name)}">` : ''}</td>
       <td class="brief-knoepfe"><button class="knopf klein" data-act="briefEinzel" data-i="${i}" data-art="plan" ${mit && !fehler ? '' : 'disabled'} title="Zweitschreiben mit Plan als PDF ansehen – ändert nichts an der Akte">Brief</button>${z.g.email ? `<button class="knopf klein" data-act="briefMail" data-i="${i}" data-art="plan" ${mit && !fehler ? '' : 'disabled'} title="E-Mail-Entwurf mit Schreiben und Plan im Anhang">E-Mail</button>` : ''}${postKnopfEinzel(z.g, i, 'plan', !(mit && !fehler))}</td>
-    </tr>`;
+    </tr>${z.g.planAntwort === 'nein' ? `<tr class="grundzeile"><td colspan="${raten ? 8 : 7}"><label><span>Grund der Ablehnung</span><input type="text" data-p="glaeubiger.${i}.planGrund" value="${esc(z.g.planGrund || '')}" list="gruendeAblehnung" autocomplete="off" placeholder="z. B. Quote zu gering" aria-label="Grund der Ablehnung – ${esc(z.g.name)}"></label></td></tr>` : ''}`;
   }).join('');
-  let ergebnis = '';
-  if (nein.length) ergebnis = `<div class="hinweisbox">${nein.length === 1 ? 'Ein Gläubiger hat' : nein.length + ' Gläubiger haben'} den Plan abgelehnt. Die außergerichtliche Einigung kommt nur zustande, wenn alle Gläubiger zustimmen.</div>`;
-  else if (ja.length === pr.zeilen.length) ergebnis = '<div class="infobox">Alle Gläubiger haben dem Plan zugestimmt.</div>';
-  else if (ueber.length) ergebnis = `<div class="hinweisbox">Bei ${ueber.length === 1 ? 'einem Gläubiger' : ueber.length + ' Gläubigern'} ist die Frist ohne Antwort abgelaufen.</div>`;
-  // Zusaetzlich: Wie steht der Einigungsversuch, und kann der Antrag gestellt werden?
-  const alleRaus = versandt.length === pr.zeilen.length, entschieden = alleRaus && stumm.length === ueber.length;
-  const halbKopf = ja.length * 2 > pr.zeilen.length, halbSumme = jaSumme * 2 > pr.summe;
-  if (pr.zeilen.length && (nein.length || (entschieden && ja.length < pr.zeilen.length))) {
-    ergebnis += `<div class="infobox plan-fazit"><b>Der außergerichtliche Einigungsversuch ist gescheitert${entschieden ? '' : ' (es steht schon fest, auch wenn noch Antworten fehlen)'}.</b>
-      Zugestimmt haben ${ja.length} von ${pr.zeilen.length} Gläubigern (${prozent(pr.summe ? jaSumme / pr.summe : 0)} % der Forderungssumme)${halbKopf && halbSumme ? '' : ' – weniger als die Hälfte'}.
-      Der Insolvenzantrag kann jetzt gestellt werden; Gläubiger, Forderungen, Einkommen und Wohnkosten stehen schon in den Formularen.
-      ${halbKopf && halbSumme ? 'Weil mehr als die Hälfte nach Köpfen und Summe zugestimmt hat, kann im Antrag die Ersetzung der fehlenden Zustimmungen beantragt werden (§ 309 InsO).' : ''}
-      <a class="knopf haupt klein" href="#/akte/${a.id}/formulare">Zum Insolvenzantrag</a></div>`;
-  }
-  return (pfVeraltet(g) ? `<div class="hinweisbox">Die hinterlegten Pfändungsfreigrenzen gelten seit ${esc(Z.datum(g.ab))} und sind inzwischen wahrscheinlich überholt (Anpassung jedes Jahr zum 1. Juli). Bitte die neuen Werte unter <a href="#/einstellungen">Einstellungen</a> eintragen.</div>` : '') +
+  return (pfVeraltet(g) ? `<div class="hinweisbox">Die hinterlegten Pfändungsfreigrenzen gelten seit ${esc(Z.datum(g.ab))} und sind inzwischen wahrscheinlich überholt (Anpassung jedes Jahr zum 1. Juli). Bitte die neuen Werte unter <a href="#/einstellungen">Einstellungen</a> eintragen.</div>` : '') + auswertungKarte(a) +
     `<section class="karte"><h2>Pfändbarer Betrag<span class="hinweis">§ 850c ZPO · Freigrenzen ${g.eigen ? 'aus den Einstellungen' : 'gültig seit ' + esc(Z.datum(g.ab))}</span></h2>
       <div class="raster">
         ${feld('Nettoeinkommen monatlich', 'plan.netto', { typ: 'num', b: 3, neu: true, ph: Z.eur(pr.nettoAuto) || '0,00' })}
@@ -3351,7 +3512,7 @@ function tabPlan(a) {
         ${feld(pr.art === 'einmal' ? 'Fällig am' : 'Beginn', 'plan.beginn', { typ: 'date', b: 3, neu: true })}
       </div>
       <p class="pruef-fuss">${esc(planSatz(a, pr))}.${a.plan.beginn ? '' : ' Ohne Eintrag gilt als Beginn der 5. des übernächsten Monats.'}</p></section>
-    ${fehler ? `<div class="hinweisbox">${esc(fehler)}</div>` : ''}${ergebnis}
+    ${fehler ? `<div class="hinweisbox">${esc(fehler)}</div>` : ''}
     <div class="summenzeile">
       <div><span>Forderungen</span><b>${eurC(pr.summe)} €</b></div>
       <div><span>Angebot gesamt</span><b>${eurC(pr.gesamt)} €</b></div>
@@ -3362,11 +3523,10 @@ function tabPlan(a) {
       ${offen.length ? `<button class="knopf haupt" data-act="briefAlle" data-art="plan" ${fehler ? 'disabled' : ''}>${offen.length} Zweitschreiben erzeugen</button>` : ''}
       ${postKnopfAlle(a, 'plan', !!fehler)}
     </div>
-    <section class="karte tabelle"><div class="tabelle-rahmen"><table class="liste briefliste">
+    <section class="karte tabelle" id="planAntworten"><div class="tabelle-rahmen"><table class="liste briefliste plantab${raten ? ' raten' : ''}">
       <thead><tr><th>Gläubiger</th><th class="r">Forderung</th><th class="r">Anteil</th>${raten ? '<th class="r">monatlich</th>' : ''}<th class="r">Zahlung gesamt</th><th>Plan versandt</th><th>Antwort</th><th></th></tr></thead>
-      <tbody>${zeilen}</tbody></table></div></section>
-    <p class="pruef-fuss">Zugestimmt haben ${ja.length} von ${pr.zeilen.length} Gläubigern mit ${prozent(pr.summe ? jaSumme / pr.summe : 0)} % der Forderungssumme, abgelehnt ${nein.length}, ohne Antwort ${stumm.length} von ${versandt.length} angeschriebenen.
-      „Erzeugen“ erstellt für jeden Gläubiger das Zweitschreiben mit dem Plan als Anlage in einem PDF und trägt das heutige Datum ein; Antwortfrist ${fristTage()} Tage. Brieftext: <a href="#/einstellungen">Einstellungen</a>.</p>` + einigungKarten(a);
+      <tbody>${zeilen}</tbody></table></div><datalist id="gruendeAblehnung">${GRUENDE_ABLEHNUNG.map((x) => `<option value="${esc(x)}"></option>`).join('')}</datalist></section>
+    <p class="pruef-fuss plan-fuss">„Zweitschreiben erzeugen“ erstellt für jeden Gläubiger das Zweitschreiben mit dem Plan als Anlage in einem PDF und trägt das heutige Datum ein; Antwortfrist ${fristTage()} Tage. Brieftext: <a href="#/einstellungen">Einstellungen</a>.</p>` + einigungKarten(a);
 }
 aktionen.planPdf = async () => {
   const a = aktuelleAkte(), pr = planRechnung(a), f = planFehler(pr);
@@ -3696,7 +3856,7 @@ function ulZahl(a) {
   return (d.length ? `<span class="zahl">${d.length}</span>` : '') + (neu ? `<span class="zahl offen" title="neu eingegangen">${neu} neu</span>` : '');
 }
 function ulText(a, anf) {
-  const kz = S.einst.kanzlei || {};
+  const kz = hausBuero();
   return ['Guten Tag,', '', 'für Ihr Verfahren benötigen wir noch Unterlagen von Ihnen' + (anf.punkte.length ? ':' : '.'),
     ...anf.punkte.map((p) => '– ' + p), ...(anf.hinweis ? ['', anf.hinweis] : []), '',
     'Sie können alles bequem mit dem Handy fotografieren und über diesen Link hochladen:', ulLink(anf.token), '',
@@ -4547,14 +4707,16 @@ window.addEventListener('hashchange', () => { offeneGl.clear(); zeichne(); });
   try {
     const [akten, einst, formulare, kiStand] = await Promise.all(['/api/akten', '/api/einstellungen', '/api/formulare', '/api/ki'].map((u) => api('GET', u).then((r) => r.json())));
     S.einst = einst; S.formulare = formulare; S.ki = kiStand;
-    postLaden().then(() => { if (/einstellungen|anschreiben|plan|mandant/.test(location.hash)) zeichne(); });
-    eingangLaden().then(() => { if (/einstellungen|anschreiben/.test(location.hash)) zeichne(); });
+    const post = postLaden(), eingang = eingangLaden();
     S.status = await api('GET', '/api/status').then((r) => r.json()).catch(() => ({}));
     S.akten = akten.map((a) => ladeAkte(a));
     if (S.status.vorfuehrung && !S.akten.length) await vorfuehrFuellen();
     await ulHolen(true);
     await korbHolen();
     zeichne();
+    // erst jetzt nachzeichnen: Vorher sind die Akten noch nicht da, und die Seite spränge zur Übersicht
+    post.then(() => { if (/einstellungen|anschreiben|plan|mandant/.test(location.hash)) zeichne(); });
+    eingang.then(() => { if (/einstellungen|anschreiben/.test(location.hash)) zeichne(); });
     // Schreiben, die vom Handy kamen, waehrend das Dashboard geschlossen war
     api('GET', '/api/handy').then((r) => r.json()).then(async (r) => {
       let n = 0;

@@ -29,6 +29,8 @@ const Z = (() => {
     return m ? `${m[3]}.${m[2]}.${m[1]}` : (iso || '');
   };
   const summe = (liste, f) => (liste || []).reduce((s, x) => s + (zahl(f(x)) || 0), 0);
+  // Anteil als Prozentzahl und Centbetrag als Text
+  const pz = (q) => (q * 100).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), cent = (n) => eur(n / 100) || '0,00';
   const zeile = (...teile) => teile.filter((t) => t !== undefined && t !== null && String(t).trim() !== '').join(', ');
   const voll = (p) => [p.vorname, p.name].filter(Boolean).join(' ');
   const plzOrt = (x) => [x.plz, x.ort].filter(Boolean).join(' ');
@@ -405,12 +407,56 @@ const Z = (() => {
   const PLAN_FRIST = 21;
   function einigungStand(a, heute, frist) {
     const gl = glListe(a), h = heute || heuteIso(), ist = (d) => /^\d{4}-\d{2}-\d{2}/.test(d || ''), betrag = (l) => l.reduce((s, g) => s + glSumme(g), 0);
+    const ende = (g) => (frist ? frist(g.zweit) : plusTage(g.zweit.slice(0, 10), PLAN_FRIST));
     const raus = gl.filter((g) => g.zweit), ja = gl.filter((g) => g.planAntwort === 'ja'), nein = gl.filter((g) => g.planAntwort === 'nein'), stumm = gl.filter((g) => !g.planAntwort && ist(g.zweit));
-    const fristen = stumm.map((g) => (frist ? frist(g.zweit) : plusTage(g.zweit.slice(0, 10), PLAN_FRIST))), alle = gl.length > 0 && raus.length === gl.length, offen = gl.length - ja.length - nein.length - fristen.filter((t) => t < h).length;
+    const fristen = stumm.map(ende), alle = gl.length > 0 && gl.every((g) => g.zweit || g.planAntwort), offen = gl.length - ja.length - nein.length - fristen.filter((t) => t < h).length;
     const laut = gl.length > 0 && (nein.length > 0 || (alle && !offen && ja.length < gl.length)), absagen = nein.map((g) => g.planAntwortAm).filter(ist), hand = (a.einigung && a.einigung.gescheitertAm) || '';
     const am = !laut ? '' : (offen ? absagen : absagen.concat(fristen)).sort().pop() || '';
     // laut: ergibt sich aus den Antworten; erfasst: Versand oder Antworten sind überhaupt eingetragen
-    return { gl, raus, ja, nein, stumm, alle, offen, laut, gescheitert: laut || !!hand, erfasst: raus.length + ja.length + nein.length > 0, am: hand || am, vorschlag: am, summe: betrag(gl), jaSumme: betrag(ja) };
+    // still: Frist ohne Antwort abgelaufen, laeuft: Frist noch offen, ohne: Plan nicht versandt; mehrheit: nach Köpfen und Summen (§ 309 InsO)
+    const summe = betrag(gl), jaSumme = betrag(ja);
+    return { gl, raus, ja, nein, stumm, alle, offen, laut, gescheitert: laut || !!hand, erfasst: raus.length + ja.length + nein.length > 0, am: hand || am, vorschlag: am, summe, jaSumme, ende, betrag,
+      still: stumm.filter((g) => ende(g) < h), laeuft: stumm.filter((g) => ende(g) >= h), ohne: gl.filter((g) => !g.planAntwort && !ist(g.zweit)), mehrheit: ja.length * 2 > gl.length && jaSumme * 2 > summe };
+  }
+  // Der Plan, wie er verschickt wurde (gespeichert beim Erzeugen der Zweitschreiben), gegen den Plan von heute: Was hat sich geändert?
+  function planAenderungen(alt, pr) {
+    if (!alt || !alt.art || !pr) return [];
+    const art = { raten: 'Ratenplan', einmal: 'Einmalzahlung', null: 'Nullplan' }, geld = (x) => eur(x) || '0,00', l = [];
+    if (alt.art !== pr.art) l.push(`${art[pr.art]} statt ${art[alt.art]}`);
+    else if (pr.art === 'raten' && geld(alt.rate) !== geld(pr.rate)) l.push(`monatliche Gesamtrate ${geld(pr.rate)} EUR statt ${geld(alt.rate)} EUR`);
+    else if (pr.art === 'einmal' && geld(alt.einmal) !== geld(pr.einmal)) l.push(`Einmalzahlung ${geld(pr.einmal)} EUR statt ${geld(alt.einmal)} EUR`);
+    if (alt.art !== 'einmal' && pr.art !== 'einmal' && alt.laufzeit !== pr.laufzeit) l.push(`Laufzeit ${pr.laufzeit} statt ${alt.laufzeit} Monate`);
+    if (alt.beginn && pr.beginn && alt.beginn !== pr.beginn) l.push(`Beginn am ${datum(pr.beginn)} statt am ${datum(alt.beginn)}`);
+    if (alt.zahl !== pr.zeilen.length || alt.summe !== pr.summe) l.push(`Gesamtforderungen ${cent(pr.summe)} EUR (${pr.zeilen.length} Gläubiger) statt ${cent(alt.summe)} EUR (${alt.zahl} Gläubiger)`);
+    return l;
+  }
+  const planUnterschied = (alt, pr) => { const l = planAenderungen(alt, pr); return l.length ? `Der gerichtliche Plan ist auf den aktuellen Stand gebracht: ${l.join('; ')}.` : ''; };
+  // Tag des Plans, der dem Antrag beiliegt: die verschickte Fassung, sonst der erste Versand
+  function planTag(a, st) {
+    const raus = st.raus.map((q) => q.zweit).sort(), am = ((a.einigung || {}).plan || {}).am || '';
+    return am && (raus.includes(am) || am < (raus[0] || '')) ? am : raus[0] || '';
+  }
+  // Anlage 2 A: Was von Hand eingetragen ist, geht vor; sonst ein Vorschlag aus den Antworten der Gläubiger. st: einigungStand, pr: Planrechnung
+  function anlage2A(a, st, pr) {
+    const ei = a.einigung || {}, gl = st.gl, da = (t) => String(t || '').trim(), nr = (g) => `Nr. ${gl.indexOf(g) + 1} (${g.name})`, v = { gruende: '', abweichung: '', abweichungText: '', aussicht: '', aussichtText: '' };
+    if (st.gescheitert) {
+      const gruende = new Map();          // gleiche Gründe zusammen: „Quote zu gering: Nr. 2 (…), Nr. 5 (…)“
+      st.nein.forEach((g) => { const t = da(g.planGrund).replace(/[.;,\s]+$/, ''), k = t.toLowerCase(); if (t) (gruende.get(k) || gruende.set(k, { t, l: [] }).get(k)).l.push(g); });
+      v.gruende = [...gruende.values()].map((x) => `${x.t}: ${x.l.map(nr).join(', ')}`).join('\n');
+      if (!st.nein.length && st.still.length) v.gruende = `Kein Gläubiger hat den Plan ausdrücklich abgelehnt. ${st.still.length === 1 ? 'Ein Gläubiger hat' : st.still.length + ' Gläubiger haben'} innerhalb der Frist nicht geantwortet.`;
+      if (st.erfasst && pr && pr.zeilen.length) { v.abweichungText = planUnterschied(ei.plan, pr); v.abweichung = v.abweichungText ? 'ja' : 'nein'; }
+      // Aussichten: Mehrheit nach Köpfen und Summen erreicht oder nicht (§ 309 InsO). Hat niemand abgelehnt, bleibt die Wahl beim Büro – Schweigen gilt vor Gericht als Zustimmung (§ 307 Abs. 2 InsO)
+      if (st.erfasst && (st.mehrheit || st.nein.length)) {
+        const n = st.ja.length, anteil = st.summe ? ` mit ${eur(st.jaSumme) || '0,00'} EUR von ${eur(st.summe)} EUR (${pz(st.jaSumme / st.summe)} % der Summe)` : '';
+        v.aussicht = st.mehrheit ? 'ja' : 'nein';
+        v.aussichtText = (n ? `Dem Plan ${n === 1 ? 'hat' : 'haben'} ${st.mehrheit ? '' : 'nur '}${n} von ${gl.length} Gläubigern${anteil} zugestimmt` : 'Dem Plan hat kein Gläubiger zugestimmt')
+          + (st.mehrheit ? '. Die fehlenden Zustimmungen kann das Gericht auf Antrag ersetzen (§ 309 InsO).'
+            : `; ${st.nein.length === 1 ? 'ein Gläubiger hat' : st.nein.length + ' Gläubiger haben'} ihn abgelehnt. Die Mehrheit nach Köpfen und Summen, die eine Ersetzung der Zustimmungen durch das Gericht voraussetzt (§ 309 InsO), ist nicht erreicht.`);
+      }
+    }
+    const abw = ei.abweichung || v.abweichung, aus = ei.aussicht || v.aussicht;
+    return { vorschlag: v, gruende: da(ei.gruende) ? ei.gruende : v.gruende, abweichung: abw, abweichungText: abw === 'ja' ? (da(ei.abweichungText) ? ei.abweichungText : v.abweichungText) : '',
+      aussicht: aus, aussichtText: da(ei.aussichtText) ? ei.aussichtText : (aus === v.aussicht ? v.aussichtText : '') };
   }
 
   // ============================================================
@@ -425,7 +471,7 @@ const Z = (() => {
     a = ohnePapiere(ohneLeere(a));
     const c = zuordner(x, REGEL_FELDER), F = c.feld, euro = (t) => (eur(t) ? eur(t) + ' EUR' : '');
     const p = a.person, an = a.antrag, ins = a.insolvenz, b = a.betrieb, g = a.gericht, v = a.vermoegen, ek = a.einkommen, fi = a.firma || {}, f = a.rsbFrueher || {};
-    const kz = e.kanzlei || {}, gl = glListe(a), od = ortDatum(a), uh = unterhaltListe(a), ar = ek.arbeit, wo = a.wohnen;
+    const kz = (x && x.buero) || e.kanzlei || {}, gl = glListe(a), od = ortDatum(a), uh = unterhaltListe(a), ar = ek.arbeit, wo = a.wohnen;
     const vollst = !!v.vollstaendig, alleNein = !!ek.vollstaendig, betriebVoll = !!b.vollstaendig;
     const hatBetrieb = !!(b.name || b.zweig || b.anschrift || b.besteht || b.hr);
 
@@ -758,7 +804,7 @@ const Z = (() => {
   function antragJp(a, e, x) {
     a = ohneLeere(a);
     const c = zuordner(x), F = c.feld, K = (n) => 'Kontrollkästchen' + n, kreuz = (n, ja) => F(K(n), ja === undefined ? true : !!ja);
-    const p = a.person, an = a.antrag, ins = a.insolvenz, b = a.betrieb, g = a.gericht, v = a.vermoegen, f = a.firma || {}, kz = e.kanzlei || {}, gl = glListe(a);
+    const p = a.person, an = a.antrag, ins = a.insolvenz, b = a.betrieb, g = a.gericht, v = a.vermoegen, f = a.firma || {}, kz = (x && x.buero) || e.kanzlei || {}, gl = glListe(a);
     const sitz = f.sitz || f.ort, vollst = !!v.vollstaendig, euro = (t) => (eur(t) ? eur(t) + ' EUR' : '');
     const zwei = (n) => [String(n), String(n + 1)], drei = (n) => [String(n), String(n + 1), String(n + 2)], vier = (n) => [0, 1, 2, 3].map((i) => String(n + i));
 
@@ -1171,7 +1217,6 @@ const Z = (() => {
   //    Kaestchen mit gleichem Namen tragen im Schluessel ihre Stelle: "Kontrollkästchen 23#2" (siehe server.py, gruppen)
   // ============================================================
   const VINSO_KOPF = [24, 69, 84, 97, 99, 151, 153, 196, 215, 234, 256, 272, 277, 347, 364, 394, 421, 634, 748, 1002, 1230, 1233], VINSO_TAG = [22, 98, 150, 152, 633];
-  const pz = (q) => (q * 100).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), cent = (n) => eur(n / 100) || '0,00';
   // Tabellen: die Felder einer Spalte tragen im Vordruck denselben Hinweistext; von oben nach unten ist das die Zeile
   const spalteVon = (fm, seiten, text, typ, x0, x1) => ((fm && fm.felder) || []).filter((q) => seiten.includes(q.p) && q.t === (typ || 'T') && q.l === text && (x0 === undefined || q.r[0] >= x0) && (x1 === undefined || q.r[0] < x1))
     .sort((q, r) => q.p - r.p || q.r[1] - r.r[1] || q.r[0] - r.r[0]).map((q) => q.n);
@@ -1295,28 +1340,28 @@ const Z = (() => {
 
     // ----- Anlage 2: Bescheinigung der geeigneten Person oder Stelle, Anlage 2 A: Gruende fuer das Scheitern
     const st = einigungStand(a, an.datum && an.datum > heuteIso() ? an.datum : '', x.frist), nummern = (l) => l.map((q) => `Nr. ${gl.indexOf(q) + 1} (${q.name})`).join(', ');
+    T(83, zeile(ko, tag));          // Ort und Datum der Bescheinigung: Sitz der Stelle
     if (kz.name || kz.berater) {
       T(70, kz.name || kz.berater); T(71, ks); T(72, kn); T(73, kp); T(74, ko); T(75, kz.name ? kz.berater : '');
-      T(83, zeile(ko, tag));          // Ort und Datum der Bescheinigung: Sitz der Stelle
       const aner = kz.anerkennung || (kz.stelle === 'behoerde' && (e.kanzlei || {}).anerkennung) || {}, beruf = `${kz.berater || ''} ${kz.berater ? '' : kz.name || ''}`, erkannt = aner.behoerde || aner.az ? 'behoerde' : (/rechtsanw|fachanw/i.test(beruf) ? 'anwalt' : (/\bnotar/i.test(beruf) ? 'notar' : (/steuerberat/i.test(beruf) ? 'steuer' : (/anerkannt/i.test(kz.zusatz || '') ? 'behoerde' : ''))));
       const stelle = kz.stelle || erkannt;          // festgelegt in den Einstellungen, sonst aus Anerkennung und Beruf
       if (stelle === 'behoerde') { K(32, 1); T(76, aner.behoerde); T(77, datum(aner.datum)); T(78, aner.az); }
       else if (stelle) { K(32, 2); set('Kontrollkästchen 32a#' + { anwalt: 1, notar: 2, steuer: 3, sonst: 4 }[stelle], true); if (stelle === 'sonst') T(79, kz.stelleText, 'Anlage 2: Eignung der bescheinigenden Person'); }
-      const zweit = st.raus.map((q) => q.zweit).sort();
-      if (zweit.length) {
-        T(80, datum(zweit[0])); K(34);
-        if (st.alle) K(33, 1); else { K(33, 2); T(81, 'Nicht übersandt an ' + nummern(gl.filter((q) => !q.zweit)), 'Anlage 2: Gläubiger, denen der Plan nicht übersandt wurde'); }
-      }
-      T(82, datum(st.am));
     }
+    const zweit = st.raus.map((q) => q.zweit).sort(), a2 = anlage2A(a, st, pr);
+    if (zweit.length) {
+      T(80, datum(planTag(a, st))); K(34);          // Tag des Plans, der dem Antrag beiliegt
+      if (st.alle) K(33, 1); else { K(33, 2); T(81, 'Nicht übersandt an ' + nummern(st.ohne), 'Anlage 2: Gläubiger, denen der Plan nicht übersandt wurde'); }
+    }
+    T(82, datum(st.am));
     const vollstreckt = ['vollstreckung', 'vollstreckungAz', 'vollstreckungGericht'].some((k) => String(ei[k] || '').trim());
     if (st.laut || (st.gescheitert && !vollstreckt)) {
-      K(35); if (st.erfasst) { T(85, String(st.ja.length)); T(86, String(gl.length)); T(87, eur(st.jaSumme)); T(88, eur(st.summe)); T(89, String(st.stumm.length)); T(90, String(gl.length)); }
+      K(35); if (st.erfasst) { T(85, String(st.ja.length)); T(86, String(gl.length)); T(87, eur(st.jaSumme) || '0,00'); T(88, eur(st.summe) || '0,00'); T(89, String(st.stumm.length)); T(90, String(gl.length)); }
     }
-    T(91, ei.gruende, 'Anlage 2 A: Gründe für die Ablehnung des Plans');
+    T(91, a2.gruende, 'Anlage 2 A: Gründe für die Ablehnung des Plans');
     if (vollstreckt) { K(36); T(92, ei.vollstreckung, 'Anlage 2 A: Zwangsvollstreckung betrieben von'); T(93, ei.vollstreckungAz); T(94, ohneGericht(ei.vollstreckungGericht)); }
-    if (ei.abweichung) { K(37, ei.abweichung === 'ja' ? 2 : 1); if (ei.abweichung === 'ja') T(95, ei.abweichungText, 'Anlage 2 A: Unterschiede zum außergerichtlichen Plan'); }
-    if (ei.aussicht) { K(38, ei.aussicht === 'ja' ? 1 : 2); T(96, ei.aussichtText, 'Anlage 2 A: Aussichten des gerichtlichen Verfahrens'); }
+    if (a2.abweichung) { K(37, a2.abweichung === 'ja' ? 2 : 1); T(95, a2.abweichungText, 'Anlage 2 A: Unterschiede zum außergerichtlichen Plan'); }
+    if (a2.aussicht) { K(38, a2.aussicht === 'ja' ? 1 : 2); T(96, a2.aussichtText, 'Anlage 2 A: Aussichten des gerichtlichen Verfahrens'); }
 
     // ----- Anlage 4: Vermoegensuebersicht. Je Zeile: vorhanden?, Wert, Sicherungsrechte Dritter; „nein“ nur, wenn die Angaben als vollstaendig bestaetigt sind
     const geg = v.gegenstaende || [], ford = v.forderungen || [], grund = v.grundstuecke || [], konten = v.konten || [], sonst = v.sonstiges || [], kunden = aussenstaende(a), bet = beteiligungen(a), offen = forderungenOhneKunden(a), auf = auftraege(a);
@@ -1792,7 +1837,7 @@ const Z = (() => {
     zahl, eur, datum, summe, zeile, voll, plzOrt, glSumme, glListe, glGesamt, label, ortDatum,
     eigenschaftVon, vertretung, FAMILIENSTAND, LEISTUNGEN, KONTOARTEN, GEGENSTAENDE, FORDERUNGEN, GL_KATEGORIEN, VERSAGUNGSGRUENDE, SEITEN, EIGENSCHAFT, SICHERHEITEN, SICHER_AN, STELLEN, NAHESTEHEND, EINNAHMEN, PLAN_SICHERHEITEN,
     formulare: { antrag, antragJp, rsb, vks, erklaerung, vinso }, VINSO_PLATZ, N1A, N1A_JP, BLAETTER, blattwahl, einpassen, nenneZusatzblatt, mehrSeiten, migriere, FASSUNG,
-    glaeubigerliste, hatSicherheit, sicherungen, sicherheitArten, sicherheitAn, betriebsvermoegen, belastungen, einigungStand, PLAN_FRIST, tagImMonat, personTeile, planRegelungen, unterhaltListe, wohnkosten, monatlicheLasten,
+    glaeubigerliste, hatSicherheit, sicherungen, sicherheitArten, sicherheitAn, betriebsvermoegen, belastungen, einigungStand, anlage2A, planAenderungen, planTag, PLAN_FRIST, tagImMonat, personTeile, planRegelungen, unterhaltListe, wohnkosten, monatlicheLasten,
     gleicheForderung, findeForderung, alsBrief, ordneBriefe, uebernimmDaten, verjaehrung, namePasst, belege: (a) => belegListe(erklaerung(Object.assign({}, a, { stundung: Object.assign({}, a.stundung, { belegeNr: false }) }), {}, {}), a.stundung.belegDa),
   };
 })();
