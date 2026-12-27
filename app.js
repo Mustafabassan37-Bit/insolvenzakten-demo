@@ -62,6 +62,15 @@ function neueAkte() {
 // Geladene Akte auf den heutigen Stand bringen: Handeinträge auf die neuen Vordrucke übertragen, neue Felder leer ergänzen.
 // Akten aus der Zeit vor der Auswahl der Verfahrensart wurden mit den Vordrucken der Regelinsolvenz angelegt.
 const ladeAkte = (a) => { const r = ergaenze(Z.migriere(Object.assign({ verfahren: 'regel' }, a)), neueAkte()); if (r.gericht.plzOrt) r.gericht.plzOrt = Z.plzOrtText(r.gericht.plzOrt); return r; };
+// Steht nur die Postleitzahl da, kommt der Ort aus dem Verzeichnis – aber nur, wenn es genau einen gibt
+const nurPlz = (t) => (/^\s*\d{5}\s*$/.test(t || '') ? String(t).trim() : '');
+const ortHolen = async (plz) => { try { return (await (await api('GET', '/api/ort/' + plz)).json()).ort || ''; } catch (_) { return ''; } };
+async function einstOrte() {
+  for (const k of [S.einst.kanzlei].concat(S.einst.briefkoepfe || [])) {
+    const p = k && nurPlz(k.plzOrt), o = p && await ortHolen(p);
+    if (o) k.plzOrt = p + ' ' + o;
+  }
+}
 // „Ort 12345“ wird zu „12345 Ort“: so gehört es in die Briefe und in die Felder der Vordrucke
 const einstRichten = (e) => { [e.kanzlei].concat(e.briefkoepfe || []).forEach((k) => { if (k && k.plzOrt) k.plzOrt = Z.plzOrtText(k.plzOrt); }); if ((e.standard || {}).gerichtPlzOrt) e.standard.gerichtPlzOrt = Z.plzOrtText(e.standard.gerichtPlzOrt); return e; };
 function ergaenze(ziel, vorlage) {
@@ -413,7 +422,8 @@ function pruefe(a) {
   if (istVerbraucher(a) || a.antrag.bevollmaechtigt !== 'nein') {          // steht als Bevollmächtigter im Antrag und bescheinigt in Anlage 2 das Scheitern
     const bu = gbBuero(a), waehlen = !kopfName(bu) && briefkoepfe().length > 1;
     f(kopfName(bu) && bu.strasse && bu.plzOrt, waehlen ? 'Rechtsanwalt für diese Akte auswählen (Feld „Rechtsanwalt im Briefkopf“)' : 'Name und Anschrift des Büros (Einstellungen)', waehlen ? 'anschreiben' : 'einstellungen');
-    if (kopfName(bu) && bu.strasse && bu.plzOrt && !Z.plzUndOrt(bu.plzOrt)[0]) f(false, 'Postleitzahl des Büros (Einstellungen)', 'einstellungen');
+    const [bp, bo] = Z.plzUndOrt(bu.plzOrt);
+    if (kopfName(bu) && bu.strasse && bu.plzOrt && !(bp && bo)) f(false, (bp ? 'Ort' : 'Postleitzahl') + ' des Büros (Einstellungen)', 'einstellungen');
   }
   f(gl.length, 'Mindestens ein Gläubiger', 'glaeubiger');
   const ohneName = gl.filter((g) => !String(g.name || '').trim()).length, ohneAnschrift = gl.filter((g) => !glAnschriftDa(g)).length;
@@ -523,7 +533,7 @@ function zaehleHoch() {
     if (!wert) return;
     const schritt = (jetzt) => {
       if (!el.isConnected) return;
-      const t = Math.min(1, (jetzt - start) / 650), e = 1 - Math.pow(1 - t, 3);
+      const t = Math.max(0, Math.min(1, (jetzt - start) / 650)), e = 1 - Math.pow(1 - t, 3);
       el.textContent = t < 1 ? (wert * e).toLocaleString('de-DE', { minimumFractionDigits: stellen, maximumFractionDigits: stellen }) + m[3] : ziel;
       if (t < 1) requestAnimationFrame(schritt);
     };
@@ -2778,7 +2788,7 @@ function briefkopfKarte() {
       <div class="raster">
         ${feld('Name der Kanzlei (groß im Briefkopf)', `briefkoepfe.${i}.name`, { b: 6, ph: 'z. B. Anwaltskanzlei Beispiel – Insolvenzberatung' })}${feld('Anwalt/Anwältin', `briefkoepfe.${i}.berater`, { b: 6, ph: 'z. B. Rechtsanwältin Erika Beispiel' })}
         ${feld('Zusatz unter dem Namen (Gläubiger-Anschreiben)', `briefkoepfe.${i}.zusatz`, { b: 12, ph: 'z. B. Geeignete Person im Sinne des § 305 Abs. 1 Nr. 1 InsO – kann leer bleiben' })}
-        ${feld('Straße und Hausnummer', `briefkoepfe.${i}.strasse`, { b: 6 })}${feld('PLZ und Ort', `briefkoepfe.${i}.plzOrt`, { b: 6 })}
+        ${feld('Straße und Hausnummer', `briefkoepfe.${i}.strasse`, { b: 6 })}${feld('PLZ und Ort', `briefkoepfe.${i}.plzOrt`, { b: 6, ph: '12345 Musterstadt' })}
         ${stelleFelder(k, `briefkoepfe.${i}.`).join('')}
         ${feld('Telefon', `briefkoepfe.${i}.telefon`, { b: 3 })}${feld('Telefax', `briefkoepfe.${i}.telefax`, { b: 3 })}${feld('E-Mail', `briefkoepfe.${i}.email`, { b: 3 })}${feld('Internetseite', `briefkoepfe.${i}.web`, { b: 3 })}
         ${feld('Bank', `briefkoepfe.${i}.bank`, { b: 4 })}${feld('IBAN', `briefkoepfe.${i}.iban`, { b: 5 })}${feld('BIC', `briefkoepfe.${i}.bic`, { b: 3 })}
@@ -3596,7 +3606,7 @@ function ansichtEinstellungen() {
   rahmen(`<div class="kopf"><div><h1>Einstellungen</h1><div class="unter">Angaben des Büros, die in die Formulare übernommen werden</div></div></div>` +
     karte('Büro / Verfahrensbevollmächtigter', raster(
       feld('Name des Büros / der Kanzlei', 'kanzlei.name', { b: 6 }), feld('Berater/in', 'kanzlei.berater', { b: 6 }),
-      feld('Straße und Hausnummer', 'kanzlei.strasse', { b: 6 }), feld('PLZ und Ort', 'kanzlei.plzOrt', { b: 6 }),
+      feld('Straße und Hausnummer', 'kanzlei.strasse', { b: 6 }), feld('PLZ und Ort', 'kanzlei.plzOrt', { b: 6, ph: '12345 Musterstadt' }),
       feld('Telefon', 'kanzlei.telefon', { b: 6 }), feld('E-Mail', 'kanzlei.email', { b: 6 }),
       feld('Telefax', 'kanzlei.telefax', { b: 6 }), feld('Internetseite', 'kanzlei.web', { b: 6 }),
       feld('Sachbearbeiter/in, falls jemand anderes die Akten führt', 'kanzlei.sachbearbeiter', { b: 6 }), '<div class="f b6 luecke"></div>',
@@ -4658,7 +4668,8 @@ app.addEventListener('change', (e) => {
   if (t.id === 'kiRecherche' || t.id === 'kiLesen') return kiSchalter(t);
   if (t.dataset.p === undefined) return;
   // Postleitzahl und Ort: „Ort 12345“ wird gedreht; steht beides in einem der zwei Felder, wird es aufgeteilt
-  if (/(^|\.)(plzOrt|gerichtPlzOrt)$/.test(t.dataset.p)) {
+  const pfad = t.dataset.p, kombi = /(^|\.)(plzOrt|gerichtPlzOrt)$/.test(pfad);
+  if (kombi) {
     const s = Z.plzOrtText(t.value);
     if (s !== t.value) { t.value = s; setze(K.wurzel, t.dataset.p, s); K.speichern(); ausgaben(); }
   }
@@ -4671,6 +4682,15 @@ app.addEventListener('change', (e) => {
       K.speichern(); ausgaben();
     }
   }
+  const nur = nurPlz(t.value), k = K;
+  if (nur && (kombi || (teil && 'plz' in teil && po[2] === 'plz' && !String(teil.ort || '').trim()))) ortHolen(nur).then((o) => {
+    const ziel = kombi ? pfad : po[1] + '.ort';
+    if (!o || nurPlz(hole(k.wurzel, pfad)) !== nur || (!kombi && String(hole(k.wurzel, ziel) || '').trim())) return;          // inzwischen von Hand geändert
+    setze(k.wurzel, ziel, kombi ? nur + ' ' + o : o);
+    k.speichern();
+    if (K && K.wurzel === k.wurzel) { app.querySelectorAll(`[data-p="${ziel}"]`).forEach((el) => { el.value = hole(k.wurzel, ziel); }); ausgaben(); }
+    if (/^(person|firma)\.plz$/.test(pfad) && k.wurzel.gericht) gerichtSuchen(k.wurzel);
+  });
   if (['person.plz', 'person.ort', 'firma.plz', 'firma.ort', 'verfahren'].includes(t.dataset.p) && K.wurzel && K.wurzel.gericht) gerichtSuchen(K.wurzel);
   if (t.classList.contains('num')) {
     const n = Z.zahl(t.value);
@@ -4727,6 +4747,7 @@ window.addEventListener('hashchange', () => { offeneGl.clear(); zeichne(); });
     const post = postLaden(), eingang = eingangLaden();
     S.status = await api('GET', '/api/status').then((r) => r.json()).catch(() => ({}));
     S.akten = akten.map((a) => ladeAkte(a));
+    await einstOrte();
     if (S.status.vorfuehrung && !S.akten.length) await vorfuehrFuellen();
     await ulHolen(true);
     await korbHolen();

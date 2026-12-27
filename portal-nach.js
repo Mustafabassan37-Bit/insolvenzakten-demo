@@ -48,6 +48,7 @@ function portalKarte() {
     try {
       const [akten, einst] = await Promise.all(['/api/akten', '/api/einstellungen'].map((u) => api('GET', u).then((r) => r.json())));
       S.einst = einstRichten(einst);
+      await einstOrte();
       S.akten = akten.map((a) => ladeAkte(a));
       if (typeof ulHolen === 'function') await ulHolen(true);
       if (typeof korbHolen === 'function') await korbHolen();
