@@ -34,6 +34,15 @@ const Z = (() => {
   const zeile = (...teile) => teile.filter((t) => t !== undefined && t !== null && String(t).trim() !== '').join(', ');
   const voll = (p) => [p.vorname, p.name].filter(Boolean).join(' ');
   const plzOrt = (x) => [x.plz, x.ort].filter(Boolean).join(' ');
+  // „PLZ und Ort“ in einem Feld: versteht auch „Ort 12345“, „Ort, 12345“ und „D-12345 Ort“. Ergebnis [PLZ, Ort]
+  const plzUndOrt = (t) => {
+    const s = String(t || '').trim().replace(/\s+/g, ' ').replace(/^(\d{2}) (\d{3})(?=,? ?\D)/, '$1$2');
+    let m = /^(?:DE?[ -]*)?(\d{4,5})(?: ?, ?| |$)(\S.*)?$/i.exec(s);
+    if (m) return [m[1], (m[2] || '').trim()];
+    m = /^(\D.*?)(?: ?, ?| )\(?(?:DE?[ -]*)?(\d{4,5})\)?$/i.exec(s);
+    return m ? [m[2], m[1]] : ['', s];
+  };
+  const plzOrtText = (t) => { const [p, o] = plzUndOrt(t); return p && o ? p + ' ' + o : String(t || '').trim(); };
   const glSumme = (g) => (zahl(g.haupt) || 0) + (zahl(g.zinsen) || 0) + (zahl(g.kosten) || 0);
   // leer angelegte Zeilen (weder Name noch Anschrift, Zeichen, Grund oder Betrag) zaehlen nicht als Glaeubiger
   const glListe = (a) => (a.glaeubiger || []).filter((g) => ['name', 'vertreter', 'strasse', 'ort', 'az', 'grund'].some((k) => String(g[k] || '').trim()) || glSumme(g));
@@ -1276,7 +1285,6 @@ const Z = (() => {
     const kz = x.buero || e.kanzlei || {}, pr = x.plan || null, L = leistungen(a), vollst = !!v.vollstaendig, alleNein = !!ek.vollstaendig;
     const name = voll(p), gl = glListe(a), uh = unterhaltListe(a), od = ortDatum(a), tag = antragTag(a);
     const hausnr = (str) => { const m = /^(.*?)[\s,]+(\d+\s?[a-zA-Z]?(?:\s?[-\/]\s?\d+\s?[a-zA-Z]?)?)$/.exec(String(str || '').trim()); return m ? [m[1], m[2]] : [String(str || '').trim(), '']; };
-    const plzUndOrt = (t) => { const m = /^(\d{4,5})\s+(.*)$/.exec(String(t || '').trim()); return m ? [m[1], m[2]] : ['', String(t || '').trim()]; };
     const vertreten = (kz.name || kz.berater) ? vertretung(a, x.nurTeil) : '', planArt = pr && pr.zeilen.length ? pr.art : '', berater = personTeile(kz.berater);
 
     // ----- Name im Kopf jeder Anlage, Ort und Datum
@@ -1834,7 +1842,7 @@ const Z = (() => {
   }
 
   return {
-    zahl, eur, datum, summe, zeile, voll, plzOrt, glSumme, glListe, glGesamt, label, ortDatum,
+    zahl, eur, datum, summe, zeile, voll, plzOrt, plzUndOrt, plzOrtText, glSumme, glListe, glGesamt, label, ortDatum,
     eigenschaftVon, vertretung, FAMILIENSTAND, LEISTUNGEN, KONTOARTEN, GEGENSTAENDE, FORDERUNGEN, GL_KATEGORIEN, VERSAGUNGSGRUENDE, SEITEN, EIGENSCHAFT, SICHERHEITEN, SICHER_AN, STELLEN, NAHESTEHEND, EINNAHMEN, PLAN_SICHERHEITEN,
     formulare: { antrag, antragJp, rsb, vks, erklaerung, vinso }, VINSO_PLATZ, N1A, N1A_JP, BLAETTER, blattwahl, einpassen, nenneZusatzblatt, mehrSeiten, migriere, FASSUNG,
     glaeubigerliste, hatSicherheit, sicherungen, sicherheitArten, sicherheitAn, betriebsvermoegen, belastungen, einigungStand, anlage2A, planAenderungen, planTag, PLAN_FRIST, tagImMonat, personTeile, planRegelungen, unterhaltListe, wohnkosten, monatlicheLasten,

@@ -61,7 +61,9 @@ function neueAkte() {
 }
 // Geladene Akte auf den heutigen Stand bringen: Handeinträge auf die neuen Vordrucke übertragen, neue Felder leer ergänzen.
 // Akten aus der Zeit vor der Auswahl der Verfahrensart wurden mit den Vordrucken der Regelinsolvenz angelegt.
-const ladeAkte = (a) => ergaenze(Z.migriere(Object.assign({ verfahren: 'regel' }, a)), neueAkte());
+const ladeAkte = (a) => { const r = ergaenze(Z.migriere(Object.assign({ verfahren: 'regel' }, a)), neueAkte()); if (r.gericht.plzOrt) r.gericht.plzOrt = Z.plzOrtText(r.gericht.plzOrt); return r; };
+// „Ort 12345“ wird zu „12345 Ort“: so gehört es in die Briefe und in die Felder der Vordrucke
+const einstRichten = (e) => { [e.kanzlei].concat(e.briefkoepfe || []).forEach((k) => { if (k && k.plzOrt) k.plzOrt = Z.plzOrtText(k.plzOrt); }); if ((e.standard || {}).gerichtPlzOrt) e.standard.gerichtPlzOrt = Z.plzOrtText(e.standard.gerichtPlzOrt); return e; };
 function ergaenze(ziel, vorlage) {
   for (const k of Object.keys(vorlage)) {
     const v = vorlage[k];
@@ -411,6 +413,7 @@ function pruefe(a) {
   if (istVerbraucher(a) || a.antrag.bevollmaechtigt !== 'nein') {          // steht als Bevollmächtigter im Antrag und bescheinigt in Anlage 2 das Scheitern
     const bu = gbBuero(a), waehlen = !kopfName(bu) && briefkoepfe().length > 1;
     f(kopfName(bu) && bu.strasse && bu.plzOrt, waehlen ? 'Rechtsanwalt für diese Akte auswählen (Feld „Rechtsanwalt im Briefkopf“)' : 'Name und Anschrift des Büros (Einstellungen)', waehlen ? 'anschreiben' : 'einstellungen');
+    if (kopfName(bu) && bu.strasse && bu.plzOrt && !Z.plzUndOrt(bu.plzOrt)[0]) f(false, 'Postleitzahl des Büros (Einstellungen)', 'einstellungen');
   }
   f(gl.length, 'Mindestens ein Gläubiger', 'glaeubiger');
   const ohneName = gl.filter((g) => !String(g.name || '').trim()).length, ohneAnschrift = gl.filter((g) => !glAnschriftDa(g)).length;
@@ -4088,7 +4091,7 @@ Object.assign(aktionen, {
       clearTimeout(speicherTimer); ungespeichert = null;
       await api('POST', '/api/vorfuehrung/zuruecksetzen', {});
       S.akten = [];
-      S.einst = await (await api('GET', '/api/einstellungen')).json();
+      S.einst = einstRichten(await (await api('GET', '/api/einstellungen')).json());
       await vorfuehrFuellen();
       if (location.hash && location.hash !== '#/') location.hash = '#/'; else zeichne();
       toast('Die Beispielakten sind wieder auf dem Anfangsstand.');
@@ -4654,6 +4657,20 @@ app.addEventListener('change', (e) => {
   if (t.id === 'schreiben' || t.id === 'kamera') { const dateien = [...t.files]; t.value = ''; leseEin(dateien); return; }
   if (t.id === 'kiRecherche' || t.id === 'kiLesen') return kiSchalter(t);
   if (t.dataset.p === undefined) return;
+  // Postleitzahl und Ort: „Ort 12345“ wird gedreht; steht beides in einem der zwei Felder, wird es aufgeteilt
+  if (/(^|\.)(plzOrt|gerichtPlzOrt)$/.test(t.dataset.p)) {
+    const s = Z.plzOrtText(t.value);
+    if (s !== t.value) { t.value = s; setze(K.wurzel, t.dataset.p, s); K.speichern(); ausgaben(); }
+  }
+  const po = /^(.+)\.(plz|ort)$/.exec(t.dataset.p), teil = po && hole(K.wurzel, po[1]);
+  if (teil && typeof teil === 'object' && 'plz' in teil) {
+    const [p, o] = Z.plzUndOrt(t.value), rest = String((po[2] === 'plz' ? teil.ort : teil.plz) || '').trim().toLowerCase();
+    if (p && o && (!rest || rest === (po[2] === 'plz' ? o : p).toLowerCase())) {
+      Object.assign(teil, { plz: p, ort: o });
+      app.querySelectorAll(`[data-p="${po[1]}.plz"], [data-p="${po[1]}.ort"]`).forEach((el) => { el.value = teil[el.dataset.p.split('.').pop()]; });
+      K.speichern(); ausgaben();
+    }
+  }
   if (['person.plz', 'person.ort', 'firma.plz', 'firma.ort', 'verfahren'].includes(t.dataset.p) && K.wurzel && K.wurzel.gericht) gerichtSuchen(K.wurzel);
   if (t.classList.contains('num')) {
     const n = Z.zahl(t.value);
@@ -4706,7 +4723,7 @@ window.addEventListener('hashchange', () => { offeneGl.clear(); zeichne(); });
 (async function start() {
   try {
     const [akten, einst, formulare, kiStand] = await Promise.all(['/api/akten', '/api/einstellungen', '/api/formulare', '/api/ki'].map((u) => api('GET', u).then((r) => r.json())));
-    S.einst = einst; S.formulare = formulare; S.ki = kiStand;
+    S.einst = einstRichten(einst); S.formulare = formulare; S.ki = kiStand;
     const post = postLaden(), eingang = eingangLaden();
     S.status = await api('GET', '/api/status').then((r) => r.json()).catch(() => ({}));
     S.akten = akten.map((a) => ladeAkte(a));
