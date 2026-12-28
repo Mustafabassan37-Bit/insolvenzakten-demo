@@ -12,6 +12,7 @@ const VERFAHREN = [['regel', 'Firmeninsolvenz · Einzelfirma'], ['kapital', 'Fir
 const DRUCK_BILD = '<svg class="knopf-bild" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 8V3h10v5M7 17H5a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M7 14h10v7H7z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>';
 const FORM_KURZ = { antrag: 'Insolvenzantrag', antragJp: 'Insolvenzantrag-Gesellschaft', rsb: 'RSB-Antrag', vks: 'Verfahrenskostenstundung', erklaerung: 'Erklaerung-Verhaeltnisse', vinso: 'Antrag-Verbraucherinsolvenz' };
 let K = { wurzel: null, speichern: () => {} };          // woran die Eingabefelder der aktuellen Ansicht haengen
+let SAM = null;          // Schritt für Schritt: sammelt beim Aufbau einer Seite, welche Felder zu welcher Karte gehören
 const FA = { fid: null, zoom: 1.5, auto: {} };          // Zustand der Formularansicht
 const offeneGl = new Set();
 
@@ -56,6 +57,7 @@ function neueAkte() {
     wohnen: { art: '', qm: '', zimmer: '', personen: '', kalt: '', heizung: '', neben: '', selbst: '', mitbewohner: '', zinsen: '', darlehen: [] },
     verpflichtungen: [], verpflichtungenKeine: false, besondereLasten: [],
     einordnung: { selbst: '', arbeit: '' },          // Entscheidungshilfe Privat- oder Firmeninsolvenz
+    schritte: { an: false, leer: {} },          // geführte Eingabe; leer = mit „keine Angabe“ abgehakte Felder (Pfad: 1), sie gehen in keinen Vordruck ein
     overrides: {}, fassung: Z.FASSUNG,
   };
 }
@@ -151,7 +153,7 @@ function stand(text) {
   el.dataset.z = text.startsWith('Nicht') ? 'fehler' : (text.startsWith('Speichert') ? 'laeuft' : 'ok');
 }
 function speichereAkte(akte) {
-  WERTE.clear();
+  WERTE.clear(); SCHRITTE.clear();
   ungespeichert = akte;
   stand('Speichert …');
   clearTimeout(speicherTimer);
@@ -188,14 +190,16 @@ function toast(text, fehler, knopf) {
   }
   document.getElementById('toast').appendChild(t);
   setTimeout(() => t.remove(), knopf ? 15000 : (fehler ? 9000 : 4000));
+  return t;
 }
 
 // ---------------------------------------------------------------- Bausteine
 function feld(label, pfad, o = {}) {
   const v = hole(K.wurzel, pfad) ?? (o.vor || '');          // vor: gilt, solange nichts eingetragen ist
   const at = `data-p="${pfad}"${o.neu ? ' data-neu="1"' : ''}`;
-  const kl = 'f' + (o.b ? ' b' + o.b : '');
-  if (o.typ === 'check') return `<label class="${kl} check"><input type="checkbox" ${at} ${v ? 'checked' : ''}><span>${esc(label)}</span></label>`;
+  const sf = SAM ? schrittFeld(label, pfad, o) : null, stern = (sf ? sf.pflicht : schrittGlPflicht(pfad)) ? STERN : '', unten = sf ? sf.knopf : '';          // Schritt für Schritt: „keine Angabe“ unter dem Feld
+  const kl = 'f' + (o.b ? ' b' + o.b : '') + (sf ? sf.kl : '');
+  if (o.typ === 'check') return `<label class="${kl} check"><input type="checkbox" ${at} ${v ? 'checked' : ''}><span>${esc(label)}${stern}</span>${unten}</label>`;
   let inp;
   if (o.typ === 'select') {
     inp = `<select ${at}>${o.ohneLeer ? '' : '<option value=""></option>'}${o.opt.map(([k, l]) => `<option value="${esc(k)}" ${String(v) === String(k) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
@@ -203,7 +207,7 @@ function feld(label, pfad, o = {}) {
   else if (o.typ === 'date') inp = `<input type="date" ${at} value="${esc(v)}">`;
   else if (o.typ === 'num') inp = `<input type="text" inputmode="decimal" class="num" ${at} value="${esc(v)}" placeholder="${esc(o.ph || '0,00')}">`;
   else inp = `<input type="text" ${at} value="${esc(v)}"${o.ph ? ` placeholder="${esc(o.ph)}"` : ''}${o.liste ? ` list="${o.liste}" autocomplete="off"` : ''}>`;
-  return `<label class="${kl}"><span>${esc(label)}</span>${inp}</label>`;
+  return `<label class="${kl}"><span>${esc(label)}${stern}</span>${inp}${unten}</label>`;
 }
 const JN = [['ja', 'ja'], ['nein', 'nein']];
 // Breite, die ein Feld einer Listenzeile mindestens braucht. Passt nicht alles nebeneinander (iPad, schmales Fenster),
@@ -214,24 +218,24 @@ function spaltenMass(s) {
   return `flex:${fr} 1 ${Math.round(min)}px`;
 }
 function liste(pfad, spalten, vorlage, neuText, leer) {
-  const arr = hole(K.wurzel, pfad) || [];
+  const arr = hole(K.wurzel, pfad) || [], ohne = schrittListe(pfad, neuText);
   const cols = spalten.map((s) => s.fr || '1fr').join(' ') + ' 34px';
   const zeilen = arr.map((x, i) => `<div class="eintrag" style="grid-template-columns:${cols}">
       ${spalten.map((s) => feld(s.label, `${pfad}.${i}.${s.k}`, s).replace('<label ', `<label style="${spaltenMass(s)}" `)).join('')}
       <button class="knopf leer klein weg" data-act="weg" data-pfad="${pfad}" data-i="${i}" title="Zeile entfernen" aria-label="Zeile entfernen">✕</button>
     </div>`).join('');
   return `<div class="zeilen">${zeilen || (leer ? `<div class="unter" style="color:var(--leise)">${esc(leer)}</div>` : '')}</div>
-    <p style="margin:10px 0 0"><button class="knopf klein" data-act="neu" data-pfad="${pfad}" data-vorlage="${esc(JSON.stringify(vorlage))}">＋ ${esc(neuText)}</button></p>`;
+    <p style="margin:10px 0 0"><button class="knopf klein" data-act="neu" data-pfad="${pfad}" data-vorlage="${esc(JSON.stringify(vorlage))}">＋ ${esc(neuText)}</button>${ohne}</p>`;
 }
 // Liste mit vielen Angaben je Eintrag: jeder Eintrag ein eigener Kasten im Zwölferraster. spalten: feste Liste oder (Eintrag) => Liste
 function listeBreit(pfad, spalten, vorlage, name, leer) {
-  const arr = hole(K.wurzel, pfad) || [];
+  const arr = hole(K.wurzel, pfad) || [], ohne = schrittListe(pfad, name);
   const kaesten = arr.map((x, i) => `<div class="eintrag breit"><div class="eintrag-kopf"><b>${esc(name)} ${i + 1}</b><button class="knopf leer klein weg" data-act="weg" data-pfad="${pfad}" data-i="${i}" title="Eintrag entfernen" aria-label="${esc(name)} ${i + 1} entfernen">✕</button></div>
       ${raster(...(typeof spalten === 'function' ? spalten(x) : spalten).map((s) => feld(s.label, `${pfad}.${i}.${s.k}`, s)))}</div>`).join('');
   return `<div class="zeilen">${kaesten || (leer ? `<div class="unter" style="color:var(--leise)">${esc(leer)}</div>` : '')}</div>
-    <p style="margin:10px 0 0"><button class="knopf klein" data-act="neu" data-pfad="${pfad}" data-vorlage="${esc(JSON.stringify(vorlage))}">＋ ${esc(name)}</button></p>`;
+    <p style="margin:10px 0 0"><button class="knopf klein" data-act="neu" data-pfad="${pfad}" data-vorlage="${esc(JSON.stringify(vorlage))}">＋ ${esc(name)}</button>${ohne}</p>`;
 }
-const karte = (titel, inhalt, hinweis) => `<section class="karte"><h2>${esc(titel)}${hinweis ? `<span class="hinweis">${esc(hinweis)}</span>` : ''}</h2>${inhalt}</section>`;
+const karte = (titel, inhalt, hinweis) => schrittKarte(titel, `<section class="karte"><h2>${esc(titel)}${hinweis ? `<span class="hinweis">${esc(hinweis)}</span>` : ''}</h2>${inhalt}</section>`);
 const raster = (...felder) => `<div class="raster">${felder.join('')}</div>`;
 
 // ---------------------------------------------------------------- Pruefung der Akte
@@ -309,13 +313,14 @@ const VERF_TEXT = {
   verbraucher: 'Verbraucherinsolvenz. Beim Gläubiger werden Anschrift, Anschrift des Vertreters (Inkasso, Kanzlei) und E-Mail gebraucht – was fehlt, steht am Gläubiger und unter „Formulare › Noch offen“.',
 };
 function verfahrenKarte(a) {
+  if (SAM) SAM.teile.push({ label: 'Art des Antrags wählen', pfad: 'verfahren', pflicht: true, z: a.verfahren ? 'voll' : 'offen' });
   const knopf = (k, titel, unter) => `<button type="button" class="verf-knopf${a.verfahren === k ? ' an' : ''}" data-act="verfahren" data-v="${k}" aria-pressed="${a.verfahren === k}"><b>${titel}</b><span>${unter}</span></button>`;
-  return `<section class="karte"><h2>Art des Insolvenzantrags${a.verfahren ? '' : '<span class="hinweis">bitte wählen</span>'}</h2>
+  return schrittKarte('Art des Insolvenzantrags', `<section class="karte"><h2>Art des Insolvenzantrags${a.verfahren ? '' : '<span class="hinweis">bitte wählen</span>'}</h2>
     <div class="verf">
       <div class="verf-gruppe"><div class="verf-titel">Firmeninsolvenz</div><div class="verf-reihe">${knopf('regel', 'Einzelfirma', 'Einzelunternehmer, Selbständige')}${knopf('kapital', 'Kapitalgesellschaft', 'GmbH, UG')}</div></div>
       <div class="verf-gruppe"><div class="verf-titel">Privatinsolvenz</div><div class="verf-reihe">${knopf('verbraucher', 'Privatperson', 'Verbraucher')}</div></div>
     </div>
-    ${a.verfahren ? `<p class="verf-text">${esc(VERF_TEXT[a.verfahren] || '')}</p>` : ''}${a.verfahren === 'kapital' ? '' : verfHilfe(a)}</section>`;
+    ${a.verfahren ? `<p class="verf-text">${esc(VERF_TEXT[a.verfahren] || '')}</p>` : ''}${a.verfahren === 'kapital' ? '' : verfHilfe(a)}</section>`);
 }
 // Entscheidungshilfe: Wer nie selbständig war, stellt immer den Verbraucherantrag. Wer es früher war, nur bei höchstens 19 Gläubigern
 // und ohne Schulden aus Arbeitsverhältnissen (Löhne, Lohnsteuer, Sozialversicherungsbeiträge der Mitarbeiter) – § 304 InsO.
@@ -444,7 +449,7 @@ function pruefe(a) {
     f(a.unterhaltKeine || Z.unterhaltListe(a).length, 'Unterhaltsberechtigte Personen (oder der Haken „keine“)', 'einkommen');
     f(Z.zahl(a.wohnen.kalt) || Z.zahl(a.wohnen.selbst) || Z.zahl(a.wohnen.zinsen) || a.wohnen.art === 'frei', 'Wohnkosten', 'einkommen');
   }
-  f(a.vermoegen.konten.length, 'Mindestens ein Bankkonto', 'vermoegen');
+  f(a.vermoegen.konten.length || (gefuehrt(a) && a.schritte.leer['vermoegen.konten']), 'Mindestens ein Bankkonto', 'vermoegen');
   if (!kap && (a.vermoegen.gegenstaende || []).some((q) => q.noetig)) f(a.vermoegen.benoetigtGrund, 'Begründung, warum die angekreuzten Gegenstände für die Arbeit gebraucht werden', 'vermoegen');
   if (!istVerbraucher(a) && (a.vermoegen.kunden || []).length && Z.sicherungen(a).some((q) => q.an === 'forderung')) f(a.vermoegen.kunden.some((q) => Z.zahl(q.abgetreten)), 'Außenstände: Betrag „davon abgetreten“ (laut Gläubigerliste sind Forderungen abgetreten)', 'vermoegen');
   // Der Vordruck fragt nach Schenkungen der letzten vier und Verkäufen an nahestehende Personen der letzten zwei Jahre; eine geleistete Kaution ist ein eigener Vermögenswert
@@ -548,7 +553,7 @@ function rahmen(inhalt, akte, tab) {
   inhalt = vorfuehrHinweis() + inhalt;
   let aktenNav = '';
   if (akte) {
-    const pr = pruefe(akte);
+    const pr = pruefe(akte), schritte = gefuehrt(akte) ? schritteVon(akte) : null;
     aktenNav = `<div class="gruppe">Akte</div><div class="akte-name" title="${esc(aktenName(akte))}">${esc(aktenName(akte))}</div>` +
       TABS.filter(([k]) => !(k === 'einkommen' && istKapital(akte))).map(([k, l]) => {
         let zahl = '';
@@ -556,6 +561,7 @@ function rahmen(inhalt, akte, tab) {
         if (k === 'unterlagen') zahl = ulZahl(akte);
         if (k === 'anschreiben') { const n = glStaende(akte).filter((x) => x.z === 'faellig').length; if (n) zahl = `<span class="zahl offen" title="Frist abgelaufen">${n}</span>`; }
         if (k === 'formulare' && pr.offen.length) zahl = `<span class="zahl offen" title="offene Punkte">${pr.offen.length}</span>`;
+        if (schritte) return `<a href="#/akte/${akte.id}/${k}" class="${tab === k ? 'aktiv ' : ''}${tabMarke(schritte, k)}" data-act="schrittZu" data-tab="${k}">${bild(k)}${l}${zahl}<span class="nav-mark" aria-hidden="true"></span></a>`;
         return `<a href="#/akte/${akte.id}/${k}" class="${tab === k ? 'aktiv' : ''}">${bild(k)}${l}${zahl}</a>`;
       }).join('');
   }
@@ -570,6 +576,7 @@ function rahmen(inhalt, akte, tab) {
       <div class="fuss"><span id="speicherstand"></span></div>
     </aside>
     <main class="inhalt${frisch ? ' frisch' : ''}">${inhalt}</main>`;
+  document.body.classList.toggle('mit-schritt', inhalt.includes('id="schrittFuss"'));
   if (frisch) zaehleHoch();
   // schmale Fenster: die Navigation ist dort eine Leiste zum Wischen - den aktiven Reiter in die Mitte holen
   const nav = app.querySelector('.nav'), akt = nav && nav.querySelector('a.aktiv');
@@ -680,6 +687,7 @@ function gerichtZeigen(a) {
   }
   const z = document.getElementById('gerichtZeile');
   if (z) z.innerHTML = gerichtZeile(a);
+  schrittFrisch();
 }
 function gerichtEintragen(a, g) {
   Object.assign(a.gericht, { ort: g.ort, strasse: g.strasse, plzOrt: g.plzOrt });
@@ -991,7 +999,7 @@ function tabVermoegen() {
   const voll = (k) => (v[k] || []).length > 0, bv = v.betrieb || {}, sammel = Object.values(bv).some((w) => String(w || '').trim());
   const kunden = [{ k: 'name', label: 'Schuldner (Name, Anschrift)', fr: '2.4fr' }, ...(kap ? [{ k: 'grund', label: 'Grund und Entstehung', fr: '1.6fr' }] : []), { k: 'betrag', label: 'Betrag EUR', typ: 'num' }, { k: 'faellig', label: 'fällig seit', typ: 'date' },
     ...(kap ? [{ k: 'zinsen', label: 'Zinsen EUR', typ: 'num' }, { k: 'zinsenBis', label: 'Zinsen bis', typ: 'date' }, { k: 'kosten', label: 'Kosten EUR', typ: 'num' }] : []), { k: 'abgetreten', label: 'davon abgetreten / gepfändet EUR', typ: 'num' }, { k: 'tituliert', label: 'tituliert', typ: 'check' }];
-  return `<div class="infobox">Erfasst wird, was vorhanden ist. Ist die Erfassung abgeschlossen, den Haken unten setzen: Dann werden nicht vorhandene Vermögensarten in den Formularen mit „Nein“ angekreuzt.</div>` +
+  return (SAM ? '' : `<div class="infobox">Erfasst wird, was vorhanden ist. Ist die Erfassung abgeschlossen, den Haken unten setzen: Dann werden nicht vorhandene Vermögensarten in den Formularen mit „Nein“ angekreuzt.</div>`) +
   karte('Bankkonten, Wertpapiere und Bargeld', dokHier(a, 'kontoauszug') + liste('vermoegen.konten', [
     { k: 'art', label: 'Art', typ: 'select', opt: Z.KONTOARTEN, ohneLeer: true, fr: '1.2fr' }, { k: 'bank', label: 'Bank, Wertpapier oder Schuldner', fr: '1.8fr' },
     { k: 'nr', label: 'IBAN / Konto-, Depot-Nr., WKN', fr: '1.5fr' }, { k: 'stichtag', label: 'Stichtag', typ: 'date' }, { k: 'stand', label: 'Guthaben / Wert EUR', typ: 'num' }],
@@ -1145,14 +1153,354 @@ function tabFormulare(a) {
     </div>` + gerichtBriefKarte(a);
 }
 
-function ansichtAkte(a, tab) {
+// ---------------------------------------------------------------- Schritt für Schritt
+// Geführte Eingabe: immer nur ein Abschnitt. Weiter geht es erst, wenn jedes Feld ausgefüllt oder mit „keine Angabe“ abgehakt ist.
+// Die Schritte sind die Karten der fünf Eingabeseiten: Beim Aufbau einer Seite sammelt SAM, welche Felder und Listen zu welcher Karte
+// gehören. Die Haken stehen für sich in akte.schritte.leer (Pfad: 1 = keine Angabe, 'spaeter' = wird nachgetragen), nie in den Angaben
+// selbst - in einen Vordruck gelangen sie deshalb nicht. Die gewohnte Ansicht mit allen Feldern bleibt daneben unverändert.
+const SCHRITT = { hash: '', rot: '', rest: null, hinweis: null, fokus: false, schrittKopf: '', schrittFuss: '' };
+const STERN = '<i class="stern" aria-hidden="true">*</i>';
+const AKTE_WEG = '<p style="text-align:right"><button class="knopf leer" data-act="akteWeg">Akte löschen</button></p>';
+const SCHRITT_SEITEN = ['person', 'insolvenz', 'glaeubiger', 'vermoegen', 'einkommen'];
+const gefuehrt = (a) => !!(a && a.schritte && a.schritte.an);
+const gefuellt = (v) => String(v ?? '').trim() !== '';
+// Kurze Namen der Schritte, aus den Überschriften der Karten
+const SCHRITT_NAME = {
+  'Art des Insolvenzantrags': 'Art des Antrags', 'Beruf und Erwerbstätigkeit': 'Beruf', 'Ehegatte / Lebenspartner': 'Ehegatte', 'Gericht und Antrag': 'Gericht & Antrag',
+  'Frühere Anträge auf Restschuldbefreiung': 'Frühere Anträge', Verfahrenskostenstundung: 'Stundung', 'Vertretungsberechtigte Person (stellt den Antrag)': 'Geschäftsführung',
+  'Angaben zur Insolvenz': 'Insolvenz', 'Früherer Geschäftsbetrieb': 'Früherer Betrieb', '(Ehemaliger) Geschäftsbetrieb': 'Betrieb', 'Ergänzende betriebliche Angaben': 'Weitere Angaben',
+  'Gründung und Kennzahlen': 'Gründung', 'Persönlich haftende Gesellschafter': 'Gesellschafter', 'Geschäftsbetrieb und Mitarbeiter': 'Betrieb & Mitarbeiter',
+  'Regelmäßig wiederkehrende Verpflichtungen': 'Verpflichtungen', 'Bankkonten, Wertpapiere und Bargeld': 'Konten & Bargeld', 'Fahrzeuge, Hausrat, Wertgegenstände': 'Fahrzeuge & Hausrat',
+  'Fahrzeuge, Maschinen, Ausstattung, Waren': 'Fahrzeuge & Waren', 'Versicherungen, Forderungen, Erbansprüche': 'Versicherungen', 'Außenstände (offene Rechnungen an Kunden)': 'Außenstände',
+  'Grundstücke und Eigentumswohnungen': 'Grundstücke', 'Schenkungen und Veräußerungen': 'Schenkungen', 'Renten, Sozialleistungen und sonstige Einkünfte': 'Renten & Leistungen',
+  'Unterhaltsberechtigte Angehörige': 'Unterhalt', 'Weitere regelmäßige Zahlungsverpflichtungen': 'Weitere Zahlungen',
+};
+// Kleine Karten kommen zum vorigen Schritt dazu; der Text ist der gemeinsame Name ('' = der Name bleibt)
+const SCHRITT_DAZU = { 'Notizen zur Akte': '', Auftragsbestand: 'Außenstände & Aufträge', 'Beteiligungen, Aktien, Geschäftsanteile': 'Grundstücke & Anteile', 'Sonstiges Vermögen': 'Grundstücke & Sonstiges',
+  'Betriebliches Vermögen als Summen': '', Abschluss: 'Schenkungen & Abschluss', 'Abzüge und Kosten der Arbeit': '', 'Besondere Belastungen': '' };
+// Ohne diese Angaben ist der Antrag unvollständig: Statt „keine Angabe“ gibt es nur „später nachtragen“
+const SCHRITT_PFLICHT = new Set(['einordnung.selbst', 'einordnung.arbeit', 'person.name', 'person.vorname', 'person.strasse', 'person.plz', 'person.ort', 'person.geburtsdatum', 'person.geschlecht', 'person.familienstand',
+  'firma.name', 'firma.strasse', 'firma.plz', 'firma.ort', 'firma.hr', 'firma.hrGericht', 'firma.hrNr', 'firma.buchhaltungBis', 'gericht.ort', 'antrag.datum', 'antrag.vollmacht',
+  'rsbFrueher.gestellt', 'rsbFrueher.gestelltAngaben', 'rsbFrueher.ergebnisAngaben', 'stundung.dritte', 'stundung.dritteBetrag', 'stundung.versicherung', 'stundung.versicherungText', 'stundung.unterhaltAnspruch',
+  'stundung.unterhaltAnspruchText', 'insolvenz.grund', 'insolvenz.ursachen', 'insolvenz.arbeitsverbindlichkeiten', 'vermoegen.benoetigtGrund', 'vermoegen.schenkungJN', 'vermoegen.veraeusserungJN', 'wohnen.art', 'wohnen.kalt']);
+const SCHRITT_HAKEN = new Set(['vermoegen.vollstaendig', 'einkommen.vollstaendig', 'betrieb.vollstaendig', 'ehegatte.vollstaendig']);
+// Diese Felder haben nur Sinn, wenn das andere ausgefüllt ist
+const SCHRITT_NUR_MIT = {
+  'person.selbstVon': 'person.selbstAls', 'person.selbstBis': 'person.selbstAls', 'ehegatte.verpflGrund': 'ehegatte.verpflichtungen', 'ehegatte.schuldgrund': 'ehegatte.schulden',
+  'ehegatte.versicherungBetrag': 'ehegatte.versicherungText', 'ehegatte.fahrtBetrag': 'ehegatte.fahrtText', 'ehegatte.werbungBetrag': 'ehegatte.werbungText',
+  'einkommen.arbeit.versicherungBetrag': 'einkommen.arbeit.versicherungText', 'einkommen.arbeit.fahrtBetrag': 'einkommen.arbeit.fahrtText', 'einkommen.arbeit.werbungBetrag': 'einkommen.arbeit.werbungText',
+  'insolvenz.anwaltAnschrift': 'insolvenz.anwaltName', 'betrieb.stbAnschrift': 'betrieb.stbName', 'betrieb.stbTelefon': 'betrieb.stbName', 'betrieb.mitnutzerTelefon': 'betrieb.mitnutzer',
+};
+// Nach den übrigen Angaben in der Akte hier nicht gefragt
+const SCHRITT_ENTFAELLT = {
+  'person.familienstandSeit': (a) => ['', 'ledig'].includes(a.person.familienstand || ''),
+  'person.selbstAls': (a) => a.einordnung.selbst === 'nie',
+  'person.selbstBis': (a) => a.einordnung.selbst === 'jetzt',
+  'person.taetigAls': (a) => !istVerbraucher(a) && !!a.person.erwerbslos,
+  'ehegatte.trennung': (a) => a.person.familienstand !== 'getrennt',
+  'ehegatte.eheSchuldenNr': (a) => a.ehegatte.eheSchulden !== 'teilweise',
+  'ehegatte.umstaende': (a) => !['ganz', 'teilweise'].includes(a.ehegatte.eheSchulden),
+  'ehegatte.steuern': (a) => !(a.ehegatte.einnahmen || []).length,
+  'ehegatte.sozial': (a) => !(a.ehegatte.einnahmen || []).length,
+  'insolvenz.bereich': (a) => gefuellt(a.betrieb.zweig) || (!istKapital(a) && gefuellt(a.person.selbstAls)),
+  'insolvenz.anwaltName': (a) => !istKapital(a) && !a.insolvenz.anwalt,
+  'insolvenz.arbeitsverbindlichkeiten': (a) => !!Z.arbeitsverbindlich(a),
+  'firma.eingestelltSeit': (a) => !istKapital(a) && gefuellt(a.person.selbstBis),
+  'betrieb.keineMitarbeiterSeit': (a) => !!(Z.zahl(a.betrieb.mitarbeiter) || Z.zahl(a.betrieb.azubis)),
+  'einkommen.lebensunterhalt': (a) => !!(Z.zahl(a.einkommen.arbeit.netto) || Z.zahl(a.einkommen.arbeit.brutto) || (a.einkommen.leistungen || []).some((q) => Z.zahl(q.betrag))),
+};
+function schrittUnnoetig(a, pfad, o) {
+  if (/leer =|sonst leer lassen|soweit bekannt/.test(o.ph || '') || /^person\.ausweis\.|^vermoegen\.betrieb\.|^firma\.gesellschafter\.|^unterhalt\.\d+\.anschrift$/.test(pfad)
+    || ['notiz', 'firma.beginn'].includes(pfad) || (pfad === 'insolvenz.ursachen' && (istVerbraucher(a) || istKapital(a)))) return 'freiwillig';
+  if ((SCHRITT_NUR_MIT[pfad] && !gefuellt(hole(a, SCHRITT_NUR_MIT[pfad]))) || (SCHRITT_ENTFAELLT[pfad] && SCHRITT_ENTFAELLT[pfad](a))) return 'nicht nötig';
+  if (/^einkommen\.arbeit\./.test(pfad) && a.person.erwerbslos) return 'nicht nötig';
+  if (/^wohnen\.(kalt|heizung|neben|selbst|mitbewohner)$/.test(pfad) && a.wohnen.art === 'frei') return 'nicht nötig';
+  const eh = /^ehegatte\.einnahmen\.(\d+)\.stelle$/.exec(pfad);
+  return eh && a.ehegatte.einnahmen[+eh[1]].art !== 'sonstige' ? 'nicht nötig' : '';
+}
+// Stand eines Feldes: voll, leer (keine Angabe), spaeter, frei (muss nicht), offen; '' = nichts zu prüfen (Haken, Auswahl mit Vorgabe)
+function schrittFeld(label, pfad, o) {
+  const a = K.wurzel, haken = o.typ === 'check', f = { pfad, label, z: '', pflicht: false }, m = /^(.+)\.(\d+)\.\w+$/.exec(pfad);
+  if (m && SAM.namen[m[1]]) { f.zeile = `${m[1]}.${m[2]}`; f.wo = `${SAM.namen[m[1]].split(' ')[0]} ${+m[2] + 1}`; }
+  if (haken ? SCHRITT_HAKEN.has(pfad) : !(o.typ === 'select' && o.ohneLeer)) {
+    const v = hole(a, pfad), voll = haken ? !!v : gefuellt(v);
+    f.frei = voll || haken ? '' : schrittUnnoetig(a, pfad, o);
+    f.pflicht = haken || (SCHRITT_PFLICHT.has(pfad) && !f.frei);
+    f.z = voll ? 'voll' : (f.frei ? 'frei' : (!a.schritte.leer[pfad] ? 'offen' : (f.pflicht ? 'spaeter' : 'leer')));
+  }
+  SAM.teile.push(f);
+  return { kl: ' sf' + (f.z ? ' s-' + f.z : ''), knopf: schrittHaken(f), pflicht: f.pflicht };
+}
+const kaKnopf = (pfad, an, text, wozu) => `<button type="button" class="ka" data-act="keineAngabe" data-pfad="${pfad}" aria-pressed="${!!an}" aria-label="${esc(wozu)}: ${text}">${text}</button>`;
+function schrittHaken(f) {
+  if (['offen', 'leer', 'spaeter'].includes(f.z)) return kaKnopf(f.pfad, f.z !== 'offen', f.pflicht ? 'später nachtragen' : 'keine Angabe', (f.wo ? f.wo + ', ' : '') + f.label);
+  return `<small class="ka">${f.z === 'frei' ? f.frei : ''}</small>`;
+}
+// Listen, bei denen die Seite schon eine eigene Frage nach „keine“ hat
+function schrittStatt(a, pfad) {
+  if (pfad === 'firma.gesellschafter') return { ok: true };
+  if (pfad === 'unterhalt') return { ok: a.unterhaltKeine, text: 'Angehörige oder „Keine unterhaltsberechtigten Personen“' };
+  if (!istVerbraucher(a)) return null;
+  if (pfad === 'verpflichtungen') return { ok: a.verpflichtungenKeine, text: 'Zahlungen oder „Keine weiteren …“' };
+  if (pfad === 'vermoegen.schenkungen') return { ok: a.vermoegen.schenkungJN !== 'ja', text: 'Schenkung eintragen' };
+  if (pfad === 'vermoegen.veraeusserungen') return { ok: a.vermoegen.veraeusserungJN !== 'ja', text: 'Veräußerung eintragen' };
+  return null;
+}
+function schrittListe(pfad, name) {
+  if (!SAM) return '';
+  const a = K.wurzel, voll = (hole(a, pfad) || []).length > 0, statt = schrittStatt(a, pfad), an = !!a.schritte.leer[pfad];
+  SAM.namen[pfad] = name;
+  SAM.teile.push({ liste: true, pfad, label: name, z: voll ? 'voll' : ((statt ? statt.ok : an) ? 'leer' : 'offen'), text: statt ? statt.text : `${name === 'Eintrag' ? 'Sonstiges Vermögen' : name} oder „nichts vorhanden“` });
+  return `<span class="ka-l" data-sl="${pfad}">${voll || statt ? '' : kaKnopf(pfad, an, 'nichts vorhanden', name)}</span>`;
+}
+// Jede Karte bekommt unsichtbare Marken, damit sich die fertige Seite in ihre Schritte teilen lässt
+function schrittKarte(titel, html) {
+  if (!SAM) return html;
+  SAM.karten.push({ titel, teile: SAM.teile });
+  SAM.teile = [];
+  return `<!--S${SAM.karten.length - 1}-->${html}<!--/S-->`;
+}
+// Karten, die für diese Akte keine Rolle spielen
+function schrittWeg(a, titel) {
+  const b = a.betrieb;
+  if (titel === 'Früherer Geschäftsbetrieb') return a.einordnung.selbst !== 'frueher' && !['name', 'anschrift', 'zweig', 'besteht', 'sv', 'lohn'].some((k) => gefuellt(b[k]));
+  if (titel === 'Steuerberater') return !a.insolvenz.steuerberater && !['stbName', 'stbAnschrift', 'stbTelefon'].some((k) => gefuellt(b[k]));
+  return false;
+}
+const schrittKuerzel = (t) => t.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+// Was in einem Schritt noch fehlt, in der Reihenfolge der Seite. Eine Zeile ohne jede Angabe zählt nicht als Eintrag.
+function schrittStand(s) {
+  const zeilen = new Map();
+  s.teile.forEach((f) => { if (f.zeile && f.z) zeilen.set(f.zeile, (zeilen.get(f.zeile) || false) || f.z === 'voll'); });
+  const gemeldet = new Set();
+  s.offen = []; s.spaeter = [];
+  for (const f of s.teile) {
+    f.zeileLeer = !!f.zeile && zeilen.get(f.zeile) === false;
+    if (f.zeileLeer) {
+      if (f.z && !gemeldet.has(f.zeile)) { gemeldet.add(f.zeile); s.offen.push({ pfad: f.pfad, text: `${f.wo}: ausfüllen oder entfernen` }); }
+    } else if (f.z === 'offen') s.offen.push(f.liste ? { pfad: f.pfad, liste: true, text: f.text } : { pfad: f.pfad, text: (f.wo ? f.wo + ': ' : '') + f.label });
+    else if (f.z === 'spaeter') s.spaeter.push(f.label);
+  }
+  return s;
+}
+// Gläubiger: Diese Angaben braucht das Verzeichnis, alles Weitere ist freiwillig
+const SCHRITT_GL = { Name: ['name'], Anschrift: ['strasse', 'plz', 'ort'], 'E-Mail': ['email'], Forderungsgrund: ['grund'], Hauptforderung: ['haupt'] };
+const schrittGlPflicht = (pfad) => /^glaeubiger\.\d+\.(name|strasse|plz|ort|email|grund|haupt)$/.test(pfad) && gefuehrt(K.wurzel) && (istVerbraucher(K.wurzel) || !pfad.endsWith('.email'));
+function schrittGlaeubiger(a) {
+  const offen = [];
+  if (!a.glaeubiger.length && !a.eingang.length) offen.push({ text: 'Mindestens einen Gläubiger eintragen', neu: true });
+  if (a.eingang.length) offen.push({ text: a.eingang.length === 1 ? 'Ein gelesenes Schreiben prüfen' : `${a.eingang.length} gelesene Schreiben prüfen`, pruef: true });
+  a.glaeubiger.forEach((g, i) => {
+    const m = [...(gefuellt(g.name) ? [] : ['Name']), ...glFehlt(a, g), ...(gefuellt(g.grund) ? [] : ['Forderungsgrund']), ...(Z.zahl(g.haupt) ? [] : ['Hauptforderung'])];
+    if (m.length) offen.push({ text: `${gefuellt(g.name) ? g.name : 'Gläubiger ' + (i + 1)}: ${m.join(', ')}`, gl: i, fehlt: m[0] });
+  });
+  const spaeter = !!a.schritte.leer.glaeubiger;
+  return { tab: 'glaeubiger', slug: '', key: 'glaeubiger', name: 'Gläubiger', titel: ['Gläubiger'], teile: [], html: '', offen: spaeter ? [] : offen, spaeter: spaeter ? offen.map((o) => o.text) : [] };
+}
+// Alle Schritte dieser Akte; .bis = der erste, in dem noch etwas offen ist (so weit darf geblättert werden)
+const SCHRITTE = new Map();
+function schritteVon(a) {
+  if (!SCHRITTE.has(a.id)) {          // wie WERTE: nur bis zum Ende des Durchgangs gemerkt
+    if (!SCHRITTE.size) Promise.resolve().then(() => SCHRITTE.clear());
+    SCHRITTE.set(a.id, schritteNeu(a));
+  }
+  return SCHRITTE.get(a.id);
+}
+function schritteNeu(a) {
+  const alle = [], vorher = K;
+  K = { wurzel: a, speichern() {} };
+  try {
+    for (const tab of SCHRITT_SEITEN) {
+      if (tab === 'glaeubiger') { alle.push(schrittGlaeubiger(a)); continue; }
+      if (tab === 'einkommen' && istKapital(a)) continue;
+      SAM = { teile: [], karten: [], namen: {} };
+      const html = { person: tabPerson, insolvenz: tabInsolvenz, vermoegen: tabVermoegen, einkommen: tabEinkommen }[tab](a), re = /<!--S(\d+)-->([\s\S]*?)<!--\/S-->/g, neu = [];
+      for (let m, ende = 0; (m = re.exec(html)); ende = re.lastIndex) {
+        const k = SAM.karten[+m[1]], teil = html.slice(ende, m.index) + m[2], vor = neu[neu.length - 1];
+        if (schrittWeg(a, k.titel)) continue;
+        if (vor && k.titel in SCHRITT_DAZU) {
+          vor.html += teil; vor.teile = vor.teile.concat(k.teile); vor.titel.push(k.titel);
+          if (SCHRITT_DAZU[k.titel]) vor.name = SCHRITT_DAZU[k.titel];
+        } else {
+          const name = SCHRITT_NAME[k.titel] || k.titel, slug = schrittKuerzel(name);
+          neu.push({ tab, slug, key: `${tab}/${slug}`, name, titel: [k.titel], teile: k.teile, html: teil });
+        }
+      }
+      alle.push(...neu.map(schrittStand));
+    }
+  } finally { SAM = null; K = vorher; }
+  const n = alle.findIndex((s) => s.offen.length);
+  alle.bis = n < 0 ? alle.length : n;
+  return alle;
+}
+const schrittPfad = (a, s) => `#/akte/${a.id}/${s.tab}${s.slug ? '/' + s.slug : ''}`;
+// Stand eines Reiters. Unterlagen und Mandantenpost bleiben immer offen: Von dort kommen die Angaben.
+function tabMarke(alle, tab) {
+  const nr = alle.map((s, i) => (s.tab === tab ? i : -1)).filter((i) => i >= 0);
+  if (nr.length) return nr[nr.length - 1] < alle.bis ? 'fertig' : (nr[0] > alle.bis ? 'zu' : '');
+  if (tab === 'anschreiben') return alle.findIndex((s) => s.tab === 'glaeubiger') < alle.bis ? '' : 'zu';
+  return ['plan', 'formulare'].includes(tab) && alle.bis < alle.length ? 'zu' : '';
+}
+// Haken bei Feldern und Listen, die inzwischen ausgefüllt sind, fallen weg
+function schrittPutzen(a, alle) {
+  const weg = alle.flatMap((s) => s.teile).filter((f) => f.z === 'voll' && a.schritte.leer[f.pfad]);
+  weg.forEach((f) => { delete a.schritte.leer[f.pfad]; });
+  return weg.length > 0;
+}
+const schrittHinweisWeg = () => { if (SCHRITT.hinweis) SCHRITT.hinweis.remove(); SCHRITT.hinweis = null; };
+function schrittSperre(a, alle) {
+  const s = alle[alle.bis];
+  schrittHinweisWeg();
+  SCHRITT.hinweis = toast(`Bitte zuerst den Schritt „${s.name}“ fertig machen.`, false, { text: 'Dorthin', aktion: () => { location.hash = schrittPfad(a, s); } });
+}
+// Welcher Schritt gehört zur Adresse? Gesperrte Schritte leiten zum ersten offenen um - aber nur beim Öffnen: Wer einen
+// früheren Schritt wieder aufmacht, bleibt dort stehen, wo er ist.
+function schrittWahl(a, tab, stelle) {
+  let alle = schritteVon(a), i = -1;
+  if (schrittPutzen(a, alle)) { K.speichern(); SCHRITTE.clear(); alle = schritteVon(a); }
+  const neu = SCHRITT.hash !== location.hash, hier = alle.map((s, n) => n).filter((n) => alle[n].tab === tab);
+  if (neu) schrittHinweisWeg();
+  if (stelle === 'weiter') { i = alle.bis; if (!alle[i]) { i = -1; tab = 'formulare'; } }
+  else if (hier.length) {
+    i = hier.find((n) => alle[n].slug === (stelle || '')) ?? hier.find((n) => alle[n].offen.length) ?? hier.find((n) => alle[n].spaeter.length) ?? hier[0];
+    if (neu && i > alle.bis) { schrittSperre(a, alle); i = alle.bis; }
+  } else if (neu && tabMarke(alle, tab) === 'zu') { schrittSperre(a, alle); i = alle.bis; }
+  if (i >= 0) tab = alle[i].tab;
+  const ziel = i >= 0 ? schrittPfad(a, alle[i]) : `#/akte/${a.id}/${tab}`;
+  if (location.hash !== ziel) history.replaceState(null, '', ziel);
+  if (neu) { SCHRITT.rot = ''; SCHRITT.rest = null; }
+  SCHRITT.hash = location.hash;
+  return { alle, i, tab };
+}
+function schrittKopf(a, alle, i) {
+  const s = alle[i] || { tab: 'formulare' }, bahn = [...new Set(alle.map((x) => x.tab)), 'formulare'];
+  const punkt = (tab, n) => {
+    const z = tabMarke(alle, tab), jetzt = tab === s.tab;
+    return `<li class="${jetzt ? 'jetzt ' : ''}${z}"><a href="#/akte/${a.id}/${tab}" data-act="schrittZu"${jetzt ? ' aria-current="step"' : ''}><i>${z === 'fertig' ? '✓' : n + 1}</i><span>${esc(Z.label(TABS, tab))}</span></a></li>`;
+  };
+  const teil = (x, n) => {
+    if (alle[i] ? x.tab !== s.tab : !x.spaeter.length) return '';
+    const z = n > alle.bis ? 'zu' : (x.offen.length ? '' : (x.spaeter.length ? 'spaeter' : 'fertig'));
+    return `<li class="${n === i ? 'jetzt ' : ''}${z}"><a href="${schrittPfad(a, x)}" data-act="schrittZu"${x.spaeter.length ? ` title="Noch nachzutragen: ${esc(x.spaeter.join(', '))}"` : ''}${n === i ? ' aria-current="step"' : ''}>${z === 'fertig' ? '✓ ' : ''}${esc(x.name)}</a></li>`;
+  };
+  return `<div class="sch-kopf" id="schrittKopf"><ol class="sch-bahn">${bahn.map(punkt).join('')}</ol>
+    <div class="sch-zeile"><b class="sch-zahl${alle[i] ? '' : ' ok'}">${alle[i] ? `Schritt ${i + 1} von ${alle.length}` : `✓ Alle ${alle.length} Schritte sind fertig${alle.some((x) => x.spaeter.length) ? ' – noch nachzutragen:' : ''}`}</b><ol class="sch-teile">${alle.map(teil).join('')}</ol>
+      <button type="button" class="sch-alles" data-act="schritteAus">Alles auf einmal anzeigen</button></div></div>`;
+}
+const schrittKannLeer = (f) => f.z === 'offen' && !f.pflicht && !f.liste && !f.zeileLeer;
+function schrittFuss(a, alle, i) {
+  const s = alle[i], n = s.offen.length, naechster = alle[i + 1], leere = s.teile.filter(schrittKannLeer).length;
+  const lang = n > 2 ? 46 : (n > 1 ? 64 : 110), kurz = (t) => (t.length > lang ? t.slice(0, lang - 2).trim() + ' …' : t);
+  const offen = s.offen.slice(0, 3).map((o, k) => `<button type="button" class="sch-off" data-act="schrittHin" data-n="${k}" title="${esc(o.text)}">${esc(kurz(o.text))}</button>`).join('<span aria-hidden="true"> · </span>');
+  const text = n ? `<b>Noch offen:</b> ${offen}${n > 3 ? ` <span>und ${n - 3} weitere</span>` : ''}`
+    : `<b class="ok">✓ ${s.spaeter.length ? 'Weiter möglich' : 'Dieser Schritt ist fertig'}</b>${s.spaeter.length ? ` <span>${s.spaeter.length === 1 ? 'Eine Angabe wird' : s.spaeter.length + ' Angaben werden'} später nachgetragen</span>` : ''}`;
+  const alleLeer = s.tab === 'glaeubiger' ? (n || a.schritte.leer.glaeubiger ? kaKnopf('glaeubiger', a.schritte.leer.glaeubiger, 'Fehlendes später nachtragen', 'Gläubiger') : '')
+    : (leere > 1 ? `<button type="button" class="knopf klein" data-act="restLeer" title="Alle noch leeren Felder dieses Schritts mit „keine Angabe“ abhaken">Leere Felder: keine Angabe</button>`
+      : (SCHRITT.rest && SCHRITT.rest.key === s.key && SCHRITT.rest.pfade.some((p) => a.schritte.leer[p]) ? '<button type="button" class="knopf klein" data-act="restZurueck">Haken zurücknehmen</button>' : ''));
+  return `<div class="sch-fuss" id="schrittFuss"><div class="sch-text">${text}</div><div class="sch-rest">${alleLeer}</div><div class="sch-knoepfe">${i ? `<a class="knopf" href="${schrittPfad(a, alle[i - 1])}">‹ Zurück</a>` : ''}
+      <button type="button" class="knopf ${n ? 'warten' : 'haupt'}" data-act="schrittWeiter"><span>${naechster ? `Weiter: ${esc(naechster.name)}` : 'Fertig: zu den Formularen'} ›</span></button></div></div>`;
+}
+function schrittSeite(a, { alle, i }) {
+  const s = alle[i];
+  const kopf = SCHRITT.schrittKopf = schrittKopf(a, alle, i), fuss = SCHRITT.schrittFuss = schrittFuss(a, alle, i);
+  return `${kopf}<div class="sch-inhalt${SCHRITT.rot === s.key ? ' sch-rot' : ''}" id="schrittInhalt" data-schritt="${s.key}">${s.tab === 'glaeubiger' ? tabGlaeubiger(a) : s.html}</div>${i ? '' : AKTE_WEG}${fuss}`;
+}
+// Schmaler Hinweis auf den übrigen Seiten der Akte
+function schrittLeiste(a, { alle, tab }) {
+  if (alle[alle.bis]) return `<div class="sch-leiste"><span>Eingabe Schritt für Schritt: <b>Schritt ${alle.bis + 1} von ${alle.length} – ${esc(alle[alle.bis].name)}</b></span><a class="knopf klein haupt" href="#/akte/${a.id}/weiter">Weiter ausfüllen</a></div>`;
+  return tab === 'formulare' ? schrittKopf(a, alle, -1) : '';
+}
+const schrittAngebot = (tab) => (SCHRITT_SEITEN.includes(tab) ? `<div class="sch-leiste"><span><b>Schritt für Schritt ausfüllen:</b> immer nur ein Abschnitt, weiter geht es erst, wenn alles ausgefüllt oder mit „keine Angabe“ abgehakt ist.</span><button type="button" class="knopf klein haupt" data-act="schritteAn">Schritt für Schritt</button></div>` : '');
+// Nach jeder Eingabe: Haken, Kopf, Fuß und Navigation an Ort und Stelle auffrischen, ohne die Seite neu zu zeichnen
+function schrittFrisch() {
+  const a = K.wurzel, kasten = gefuehrt(a) && document.getElementById('schrittInhalt');
+  if (!kasten) return;
+  SCHRITTE.clear();
+  let alle = schritteVon(a);
+  if (schrittPutzen(a, alle)) { K.speichern(); SCHRITTE.clear(); alle = schritteVon(a); }
+  const i = schrittHier(alle), s = alle[i];
+  if (!s) return;
+  if (i < alle.bis) schrittHinweisWeg();
+  for (const f of s.teile) {
+    if (f.liste) {
+      const kn = kasten.querySelector(`[data-sl="${f.pfad}"] .ka`);
+      if (kn) kn.setAttribute('aria-pressed', String(f.z === 'leer'));
+      continue;
+    }
+    const l = f.z && [...kasten.querySelectorAll(`[data-p="${f.pfad}"]`)].map((el) => el.closest('.sf'))[0];
+    if (!l || l.classList.contains('s-' + f.z)) continue;
+    l.className = l.className.replace(/ s-\w+/, '') + ' s-' + f.z;
+    const alt = l.querySelector('.ka'), text = f.pflicht ? 'später nachtragen' : 'keine Angabe';
+    if (alt.tagName === 'BUTTON' && ['offen', 'leer', 'spaeter'].includes(f.z) && alt.textContent === text) alt.setAttribute('aria-pressed', String(f.z !== 'offen'));
+    else alt.outerHTML = schrittHaken(f);
+  }
+  for (const [id, neu] of [['schrittKopf', schrittKopf(a, alle, i)], ['schrittFuss', schrittFuss(a, alle, i)]]) {
+    if (SCHRITT[id] === neu) continue;
+    SCHRITT[id] = neu;
+    const v = document.createElement('template');
+    v.innerHTML = neu;
+    angleichen(document.getElementById(id), v.content.firstElementChild);
+  }
+  app.querySelectorAll('.nav a[data-tab]').forEach((l) => { const z = tabMarke(alle, l.dataset.tab); ['zu', 'fertig'].forEach((k) => l.classList.toggle(k, z === k)); });
+}
+// Gleicht ein Element an, statt es auszutauschen: Ein gerade begonnener Klick, der Tastaturfokus und die Rollstellung bleiben erhalten
+function angleichen(el, neu) {
+  for (const { name } of [...el.attributes]) if (!neu.hasAttribute(name)) el.removeAttribute(name);
+  for (const { name, value } of [...neu.attributes]) if (el.getAttribute(name) !== value) el.setAttribute(name, value);
+  const alt = [...el.childNodes], soll = [...neu.childNodes];
+  soll.forEach((n, i) => {
+    const o = alt[i];
+    if (!o) el.appendChild(n);
+    else if (o.nodeName !== n.nodeName) o.replaceWith(n);
+    else if (n.nodeType === 1) angleichen(o, n);
+    else if (o.data !== n.data) o.data = n.data;
+  });
+  alt.slice(soll.length).forEach((n) => n.remove());
+}
+const schrittHier = (alle) => { const el = document.getElementById('schrittInhalt'); return el ? alle.findIndex((s) => s.key === el.dataset.schritt) : -1; };
+// Zum offenen Feld springen
+function schrittHin(o) {
+  let el = o.gl !== undefined ? app.querySelector(`details.gl[data-i="${o.gl}"]`) : app.querySelector(o.pruef ? '#pruef' : (o.neu ? '[data-act="glNeu"]' : (o.liste ? `#schrittInhalt [data-act="neu"][data-pfad="${o.pfad}"]` : (o.pfad === 'verfahren' ? '#schrittInhalt .verf' : `#schrittInhalt [data-p="${o.pfad}"]`))));
+  if (!el) return;
+  if (o.gl !== undefined) {
+    el.open = true;
+    const f = (SCHRITT_GL[o.fehlt] || []).map((k) => app.querySelector(`[data-p="glaeubiger.${o.gl}.${k}"]`)).filter(Boolean);
+    el = f.find((x) => !x.value.trim()) || f[0] || el.querySelector('[data-vt][data-teil="strasse"]') || el;
+  }
+  el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  if (el.matches('input, select, textarea, button')) el.focus({ preventScroll: true });
+}
+// Nach „Weiter“ steht der Zeiger im ersten offenen Feld – nicht auf Handy und iPad, dort ginge sonst die Bildschirmtastatur auf
+function schrittFokus() {
+  SCHRITT.fokus = false;
+  if (!window.matchMedia('(hover: hover)').matches) return;
+  const el = document.querySelector('#schrittInhalt .s-offen > input, #schrittInhalt .s-offen > select, #schrittInhalt .s-offen > textarea'), r = el && el.getBoundingClientRect();
+  if (r && r.bottom + window.scrollY < window.innerHeight - 90) el.focus({ preventScroll: true });
+}
+function schrittSichtbar() {
+  const li = document.querySelector('.sch-teile .jetzt');
+  if (li) li.parentElement.scrollLeft = li.offsetLeft - li.parentElement.offsetLeft - 60;
+  if (SCHRITT.fokus) schrittFokus();
+}
+// Wird eine Zeile entfernt, rücken die Haken der folgenden Zeilen auf
+function schrittZeileWeg(a, pfad, i) {
+  const leer = a && a.schritte && a.schritte.leer;
+  if (!leer) return;
+  const alt = Object.keys(leer).filter((k) => k.startsWith(pfad + '.')).map((k) => [k.slice(pfad.length + 1).split('.'), leer[k], k]);
+  alt.forEach(([, , k]) => { delete leer[k]; });
+  alt.forEach(([[n, ...rest], w]) => { if (+n !== i) leer[[pfad, +n > i ? n - 1 : n, ...rest].join('.')] = w; });
+}
+
+function ansichtAkte(a, tab, stelle) {
   K = { wurzel: a, speichern: () => speichereAkte(a) };
   if (jobcenterAnschriften(a)) K.speichern();
   if (verfahrenAbgleich(a)) K.speichern();
-  const inhalt = { person: tabPerson, insolvenz: tabInsolvenz, glaeubiger: tabGlaeubiger, unterlagen: tabUnterlagen, anschreiben: tabAnschreiben, mandant: tabMandant, plan: tabPlan, vermoegen: tabVermoegen, einkommen: tabEinkommen, formulare: tabFormulare }[tab](a);
-  rahmen(aktenKopf(a, tab) + inhalt +
-    (tab === 'person' ? `<p style="text-align:right"><button class="knopf leer" data-act="akteWeg">Akte löschen</button></p>` : ''), a, tab);
+  const sch = gefuehrt(a) ? schrittWahl(a, tab, stelle) : null;
+  if (sch) tab = sch.tab;
+  const inhalt = sch && sch.i >= 0 ? schrittSeite(a, sch) : (sch ? schrittLeiste(a, sch) : schrittAngebot(tab)) + { person: tabPerson, insolvenz: tabInsolvenz, glaeubiger: tabGlaeubiger, unterlagen: tabUnterlagen, anschreiben: tabAnschreiben, mandant: tabMandant, plan: tabPlan, vermoegen: tabVermoegen, einkommen: tabEinkommen, formulare: tabFormulare }[tab](a);
+  rahmen(aktenKopf(a, tab) + inhalt + (tab === 'person' && !sch ? AKTE_WEG : ''), a, tab);
   ausgaben();
+  if (sch) schrittSichtbar();
   if (tab === 'unterlagen') ulGesehen(a);
   if (tab === 'unterlagen' || tab === 'einkommen') dokVonSelbst(a);
   if (tab === 'person' && gerichtFuer(a) && (!a.gericht.amtlich || a.gericht.amtlich.fuer !== gerichtFuer(a))) gerichtSuchen(a);
@@ -1171,6 +1519,7 @@ function ausgaben() {
   a.glaeubiger.forEach((g, i) => { o[`gl.${i}.name`] = g.name || 'Neuer Gläubiger'; o[`gl.${i}.grund`] = g.grund || ''; o[`gl.${i}.fehlt`] = glFehltText(a, g); o[`gl.${i}.verj`] = verjText(g); o[`gl.${i}.summe`] = (Z.eur(Z.glSumme(g)) || '0,00') + ' €'; });
   if (app.querySelector('[data-out^="eg."]')) { const v = Z.anlage2A(a, einigungAntrag(a), planRechnung(a)).vorschlag; ['gruende', 'abweichungText', 'aussichtText'].forEach((k) => { o['eg.' + k] = v[k]; }); }
   app.querySelectorAll('[data-out]').forEach((el) => { if (el.dataset.out in o) { el.textContent = o[el.dataset.out]; const p = el.closest('.vorschlag'); if (p) p.hidden = !el.textContent; } });
+  schrittFrisch();
 }
 
 // ---------------------------------------------------------------- Formularansicht
@@ -1352,7 +1701,9 @@ async function pdfLaden(a, fid) {
 const aktuelleAkte = () => (K.wurzel && K.wurzel.glaeubiger ? K.wurzel : null);
 const aktionen = {
   async neueAkte() {
-    const a = await (await api('POST', '/api/akten', neueAkte())).json();
+    const neu = neueAkte();
+    neu.schritte.an = true;          // neue Akten werden Schritt für Schritt ausgefüllt, umschalten lässt es sich in der Akte
+    const a = await (await api('POST', '/api/akten', neu)).json();
     S.akten.unshift(a);
     location.hash = `#/akte/${a.id}/person`;
   },
@@ -1361,7 +1712,7 @@ const aktionen = {
     S.akten.unshift(a);
     location.hash = `#/akte/${a.id}/formulare`;
   },
-  oeffnen(b) { location.hash = `#/akte/${b.dataset.id}/person`; },
+  oeffnen(b) { location.hash = `#/akte/${b.dataset.id}/${gefuehrt(S.akten.find((x) => x.id === b.dataset.id)) ? 'weiter' : 'person'}`; },
   neu(b) {
     const arr = hole(K.wurzel, b.dataset.pfad);
     arr.push(JSON.parse(b.dataset.vorlage));
@@ -1369,6 +1720,7 @@ const aktionen = {
   },
   weg(b) {
     hole(K.wurzel, b.dataset.pfad).splice(+b.dataset.i, 1);
+    schrittZeileWeg(K.wurzel, b.dataset.pfad, +b.dataset.i);
     K.speichern(); zeichne();
   },
   glNeu() {
@@ -4627,6 +4979,70 @@ app.addEventListener('keydown', (e) => {
   if (ziel) { e.preventDefault(); document.getElementById(ziel).click(); }
 });
 
+// ---------------------------------------------------------------- Schritt für Schritt: Knöpfe
+Object.assign(aktionen, {
+  keineAngabe(b, e) {
+    e.preventDefault();
+    const leer = aktuelleAkte().schritte.leer, p = b.dataset.pfad;
+    if (leer[p]) delete leer[p]; else leer[p] = b.textContent.includes('später') ? 'spaeter' : 1;
+    K.speichern(); schrittFrisch();
+  },
+  restLeer() {
+    const a = aktuelleAkte(), alle = schritteVon(a), s = alle[schrittHier(alle)], pfade = s.teile.filter(schrittKannLeer).map((f) => f.pfad);
+    pfade.forEach((p) => { a.schritte.leer[p] = 1; });
+    SCHRITT.rest = { key: s.key, pfade };
+    K.speichern(); schrittFrisch();
+  },
+  restZurueck() {
+    const a = aktuelleAkte();
+    ((SCHRITT.rest || {}).pfade || []).forEach((p) => { delete a.schritte.leer[p]; });
+    SCHRITT.rest = null;
+    K.speichern(); schrittFrisch();
+  },
+  schrittWeiter() {
+    const a = aktuelleAkte(), alle = schritteVon(a), i = schrittHier(alle), s = alle[i];
+    if (!s) return;
+    if (s.offen.length) {          // bleibt gesperrt: zeigen, was fehlt
+      SCHRITT.rot = s.key;
+      document.getElementById('schrittInhalt').classList.add('sch-rot');
+      document.getElementById('schrittFuss').classList.add('sch-halt');
+      return schrittHin(s.offen[0]);
+    }
+    const ziel = alle.bis < i ? alle[alle.bis] : alle[i + 1];
+    SCHRITT.fokus = true;
+    location.hash = ziel ? schrittPfad(a, ziel) : `#/akte/${a.id}/formulare`;
+    if (alle.bis < i) toast(`Im Schritt „${ziel.name}“ fehlt noch etwas.`);
+    else if (!ziel) toast('Alle Schritte sind fertig. Hier sind die Formulare.');
+  },
+  schrittHin(b) {
+    const alle = schritteVon(aktuelleAkte()), s = alle[schrittHier(alle)];
+    if (s && s.offen[+b.dataset.n]) schrittHin(s.offen[+b.dataset.n]);
+  },
+  // Kopf und Navigation: gesperrte Schritte öffnen sich nicht, alle anderen führt der Link selbst hin
+  schrittZu(b, e) {
+    const a = aktuelleAkte();
+    if (!gefuehrt(a)) return;
+    const alle = schritteVon(a), [, , , tab, slug] = b.getAttribute('href').split('/'), n = slug ? alle.findIndex((s) => s.tab === tab && s.slug === slug) : -1;
+    if (n >= 0 ? n <= alle.bis : tabMarke(alle, tab) !== 'zu') return;
+    e.preventDefault();
+    schrittSperre(a, alle);
+  },
+  schritteAn() {
+    const a = aktuelleAkte();
+    ergaenze(a, { schritte: { an: false, leer: {} } });
+    a.schritte.an = true;
+    K.speichern();
+    const alle = schritteVon(a), ziel = `#/akte/${a.id}/${alle[alle.bis] ? 'weiter' : location.hash.split('/')[3] || 'person'}`;
+    if (location.hash === ziel) zeichne(); else location.hash = ziel;
+  },
+  schritteAus() {
+    const a = aktuelleAkte(), ziel = `#/akte/${a.id}/${location.hash.split('/')[3] || 'person'}`;
+    a.schritte.an = false;
+    K.speichern();
+    if (location.hash === ziel) zeichne(); else location.hash = ziel;
+  },
+});
+
 // ---------------------------------------------------------------- Ereignisse und Start
 app.addEventListener('input', (e) => {
   const t = e.target;
@@ -4710,7 +5126,11 @@ app.addEventListener('change', (e) => {
   // Antwort auf den Plan: der Tag gehört in die Bescheinigung über das Scheitern (Anlage 2)
   const antw = /^glaeubiger\.(\d+)\.planAntwort$/.exec(t.dataset.p);
   if (antw) { const g = K.wurzel.glaeubiger[+antw[1]]; if (!t.value) g.planAntwortAm = ''; else if (!g.planAntwortAm) g.planAntwortAm = heute(); K.speichern(); }
-  if (t.dataset.neu) zeichne();
+  if (!t.dataset.neu) return;
+  const feldNeu = document.activeElement === t && gefuehrt(K.wurzel) && window.matchMedia('(hover: hover)').matches ? `[data-p="${pfad}"]` : '';
+  zeichne();
+  const el = feldNeu && app.querySelector(feldNeu);          // in der Führung geht es mit der Tabulatortaste beim selben Feld weiter
+  if (el) el.focus({ preventScroll: true });
 });
 app.addEventListener('click', (e) => {
   const b = e.target.closest('[data-act]');
@@ -4725,14 +5145,14 @@ app.addEventListener('toggle', (e) => {
 }, true);
 
 function zeichne() {
-  WERTE.clear();
+  WERTE.clear(); SCHRITTE.clear();
   const y = window.scrollY;
   const t = location.hash.replace(/^#\/?/, '').split('/');
   if (t[0] === 'akte') {
     const a = S.akten.find((x) => x.id === t[1]);
     if (!a) { location.hash = '#/'; return; }
     if (t[2] === 'formular') ansichtFormular(a, t[3], parseInt(t[4], 10));
-    else ansichtAkte(a, TABS.some(([k]) => k === t[2]) ? t[2] : 'person');
+    else ansichtAkte(a, TABS.some(([k]) => k === t[2]) ? t[2] : 'person', t[2] === 'weiter' ? 'weiter' : t[3]);
   } else if (t[0] === 'einstellungen') ansichtEinstellungen();
   else ansichtUebersicht();
   window.scrollTo(0, zeichne.letzter === location.hash ? y : 0);

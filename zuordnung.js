@@ -1845,7 +1845,7 @@ const Z = (() => {
     zahl, eur, datum, summe, zeile, voll, plzOrt, plzUndOrt, plzOrtText, glSumme, glListe, glGesamt, label, ortDatum,
     eigenschaftVon, vertretung, FAMILIENSTAND, LEISTUNGEN, KONTOARTEN, GEGENSTAENDE, FORDERUNGEN, GL_KATEGORIEN, VERSAGUNGSGRUENDE, SEITEN, EIGENSCHAFT, SICHERHEITEN, SICHER_AN, STELLEN, NAHESTEHEND, EINNAHMEN, PLAN_SICHERHEITEN,
     formulare: { antrag, antragJp, rsb, vks, erklaerung, vinso }, VINSO_PLATZ, N1A, N1A_JP, BLAETTER, blattwahl, einpassen, nenneZusatzblatt, mehrSeiten, migriere, FASSUNG,
-    glaeubigerliste, hatSicherheit, sicherungen, sicherheitArten, sicherheitAn, betriebsvermoegen, belastungen, einigungStand, anlage2A, planAenderungen, planTag, PLAN_FRIST, tagImMonat, personTeile, planRegelungen, unterhaltListe, wohnkosten, monatlicheLasten,
+    glaeubigerliste, hatSicherheit, sicherungen, sicherheitArten, sicherheitAn, betriebsvermoegen, belastungen, einigungStand, anlage2A, planAenderungen, planTag, PLAN_FRIST, tagImMonat, personTeile, planRegelungen, unterhaltListe, wohnkosten, monatlicheLasten, arbeitsverbindlich,
     gleicheForderung, findeForderung, alsBrief, ordneBriefe, uebernimmDaten, verjaehrung, namePasst, belege: (a) => belegListe(erklaerung(Object.assign({}, a, { stundung: Object.assign({}, a.stundung, { belegeNr: false }) }), {}, {}), a.stundung.belegDa),
   };
 })();

@@ -752,6 +752,93 @@ table.liste tr.zeile:hover td:first-child { box-shadow: inset 3px 0 0 var(--akze
 @keyframes blinken { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
 @keyframes fenster-rein { from { opacity: 0; transform: translateY(18px) scale(.96); } to { opacity: 1; transform: none; } }
 @keyframes toast-rein { from { opacity: 0; transform: translateX(30px); } to { opacity: 1; transform: none; } }
+/* ---------- Schritt für Schritt: geführte Eingabe ---------- */
+.sch-kopf { background: #fff; border: 1px solid var(--rand); border-radius: var(--radius); box-shadow: var(--schatten); padding: 16px 20px 13px; margin-bottom: 16px; }
+.sch-bahn { display: flex; margin: 0; padding: 0; list-style: none; }
+.sch-bahn li { flex: 1; min-width: 0; position: relative; }
+.sch-bahn li + li::before { content: ""; position: absolute; top: 15px; left: calc(-50% + 22px); right: calc(50% + 22px); height: 2px; border-radius: 2px; background: var(--rand2); }
+.sch-bahn li.fertig + li::before { background: var(--akzent); }
+.sch-bahn a { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 0 4px; text-align: center; text-decoration: none; color: var(--leise); font-size: 12.5px; font-weight: 500; line-height: 1.3; }
+.sch-bahn i { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-size: 14px; font-weight: 650; background: #eef1f5; color: var(--leise); transition: background .2s, color .2s; }
+.sch-bahn .fertig i { background: var(--akzent-hell); color: var(--akzent); }
+.sch-bahn .jetzt i { background: var(--akzent); color: #fff; box-shadow: 0 0 0 4px var(--akzent-hell); }
+.sch-bahn .jetzt a { color: var(--text); font-weight: 650; }
+.sch-bahn a:hover span { color: var(--akzent); } .sch-bahn .zu a:hover span { color: var(--leise); }
+.sch-bahn a:focus-visible, .sch-teile a:focus-visible { outline: 2px solid var(--akzent); outline-offset: 2px; border-radius: 8px; }
+.sch-zeile { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--rand); }
+.sch-zahl { font-weight: 650; white-space: nowrap; } .sch-zahl.ok { color: var(--akzent); }
+.sch-teile { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; min-width: 0; margin: 0; padding: 0; list-style: none; }
+.sch-teile a { display: block; padding: 4px 12px; border: 1px solid var(--rand2); border-radius: 999px; background: #fff; color: var(--text); font-size: 12.5px; font-weight: 500; text-decoration: none; white-space: nowrap; }
+.sch-teile .fertig a { background: var(--akzent-hell); border-color: transparent; color: var(--akzent-dunkel); }
+.sch-teile .spaeter a { background: var(--warn-hell); border-color: #f1d9a8; color: var(--warn); }
+.sch-teile .zu a { background: #f6f8fa; border-style: dashed; color: var(--leise); }
+.sch-teile .jetzt a { background: var(--akzent); border: 1px solid var(--akzent); color: #fff; font-weight: 600; }
+.sch-alles { border: 0; background: none; padding: 4px 0; color: var(--leise); font-size: 12.5px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.sch-alles:hover { color: var(--akzent); }
+.sch-leiste { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: 16px; padding: 10px 12px 10px 16px; border: 1px solid #bfe0dc; border-radius: 12px; background: var(--akzent-hell); color: #0a4b47; }
+.sch-leiste > span { flex: 1; min-width: 220px; }
+/* Felder: darunter immer eine Zeile für „keine Angabe“, damit die Felder einer Reihe auf gleicher Höhe bleiben */
+.stern { margin-left: 3px; color: var(--rot); font-style: normal; font-weight: 650; }
+.ka { display: flex; align-items: center; min-height: 22px; margin: 0; padding: 0; border: 0; background: none; color: var(--leise); font-size: 12px; font-weight: 400; line-height: 1.2; text-align: left; }
+button.ka { cursor: pointer; border-radius: 5px; }
+button.ka::before { content: ""; flex: none; width: 15px; height: 15px; margin-right: 6px; border: 1.5px solid var(--rand3); border-radius: 4px; background: #fff; transition: background .15s, border-color .15s; }
+button.ka:hover { color: var(--akzent); } button.ka:hover::before { border-color: var(--akzent); }
+button.ka:focus-visible { outline: 2px solid var(--akzent); outline-offset: 2px; }
+button.ka[aria-pressed="true"] { color: var(--text); font-weight: 600; }
+button.ka[aria-pressed="true"]::before { border-color: var(--akzent); background: var(--akzent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7.5'/%3E%3C/svg%3E") no-repeat center / 11px 11px; }
+.s-spaeter button.ka[aria-pressed="true"], .sch-rest button.ka[aria-pressed="true"] { color: var(--warn); }
+.s-spaeter button.ka[aria-pressed="true"]::before, .sch-rest button.ka[aria-pressed="true"]::before { border-color: var(--warn); background-color: var(--warn); }
+.ka-l { display: inline-flex; margin-left: 16px; vertical-align: middle; } .ka-l .ka { font-size: 13px; min-height: 30px; }
+.s-voll:not(.check) > span::after { content: "✓"; margin-left: 5px; color: var(--akzent); font-weight: 700; }
+.s-leer > input, .s-leer > select, .s-leer > textarea, .s-frei > input, .s-frei > select, .s-frei > textarea { background: #f5f7fa; border-style: dashed; }
+.s-spaeter > input, .s-spaeter > select, .s-spaeter > textarea { border-color: #e3b25f; background: #fffaf0; }
+.sch-inhalt { padding-bottom: 18px; }
+.sch-inhalt .f.check { flex-wrap: wrap; align-content: flex-start; } .sch-inhalt .f.check > span { flex: 1; min-width: 0; } .sch-inhalt .f.check > .ka { flex-basis: 100%; }
+.sch-inhalt .f.check > small.ka { min-height: 13px; }
+.sch-rot .s-offen > input, .sch-rot .s-offen > select, .sch-rot .s-offen > textarea { border-color: var(--rot); background: #fff6f5; }
+.sch-rot .s-offen > span, .sch-rot .ka-l .ka[aria-pressed="false"] { color: var(--rot); }
+.sch-rot .s-offen > button.ka[aria-pressed="false"]::before, .sch-rot .ka-l .ka[aria-pressed="false"]::before { border-color: var(--rot); }
+/* Fuß: was noch fehlt, zurück und weiter */
+.mit-schritt .inhalt { display: flex; flex-direction: column; min-height: 100vh; }
+.sch-fuss { position: sticky; bottom: 0; z-index: 20; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin: auto -36px -80px; padding: 13px 36px 15px; background: #fff; border-top: 1px solid var(--rand2); box-shadow: 0 -8px 24px rgba(16, 27, 45, .08); }
+.sch-text { flex: 1 1 300px; min-width: 0; color: var(--leise); font-size: 13.5px; } .sch-text b { color: var(--text); } .sch-text b.ok { color: var(--akzent); font-size: 14.5px; }
+.sch-off { border: 0; background: none; padding: 2px 0; color: var(--warn); font-weight: 500; text-align: left; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: #e3b25f; cursor: pointer; }
+.sch-off:hover { color: var(--text); } .sch-halt .sch-text > b, .sch-halt .sch-off { color: var(--rot); }
+.sch-rest .ka { font-size: 13px; min-height: 30px; }
+.sch-knoepfe { display: flex; gap: 10px; margin-left: auto; }
+.sch-knoepfe .knopf { min-height: 42px; padding: 8px 18px; font-size: 14.5px; }
+.sch-knoepfe .warten { color: var(--leise); background: #eef1f5; border-color: var(--rand2); }
+.sch-knoepfe .warten::before { content: ""; width: 14px; height: 14px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235d6a7e' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4.5' y='10.5' width='15' height='10' rx='2'/%3E%3Cpath d='M8 10.5V7a4 4 0 0 1 8 0v3.5'/%3E%3C/svg%3E") no-repeat center / contain; }
+.mit-schritt #toast { bottom: 92px; }
+.mit-schritt .inhalt.frisch > *, .mit-schritt .inhalt.frisch > .kopf * { animation: none; } .mit-schritt .inhalt.frisch > .sch-inhalt { animation: steig-ein .3s cubic-bezier(.2, .8, .2, 1) both; }          /* beim Weiterblättern bewegt sich nur der Abschnitt */
+/* Navigation: Haken an fertigen, Schloss an gesperrten Seiten */
+.nav a.zu { color: #75869f; } .nav a.zu:hover { background: none; color: #75869f; }
+.nav a.zu .zahl { display: none; }
+.nav-mark { display: none; flex: none; width: 15px; height: 15px; margin-left: auto; background: no-repeat center / contain; } .nav .zahl ~ .nav-mark { margin-left: 0; }
+.nav a.zu .nav-mark { display: block; margin-left: auto; opacity: .75; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238b9bb3' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4.5' y='10.5' width='15' height='10' rx='2'/%3E%3Cpath d='M8 10.5V7a4 4 0 0 1 8 0v3.5'/%3E%3C/svg%3E"); }
+.nav a.fertig .nav-mark { display: block; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2336c9bd' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7.5'/%3E%3C/svg%3E"); }
+@media (min-width: 641px) { .sch-inhalt .eintrag:not(.breit) .weg { bottom: 42px; } .sch-inhalt .zeilen .eintrag:not(.breit) .f.check { padding-top: 22px; } }
+@media (max-width: 1150px) { .sch-text { flex-basis: 100%; } .sch-zahl { flex: 1; } .sch-teile { flex-basis: 100%; order: 3; } }
+@media (max-width: 1000px) { .sch-kopf { padding: 16px 14px 13px; } .sch-bahn a { padding: 0 1px; font-size: 11.5px; } }
+@media (max-width: 800px) {
+  .sch-kopf { padding: 14px 14px 12px; }
+  .sch-bahn a { font-size: 0; gap: 0; } .sch-bahn .jetzt a { font-size: 12.5px; gap: 6px; } .sch-bahn .jetzt span { white-space: nowrap; }
+  .sch-bahn i { width: 28px; height: 28px; font-size: 13px; } .sch-bahn li + li::before { top: 13px; left: calc(-50% + 19px); right: calc(50% + 19px); }
+  .sch-teile { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -14px; padding: 0 14px; } .sch-teile::-webkit-scrollbar { display: none; }
+  .mit-schritt .inhalt { display: block; min-height: 0; } .sch-inhalt { padding-bottom: 0; }
+  .sch-fuss { position: static; margin: 16px 0 0; padding: 14px; border: 1px solid var(--rand); border-radius: var(--radius); box-shadow: var(--schatten); }
+  .sch-knoepfe { flex: 1 1 100%; margin-left: 0; } .sch-knoepfe .knopf { flex: none; } .sch-knoepfe button.knopf { flex: 1; min-width: 0; overflow: hidden; }
+  .mit-schritt #toast { bottom: 22px; }
+  .nav-mark { margin-left: 2px; }
+}
+@media (hover: none) { .ka { min-height: 30px; font-size: 12.5px; } button.ka::before { width: 18px; height: 18px; } .sch-teile a { padding: 7px 13px; } .sch-off { padding: 5px 0; } .sch-inhalt .eintrag:not(.breit) .weg { bottom: 50px; } .sch-alles { padding: 8px 0; } }
+@media (max-width: 640px) {
+  .sch-inhalt .eintrag:not(.breit) .weg { bottom: auto; }
+  .sch-inhalt small.ka:empty { display: none; }          /* eine Spalte: kein Platzhalter für das Häkchen nötig */
+  .sch-bahn li.jetzt:first-child a { align-items: flex-start; } .sch-bahn li.jetzt:first-child i { margin-left: calc(50% - 14px); }
+  #toast { left: 12px; right: 12px; } #toast > div { max-width: none; }
+}
+
 /* iPad und Handy (Finger statt Maus): Dort bleibt ein „Hover“ nach dem Antippen haengen - deshalb keine Hover-Bewegung,
    dafuer eine kurze Rueckmeldung beim Druecken. Unschaerfe hinter Fenstern aus (spart Rechenzeit auf aelteren iPads). */
 @media (hover: none) {
