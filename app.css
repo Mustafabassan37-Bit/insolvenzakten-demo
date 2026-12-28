@@ -827,7 +827,7 @@ button.ka[aria-pressed="true"]::before { border-color: var(--akzent); background
   .sch-teile { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -14px; padding: 0 14px; } .sch-teile::-webkit-scrollbar { display: none; }
   .mit-schritt .inhalt { display: block; min-height: 0; } .sch-inhalt { padding-bottom: 0; }
   .sch-fuss { position: static; margin: 16px 0 0; padding: 14px; border: 1px solid var(--rand); border-radius: var(--radius); box-shadow: var(--schatten); }
-  .sch-knoepfe { flex: 1 1 100%; margin-left: 0; } .sch-knoepfe .knopf { flex: none; } .sch-knoepfe button.knopf { flex: 1; min-width: 0; overflow: hidden; }
+  .sch-knoepfe { flex: 1 1 100%; min-width: 0; margin-left: 0; } .sch-knoepfe .knopf { flex: none; } .sch-knoepfe button.knopf { flex: 1; min-width: 0; white-space: normal; line-height: 1.25; }
   .mit-schritt #toast { bottom: 22px; }
   .nav-mark { margin-left: 2px; }
 }
