@@ -2574,7 +2574,7 @@ const zeichenVon = (g, anVertreter) => [anVertreter ? g.vertreterAz : '', g.az].
 function briefFuer(a, g, art) {
   const b = briefe(), kz = kopfGewaehlt(a) || S.einst.kanzlei || {}, mitBogen = hatBogen(kz);
   const vorlage = art === 'plan' ? b.plan : (art === 'erinnerung' ? b.erinnerung : (a.verfahren === 'regel' || a.verfahren === 'kapital' || firmaName(a) ? b.erstRegel : b.erstVerbraucher));
-  const pr = art === 'plan' ? planRechnung(a) : null;
+  const pr = art === 'plan' ? planRechnung(a) : null, brieftext = pr ? planText(a, vorlage.text) : vorlage.text;
   const empfaenger = briefEmpfaenger(g), anVertreter = empfaenger[0] !== String(g.name || '').trim();
   const werteP = {
     'mandant': firmaName(a) || Z.voll(a.person), 'geburtsdatum': firmaName(a) ? '' : Z.datum(a.person.geburtsdatum),
@@ -2596,12 +2596,19 @@ function briefFuer(a, g, art) {
     empfaenger,
     angaben: [['Unser Zeichen', a.az], ['Ihr Zeichen', zeichenVon(g, anVertreter)], ['Datum', Z.datum(heute())], ['Ansprechpartner/in', kz.berater]],
     betreff: betreff + (anVertreter ? ` – Gläubiger: ${g.name}` : ''),
-    text: setzeEin(mitBogen ? bogenText(vorlage.text) : vorlage.text).replace(/[ \t]+\n/g, '\n').trim(),
+    text: setzeEin(mitBogen ? bogenText(brieftext) : brieftext).replace(/[ \t]+\n/g, '\n').trim(),
     fuss: [kz.name, kz.strasse, kz.plzOrt].filter(Boolean).join(' · '),
     anlage: pr ? planTabelle(a, pr) : undefined,
     ...bueroBild(a, g, betreff, anVertreter),
     ...(mitBogen ? glBogen(a, g, kz, betreff, anVertreter) : {}),
   };
+}
+// Eine Gesellschaft hat weder Alter, Familie noch einen pfändbaren Betrag nach § 850c ZPO: Diese Absätze des Zweitschreibens fallen bei GmbH und UG weg
+function planText(a, text) {
+  if (!istKapital(a)) return text;
+  const teile = String(text || '').replace(/\r/g, '').split(/(\n{2,})/), weg = /\{\s*(?:alter|familie|einkommen|pfändbar|pfändbar-satz|verhältnisse)\s*\}|^Die familiäre und wirtschaftliche Situation/i;
+  return teile.filter((_, i) => !weg.test(teile[i - (i % 2)])).join('')
+    .replace('Auch hier wird eine Veränderung der pfändbaren Beträge entsprechend berücksichtigt. Allerdings werden dann hiervon', 'Dort werden hiervon');
 }
 // Dasselbe Schreiben auf dem eigenen Briefbogen des Anwalts: die Zeichen und der Schuldner stehen als Zeilen über dem Betreff
 function glBogen(a, g, kz, betreff, anVertreter) {
@@ -3723,7 +3730,7 @@ const planOffen = (a) => Z.glListe(a).filter((g) => !g.zweit && !g.planAntwort &
 function planSatz(a, pr) {
   if (pr.art === 'raten') return `Ratenplan: ${pr.laufzeit} Monatsraten von insgesamt ${Z.eur(pr.rate)} EUR ab ${Z.datum(pr.beginn)}, zusammen ${eurC(pr.gesamt)} EUR (Quote ${prozent(pr.quote)} %)`;
   if (pr.art === 'einmal') return `Einmalzahlung von insgesamt ${eurC(pr.gesamt)} EUR, fällig am ${Z.datum(pr.beginn)} (Quote ${prozent(pr.quote)} %)`;
-  return `Nullplan: derzeit keine Zahlungen; pfändbare Beträge, die innerhalb von ${pr.laufzeit} Monaten ab ${Z.datum(pr.beginn)} entstehen, werden nach Quote verteilt`;
+  return `Nullplan: derzeit keine Zahlungen; ${istKapital(a) ? 'verteilbare Überschüsse' : 'pfändbare Beträge'}, die innerhalb von ${pr.laufzeit} Monaten ab ${Z.datum(pr.beginn)} entstehen, werden nach Quote verteilt`;
 }
 // Persoenliche Verhaeltnisse des Schuldners in einem Satz, fuer den Plan und das Zweitschreiben
 function planVerhaeltnisse(a, pr) {
@@ -3734,7 +3741,7 @@ function planVerhaeltnisse(a, pr) {
 const planPfaendbar = (pr) => (pr.pf > 0 ? `${Z.eur(pr.pf)} EUR monatlich` : 'kein pfändbarer Betrag');
 // Werte fuer die Platzhalter des Zweitschreibens
 function planWerte(a, pr, g) {
-  const z = pr.zeilen.find((x) => x.g === g) || { forderung: 0, anteil: 0, mtl: 0, gesamt: 0 };
+  const z = pr.zeilen.find((x) => x.g === g) || { forderung: 0, anteil: 0, mtl: 0, gesamt: 0 }, kap = istKapital(a);
   const anrede = anredeVon(a), wer = firmaName(a) || (anrede ? `${anrede === 'frau' ? 'Frau' : 'Herr'} ${String(a.person.name || '').trim()}` : Z.voll(a.person));
   const eur = (cent) => eurC(cent) + ' €', nummer = pr.zeilen.findIndex((x) => x.g === g) + 1;
   const dauer = pr.laufzeit % 12 === 0 ? (pr.laufzeit === 12 ? 'einem Jahr' : `${pr.laufzeit / 12} Jahren`) : `${pr.laufzeit} Monaten`;
@@ -3742,10 +3749,10 @@ function planWerte(a, pr, g) {
   const zurueck = `erhält ${wer} den entwerteten Vollstreckungstitel zurück, eine Bewilligung zur Löschung bei der Schufa und ein Erledigungsschreiben.`;
   let angebot;
   if (pr.art === 'raten') {
-    angebot = `Analog zur Wohlverhaltensperiode im gerichtlichen Verfahren sieht unser außergerichtlicher Einigungsvorschlag eine Laufzeit von ${dauer} vor. Während der Laufzeit zahlt ${wer} eine **monatliche feste Gesamtrate von ${Z.eur(pr.rate)} €**. Diese Beträge werden nach der sich für jeden Gläubiger errechnenden Quote auf alle beteiligten Gläubiger verteilt.\n\n`
+    angebot = `${kap ? `Unser außergerichtlicher Einigungsvorschlag sieht eine Laufzeit von ${dauer} vor` : `Analog zur Wohlverhaltensperiode im gerichtlichen Verfahren sieht unser außergerichtlicher Einigungsvorschlag eine Laufzeit von ${dauer} vor`}. Während der Laufzeit zahlt ${wer} eine **monatliche feste Gesamtrate von ${Z.eur(pr.rate)} €**. Diese Beträge werden nach der sich für jeden Gläubiger errechnenden Quote auf alle beteiligten Gläubiger verteilt.\n\n`
       + `Auf Ihre Forderung errechnet sich ein Gesamttilgungsangebot von ${eur(z.gesamt)}, nähere Einzelheiten entnehmen Sie bitte dem beigefügten Zahlungsplan. Ihre Forderung ist die laufende Nummer ${nummer}.\n\n`
       + 'Diese Beträge gelten für den Zeitpunkt der Erstellung des Schuldenbereinigungsplans.\n\n'
-      + 'Bei einer wesentlichen Verbesserung der Einkommenssituation von dauerhaft mindestens 10 % oder bei einem Wegfall von Unterhaltspflichten erfolgt eine Anhebung der Rate entsprechend dem dann pfändbaren Betrag gem. § 850c ZPO.\n\n'
+      + (kap ? '' : 'Bei einer wesentlichen Verbesserung der Einkommenssituation von dauerhaft mindestens 10 % oder bei einem Wegfall von Unterhaltspflichten erfolgt eine Anhebung der Rate entsprechend dem dann pfändbaren Betrag gem. § 850c ZPO.\n\n')
       + `Der Zahlungsplan ${beginn}. Die Raten sind jeweils zum ${Z.tagImMonat(pr.beginn)} fällig.\n\n`
       + `Nach Zahlung der letzten Rate ${zurueck}`;
   } else if (pr.art === 'einmal') {
@@ -3754,8 +3761,8 @@ function planWerte(a, pr, g) {
       + `Die Zahlung ist am ${Z.datum(pr.beginn)} fällig, vorausgesetzt, dass bis dahin eine Einigung zustande kommt.\n\n`
       + `Nach der Zahlung ${zurueck}`;
   } else {
-    angebot = `${wer} verfügt derzeit weder über pfändbares Einkommen noch über verwertbares Vermögen. Zahlungen können deshalb zurzeit nicht angeboten werden (Nullplan). `
-      + `Entstehen innerhalb von ${pr.laufzeit} Monaten ab dem ${Z.datum(pr.beginn)} pfändbare Einkommensanteile, werden sie nach der sich für jeden Gläubiger errechnenden Quote an die Gläubiger verteilt. Ihre Forderung ist die laufende Nummer ${nummer} des beigefügten Plans.`;
+    angebot = `${wer} verfügt derzeit ${kap ? 'über kein verwertbares Vermögen' : 'weder über pfändbares Einkommen noch über verwertbares Vermögen'}. Zahlungen können deshalb zurzeit nicht angeboten werden (Nullplan). `
+      + `Entstehen innerhalb von ${pr.laufzeit} Monaten ab dem ${Z.datum(pr.beginn)} ${kap ? 'verteilbare Überschüsse' : 'pfändbare Einkommensanteile'}, werden sie nach der sich für jeden Gläubiger errechnenden Quote an die Gläubiger verteilt. Ihre Forderung ist die laufende Nummer ${nummer} des beigefügten Plans.`;
   }
   // Alter, Familie und Einkommen in den Worten der Vorlage
   const geb = tagVon(a.person.geburtsdatum), jetzt = new Date();
