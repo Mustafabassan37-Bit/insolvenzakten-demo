@@ -74,7 +74,7 @@ async function einstOrte() {
   }
 }
 // „Ort 12345“ wird zu „12345 Ort“: so gehört es in die Briefe und in die Felder der Vordrucke
-const einstRichten = (e) => { [e.kanzlei].concat(e.briefkoepfe || []).forEach((k) => { if (k && k.plzOrt) k.plzOrt = Z.plzOrtText(k.plzOrt); }); if ((e.standard || {}).gerichtPlzOrt) e.standard.gerichtPlzOrt = Z.plzOrtText(e.standard.gerichtPlzOrt); return e; };
+const einstRichten = (e) => { (e.briefkoepfe || []).forEach((k) => { if (k && !k.id) k.id = kopfName(k); }); [e.kanzlei].concat(e.briefkoepfe || []).forEach((k) => { if (k && k.plzOrt) k.plzOrt = Z.plzOrtText(k.plzOrt); }); if ((e.standard || {}).gerichtPlzOrt) e.standard.gerichtPlzOrt = Z.plzOrtText(e.standard.gerichtPlzOrt); return e; };
 function ergaenze(ziel, vorlage) {
   for (const k of Object.keys(vorlage)) {
     const v = vorlage[k];
@@ -205,6 +205,7 @@ function feld(label, pfad, o = {}) {
     inp = `<select ${at}>${o.ohneLeer ? '' : '<option value=""></option>'}${o.opt.map(([k, l]) => `<option value="${esc(k)}" ${String(v) === String(k) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
   } else if (o.typ === 'area') inp = `<textarea ${at} rows="${o.zeilen || 4}"${o.ph ? ` placeholder="${esc(o.ph)}"` : ''}>${esc(v)}</textarea>`;
   else if (o.typ === 'date') inp = `<input type="date" ${at} value="${esc(v)}">`;
+  else if (o.typ === 'farbe') inp = `<input type="color" ${at} value="${esc(v || o.vor || '#000000')}">`;
   else if (o.typ === 'num') inp = `<input type="text" inputmode="decimal" class="num" ${at} value="${esc(v)}" placeholder="${esc(o.ph || '0,00')}">`;
   else inp = `<input type="text" ${at} value="${esc(v)}"${o.ph ? ` placeholder="${esc(o.ph)}"` : ''}${o.liste ? ` list="${o.liste}" autocomplete="off"` : ''}>`;
   return `<label class="${kl}"><span>${esc(label)}${stern}</span>${inp}${unten}</label>`;
@@ -320,7 +321,8 @@ function verfahrenKarte(a) {
       <div class="verf-gruppe"><div class="verf-titel">Firmeninsolvenz</div><div class="verf-reihe">${knopf('regel', 'Einzelfirma', 'Einzelunternehmer, Selbständige')}${knopf('kapital', 'Kapitalgesellschaft', 'GmbH, UG')}</div></div>
       <div class="verf-gruppe"><div class="verf-titel">Privatinsolvenz</div><div class="verf-reihe">${knopf('verbraucher', 'Privatperson', 'Verbraucher')}</div></div>
     </div>
-    ${a.verfahren ? `<p class="verf-text">${esc(VERF_TEXT[a.verfahren] || '')}</p>` : ''}${a.verfahren === 'kapital' ? '' : verfHilfe(a)}</section>`);
+    ${a.verfahren ? `<p class="verf-text">${esc(VERF_TEXT[a.verfahren] || '')}</p>` : ''}${a.verfahren === 'kapital' ? '' : verfHilfe(a)}
+    ${briefkoepfe().length > 1 ? `<div class="raster" style="margin-top:16px">${kopfFeld(a, 12, 'Rechtsanwalt dieser Akte (Briefkopf, Vordrucke und Post)')}</div>` : ''}</section>`);
 }
 // Entscheidungshilfe: Wer nie selbständig war, stellt immer den Verbraucherantrag. Wer es früher war, nur bei höchstens 19 Gläubigern
 // und ohne Schulden aus Arbeitsverhältnissen (Löhne, Lohnsteuer, Sozialversicherungsbeiträge der Mitarbeiter) – § 304 InsO.
@@ -2523,7 +2525,7 @@ const BRIEF_FRUEHER = {
 };
 const BRIEF_ARTEN = [['erstVerbraucher', 'Erstschreiben – Verbraucherinsolvenz'], ['erstRegel', 'Erstschreiben – Regelinsolvenz'], ['erinnerung', 'Erinnerung, wenn keine Antwort kommt'],
   ['plan', 'Zweitschreiben – Angebot mit Schuldenbereinigungsplan']];
-const PLATZHALTER = ['Mandant', 'Kurzname', 'Geboren', 'Geburtsdatum', 'Mandant-Anschrift', 'Gläubiger', 'Aktenzeichen', 'Forderung', 'Frist', 'Datum', 'Erstschreiben', 'Unser-Zeichen', 'Berater', 'Büro',
+const PLATZHALTER = ['Mandant', 'Kurzname', 'Geboren', 'Geburtsdatum', 'Mandant-Anschrift', 'Gläubiger', 'Aktenzeichen', 'Forderung', 'Frist', 'Datum', 'Erstschreiben', 'Unser-Zeichen', 'Berater', 'Unterschrift', 'Büro',
   'Angebot', 'Alter', 'Familie', 'Einkommen', 'Pfändbar-Satz', 'Rate', 'Nummer', 'Laufzeit-Text', 'Verhältnisse', 'Pfändbar', 'Quote', 'Ihre-Rate', 'Ihr-Betrag', 'Gesamtschulden', 'Gläubigerzahl', 'Laufzeit', 'Planbeginn'];
 const BRIEF_NAME = { erst: ['Erstschreiben', 'Erstschreiben'], erinnerung: ['Erinnerung', 'Erinnerungen'], plan: ['Zweitschreiben', 'Zweitschreiben'] };
 const BRIEF_FELD = { erst: 'erst', erinnerung: 'erinnerung', plan: 'zweit' };
@@ -2570,7 +2572,7 @@ function briefEmpfaenger(g) {
 // Zeichen für ein Schreiben: geht es an den Vertreter, steht dessen Aktenzeichen vorn
 const zeichenVon = (g, anVertreter) => [anVertreter ? g.vertreterAz : '', g.az].map((x) => String(x || '').trim()).filter((x, i, l) => x && l.indexOf(x) === i).join(', ');
 function briefFuer(a, g, art) {
-  const b = briefe(), kz = kopfGewaehlt(a) || S.einst.kanzlei || {};
+  const b = briefe(), kz = kopfGewaehlt(a) || S.einst.kanzlei || {}, mitBogen = hatBogen(kz);
   const vorlage = art === 'plan' ? b.plan : (art === 'erinnerung' ? b.erinnerung : (a.verfahren === 'regel' || a.verfahren === 'kapital' || firmaName(a) ? b.erstRegel : b.erstVerbraucher));
   const pr = art === 'plan' ? planRechnung(a) : null;
   const empfaenger = briefEmpfaenger(g), anVertreter = empfaenger[0] !== String(g.name || '').trim();
@@ -2579,14 +2581,14 @@ function briefFuer(a, g, art) {
     'mandant-anschrift': firmaName(a) ? Z.zeile(a.firma.strasse, Z.plzOrt(a.firma)) : Z.zeile(a.person.strasse, Z.plzOrt(a.person)),
     'gläubiger': g.name || '', 'aktenzeichen': zeichenVon(g, anVertreter), 'forderung': Z.glSumme(g) ? Z.eur(Z.glSumme(g)) + ' EUR' : '',
     'frist': Z.datum(fristNach(heute())), 'datum': Z.datum(heute()), 'erstschreiben': Z.datum(g.erst), 'unser-zeichen': a.az || '',
-    'berater': kz.berater || '', 'büro': kz.name || '',
+    'berater': kz.berater || '', 'büro': kz.name || '', 'unterschrift': unterschriftVon(kz),
     'kurzname': firmaName(a) || (anredeVon(a) ? `${anredeVon(a) === 'frau' ? 'Frau' : 'Herr'} ${String(a.person.name || '').trim()}` : Z.voll(a.person)),
     'geboren': !firmaName(a) && a.person.geburtsdatum ? ', geb. am ' + Z.datum(a.person.geburtsdatum) + ',' : '',
   };
   if (pr) Object.assign(werteP, planWerte(a, pr, g));
   const setzeEin = (t) => String(t || '').replace(/\{([^{}\n]{2,30})\}/g, (alles, k) => (k.trim().toLowerCase() in werteP ? werteP[k.trim().toLowerCase()] : alles));
   // Angaben, die in dieser Akte fehlen, sollen keine Reste hinterlassen ("geb.  –", "Ihr Zeichen: " am Ende)
-  const betreff = setzeEin(vorlage.betreff).replace(/,?\s*geb\.\s*(?=\s[–-]|$)/, '').replace(/\s*[–-]\s*Ihr Zeichen:\s*$/, '').replace(/\s{2,}/g, ' ').trim();
+  const betreff = setzeEin((mitBogen && art === 'plan' && planKopf(a, kz)) || vorlage.betreff).replace(/,?\s*geb\.\s*(?=\s[–-]|$)/, '').replace(/\s*[–-]\s*Ihr Zeichen:\s*$/, '').replace(/\s{2,}/g, ' ').trim();
   const kopf = [kz.name, kz.strasse, kz.plzOrt, kz.telefon ? 'Telefon ' + kz.telefon : '', kz.email].filter((x) => String(x || '').trim());
   return {
     absender: kopf,
@@ -2594,10 +2596,22 @@ function briefFuer(a, g, art) {
     empfaenger,
     angaben: [['Unser Zeichen', a.az], ['Ihr Zeichen', zeichenVon(g, anVertreter)], ['Datum', Z.datum(heute())], ['Ansprechpartner/in', kz.berater]],
     betreff: betreff + (anVertreter ? ` – Gläubiger: ${g.name}` : ''),
-    text: setzeEin(vorlage.text).replace(/[ \t]+\n/g, '\n').trim(),
+    text: setzeEin(mitBogen ? bogenText(vorlage.text) : vorlage.text).replace(/[ \t]+\n/g, '\n').trim(),
     fuss: [kz.name, kz.strasse, kz.plzOrt].filter(Boolean).join(' · '),
     anlage: pr ? planTabelle(a, pr) : undefined,
     ...bueroBild(a, g, betreff, anVertreter),
+    ...(mitBogen ? glBogen(a, g, kz, betreff, anVertreter) : {}),
+  };
+}
+// Dasselbe Schreiben auf dem eigenen Briefbogen des Anwalts: die Zeichen und der Schuldner stehen als Zeilen über dem Betreff
+function glBogen(a, g, kz, betreff, anVertreter) {
+  const az = zeichenVon(g, anVertreter), wer = firmaName(a) || Z.voll(a.person);
+  const ohneAz = az ? betreff.replace(new RegExp('\\s*[–-]\\s*Ihr Zeichen:\\s*' + az.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'), '').trim() : betreff;
+  return {
+    kopf: undefined, bogen: bogenVon(kz), ruecksende: bogenAbsender(kz), datum: bogenDatum(kz, Z.datum(heute())),
+    angaben: [['Mein Aktenzeichen', a.az], ['Ihr Aktenzeichen', az], ['Schuldner/in', wer], ['Gläubiger', anVertreter ? g.name : '']],
+    betreff: ohneAz.split(/\s+\|\s+/).join('\n'),
+    mailbetreff: [ohneAz.split(/\s+\|\s+/).join(' '), ohneAz.includes(wer) ? '' : wer, az ? 'Az.: ' + az : ''].filter(Boolean).join(' – '),
   };
 }
 // Briefbild des Bueros fuer die Anschreiben an Glaeubiger: Name gross links, Angaben des Bueros rechts, Datum rechts,
@@ -2660,7 +2674,7 @@ function tabAnschreiben(a) {
   const weiter = (stummGl.length ? `<div class="infobox">${stummGl.length === 1 ? 'Ein Gläubiger hat' : stummGl.length + ' Gläubiger haben'} in der Frist nicht geantwortet. Für sie gilt weiter der Betrag aus dem eingelesenen Schreiben – er steht schon in der Gläubigerliste und im Plan.</div>` : '')
     + (planBereit ? `<div class="infobox">Alle Fristen sind abgelaufen oder beantwortet. Als Nächstes geht der Schuldenbereinigungsplan an die Gläubiger. <a class="knopf haupt klein" href="#/akte/${a.id}/plan">Zum Plan</a></div>` : '');
   gbAkte(a);
-  const anredeFeld = `<div class="raster" style="margin-bottom:12px">${a.verfahren === 'verbraucher' && !firmaName(a) ? anredeWahl(a, 'Anrede des Mandanten im Brief', 4) : ''}${feld(`Rechtsanwalt im Briefkopf (leer = ${kopfVorgabe()})`, 'gerichtBrief.kopf', { typ: 'select', opt: briefkoepfe().map((k) => [kopfName(k), kopfName(k)]), b: 5, neu: true })}<div class="f b3" style="align-self:end;display:flex;gap:8px"><button type="button" class="knopf" data-act="kopfBearbeiten" style="flex:1" title="Den gewählten Rechtsanwalt in den Einstellungen ändern">Bearbeiten</button><button type="button" class="knopf" data-act="kopfAnlegen" style="flex:1" title="Einen weiteren Rechtsanwalt anlegen">＋ Neu</button></div></div>`;
+  const anredeFeld = `<div class="raster" style="margin-bottom:12px">${a.verfahren === 'verbraucher' && !firmaName(a) ? anredeWahl(a, 'Anrede des Mandanten im Brief', 3) : ''}${kopfFeld(a, 6)}<div class="f b3" style="align-self:end;display:flex;gap:8px"><button type="button" class="knopf" data-act="kopfBearbeiten" style="flex:1" title="Den gewählten Rechtsanwalt in den Einstellungen ändern">Bearbeiten</button><button type="button" class="knopf" data-act="kopfAnlegen" style="flex:1" title="Einen weiteren Rechtsanwalt anlegen">＋ Neu</button></div></div>`;
   return hinweise + weiter + anredeFeld + eingangKasten(a) + `<div class="summenzeile">
       <div><span>Angeschrieben</span><b>${angeschrieben} von ${st.length}</b></div>
       <div><span>Antworten</span><b>${antworten} von ${st.length}</b></div>
@@ -2776,7 +2790,7 @@ const MANDANT_STANDARD = {
   },
 };
 const MANDANT_ARTEN = [['info', 'Anschreiben – so geht es weiter'], ['liste', 'Begleittext zur Gläubigerliste'], ['rechnung', 'Rechnung'], ['vollmacht', 'Vollmacht']];
-const MANDANT_PLATZHALTER = ['Mandant', 'Geburtsdatum', 'Mandant-Anschrift', 'Datum', 'Unser-Zeichen', 'Berater', 'Büro', 'Büro-Anschrift', 'Frist-Tage', 'Gläubigerzahl', 'Gesamtschulden',
+const MANDANT_PLATZHALTER = ['Mandant', 'Geburtsdatum', 'Mandant-Anschrift', 'Datum', 'Unser-Zeichen', 'Berater', 'Unterschrift', 'Büro', 'Büro-Anschrift', 'Frist-Tage', 'Gläubigerzahl', 'Gesamtschulden',
   'Rechnungsnummer', 'Rechnungsbetrag', 'Leistung', 'Steuerzeile', 'Zahlung'];
 const RECHNUNG_STANDARD = { betrag: '400,00', ust: '', ustHinweis: '', leistung: 'Beratung und außergerichtlicher Einigungsversuch im Entschuldungsverfahren', steuernr: '', inhaber: '', iban: '', bank: '', bic: '', naechste: '1' };
 const mandantTexte = () => ergaenze((S.einst.mandant ??= {}), MANDANT_STANDARD);
@@ -2786,33 +2800,33 @@ const mdVollmacht = (a) => (ulVon(a).dateien || []).filter((d) => d.art === 'vol
 const rechnungVorschlag = () => { const n = parseInt(rechnungEinst().naechste, 10); return `${new Date().getFullYear()}-${String(n >= 1 ? n : 1).padStart(3, '0')}`; };
 
 function mdRechnung(a) {
-  const m = mdAkte(a), r = rechnungEinst();
+  const m = mdAkte(a), r = rechnungEinst(), kt = rechnungKonto(a);
   const brutto = Z.zahl(m.betrag) ?? Z.zahl(r.betrag) ?? 0, satz = Z.zahl(r.ust) || 0;
   const netto = satz > 0 ? Math.round(brutto / (1 + satz / 100) * 100) / 100 : brutto, steuer = Math.round((brutto - netto) * 100) / 100;
   const erhalten = Math.min(brutto, Math.max(0, Z.zahl(m.erhalten) || 0)), offen = Math.round((brutto - erhalten) * 100) / 100;
   const eur = (x) => (Z.eur(x) || '0,00') + ' EUR';
-  const konto = [r.inhaber ? 'Kontoinhaber: ' + r.inhaber : '', r.iban ? 'IBAN: ' + r.iban : '', r.bank ? 'Bank: ' + r.bank : ''].filter(Boolean).join('\n');
+  const konto = kt.eigen && !kt.iban ? '' : [kt.inhaber ? 'Kontoinhaber: ' + kt.inhaber : '', kt.iban ? 'IBAN: ' + kt.iban : '', kt.bank ? 'Bank: ' + kt.bank : ''].filter(Boolean).join('\n');
   const zweck = `Verwendungszweck: Rechnung ${m.rechnungNr || ''}`.trim();
   let zahlung;
   if (erhalten > 0 && offen <= 0) zahlung = `Den Betrag haben wir${m.erhaltenAm ? ' am ' + Z.datum(m.erhaltenAm) : ''} dankend erhalten. Die Rechnung ist damit beglichen.`;
   else zahlung = (erhalten > 0 ? `Davon haben wir${m.erhaltenAm ? ' am ' + Z.datum(m.erhaltenAm) : ''} ${eur(erhalten)} dankend erhalten. Es bleiben ${eur(offen)} offen.\n\n` : '')
     + `Bitte überweisen Sie ${erhalten > 0 ? 'den offenen Betrag' : 'den Rechnungsbetrag'} sofort${konto ? ' auf folgendes Konto:\n\n' + konto + '\n' + zweck : '.'}`;
   const steuerzeile = satz > 0 ? `Darin enthalten sind ${String(satz).replace('.', ',')} % Umsatzsteuer: ${eur(steuer)} (netto ${eur(netto)}).` : String(r.ustHinweis || '').trim();
-  return { brutto, erhalten, offen, fehlt: [!m.rechnungNr && 'Rechnungsnummer', !(brutto > 0) && 'Betrag', !r.steuernr && 'Steuernummer (Einstellungen)'].filter(Boolean),
+  return { brutto, erhalten, offen, fehlt: [!m.rechnungNr && 'Rechnungsnummer', !(brutto > 0) && 'Betrag', !kt.steuernr && `Steuernummer${kt.eigen ? ' des Rechtsanwalts' : ''} (Einstellungen)`, kt.eigen && !kt.iban && 'Bankverbindung des Rechtsanwalts (Einstellungen)'].filter(Boolean),
     werte: { 'rechnungsnummer': m.rechnungNr || '', 'rechnungsbetrag': eur(brutto), 'leistung': r.leistung || '', 'steuerzeile': steuerzeile, 'zahlung': zahlung } };
 }
 function mandantBrief(a, art) {
-  const t = mandantTexte()[art], kz = hausBuero(), m = mdAkte(a), p = a.person, gl = Z.glListe(a);
+  const t = mandantTexte()[art], kz = bueroFuer(a), m = mdAkte(a), p = a.person, gl = Z.glListe(a);
   const wer = firmaName(a) || Z.voll(p), anschrift = firmaName(a) ? [a.firma.strasse, Z.plzOrt(a.firma)] : [p.strasse, Z.plzOrt(p)];
   const tag = art === 'rechnung' ? (m.rechnungDatum || heute()) : heute();
   const w = Object.assign({
     'mandant': wer, 'geburtsdatum': Z.datum(p.geburtsdatum), 'mandant-anschrift': Z.zeile(...anschrift), 'datum': Z.datum(tag), 'unser-zeichen': a.az || '',
-    'berater': kz.berater || '', 'büro': kz.name || '', 'büro-anschrift': Z.zeile(kz.strasse, kz.plzOrt), 'frist-tage': String(fristTage()),
+    'berater': kz.berater || '', 'büro': kz.name || '', 'unterschrift': unterschriftVon(kz), 'büro-anschrift': Z.zeile(kz.strasse, kz.plzOrt), 'frist-tage': String(fristTage()),
     'gläubigerzahl': String(gl.length), 'gesamtschulden': (Z.eur(Z.glGesamt(a)) || '0,00') + ' EUR',
   }, mdRechnung(a).werte);
   const ein = (x) => String(x || '').replace(/\{([^{}\n]{2,30})\}/g, (alles, k) => (k.trim().toLowerCase() in w ? w[k.trim().toLowerCase()] : alles));
   const kopf = [kz.name, kz.strasse, kz.plzOrt, kz.telefon ? 'Telefon ' + kz.telefon : '', kz.email].filter((x) => String(x || '').trim());
-  const r = rechnungEinst();
+  const r = rechnungKonto(a);
   const brief = {
     absender: kopf, ruecksende: [kz.name, kz.strasse, kz.plzOrt].filter(Boolean).join(' · '),
     empfaenger: art === 'vollmacht' ? [] : [wer, ...anschrift].map((x) => String(x || '').trim()).filter(Boolean),
@@ -2820,6 +2834,8 @@ function mandantBrief(a, art) {
     betreff: ein(t.betreff).replace(/\s{2,}/g, ' ').trim(), text: ein(t.text).replace(/[ \t]+\n/g, '\n').trim(),
     fuss: [kz.name, kz.strasse, kz.plzOrt, art === 'rechnung' && r.steuernr ? 'Steuernummer ' + r.steuernr : ''].filter(Boolean).join(' · '),
   };
+  if (hatBogen(kz)) Object.assign(brief, { bogen: bogenVon(kz), ruecksende: bogenAbsender(kz), datum: art === 'vollmacht' ? '' : bogenDatum(kz, Z.datum(tag)),
+    angaben: brief.angaben.filter(([k]) => k !== 'Datum'), text: ein(bogenText(t.text)).replace(/[ \t]+\n/g, '\n').trim() });
   if (art === 'liste') brief.anlage = {
     titel: 'Gläubigerliste', unter: [Z.zeile(wer, ...anschrift), Z.zeile(a.az ? 'Aktenzeichen ' + a.az : '', 'Stand ' + Z.datum(heute()))],
     kopf: ['Nr.', 'Gläubiger', 'Vertreten durch (Inkasso, Kanzlei)', 'Aktenzeichen des Gläubigers', 'Forderung EUR'], breiten: [3, 26, 22, 14, 9], rechts: [4],
@@ -2834,7 +2850,7 @@ function mandantPaket(a) {
   return { briefe: ['info', ...(mitListe ? ['liste'] : []), 'rechnung'].map((k) => mandantBrief(a, k)), akte: a.id, dateien: vm ? [vm.datei] : [] };
 }
 function tabMandant(a) {
-  const m = mdAkte(a), r = rechnungEinst(), re = mdRechnung(a), vm = mdVollmacht(a), kz = hausBuero(), gl = Z.glListe(a);
+  const m = mdAkte(a), r = rechnungEinst(), re = mdRechnung(a), vm = mdVollmacht(a), kz = bueroFuer(a), gl = Z.glListe(a);
   const mail = String(a.person.email || '').trim();
   const punkt = (ok, titel, unter, knopf) => `<div class="md-punkt${ok ? ' ok' : ''}"><span class="md-haken" aria-hidden="true">${ok ? '✓' : ''}</span><div><b>${titel}</b><div class="klein">${unter}</div></div><span class="frei"></span>${knopf}</div>`;
   return (!(kz.name && kz.strasse && kz.plzOrt) ? '<div class="hinweisbox">Für den Briefkopf fehlen Name und Anschrift des Büros – bitte unter <a href="#/einstellungen">Einstellungen</a> eintragen.</div>' : '') +
@@ -2920,6 +2936,7 @@ function mandantKarte() {
       ${feld('Hinweis statt Umsatzsteuer', 'rechnung.ustHinweis', { b: 12, ph: 'z. B. Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.' })}
       ${feld('Leistung auf der Rechnung', 'rechnung.leistung', { b: 12 })}
       ${feld('Kontoinhaber', 'rechnung.inhaber', { b: 3 })}${feld('IBAN', 'rechnung.iban', { b: 4 })}${feld('Bank', 'rechnung.bank', { b: 3 })}${feld('BIC', 'rechnung.bic', { b: 2 })}
+      ${kontoVon() && !kopfName(S.einst.kanzlei || {}) ? `<div class="f b12 klein">Konto und Steuernummer gelten für die Akten von ${esc(kopfName(briefkoepfe().find((k) => kopfKennung(k) === kontoVon()) || {}) || 'einem nicht mehr eingetragenen Anwalt')}. Bei den anderen Anwälten stehen auf der Rechnung deren eigene Angaben aus „Anwälte und Briefköpfe“.</div>` : ''}
       <div class="f b12 brief-platzhalter"><span>Platzhalter – werden aus der Akte ersetzt</span><div>${MANDANT_PLATZHALTER.map((p) => `<code>{${esc(p)}}</code>`).join(' ')}</div></div></div>
     ${MANDANT_ARTEN.map(([k, titel]) => `<details class="brief-vorlage"><summary>${esc(titel)}${JSON.stringify(t[k]) === JSON.stringify(MANDANT_STANDARD[k]) ? '' : '<span class="hinweis">angepasst</span>'}</summary>
       <div class="raster">${feld('Betreff', `mandant.${k}.betreff`, { b: 12 })}${feld('Text', `mandant.${k}.text`, { typ: 'area', b: 12, zeilen: 14 })}</div>
@@ -3018,14 +3035,54 @@ const MONATE = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'A
 const datumLang = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || '')); return m ? `${parseInt(m[3], 10)}. ${MONATE[parseInt(m[2], 10) - 1] || ''} ${m[1]}` : Z.datum(iso); };
 // Mehrere Anwaelte: jeder mit eigenem Briefkopf (Einstellungen); in der Akte wird gewaehlt, wessen Kopf auf dem Anschreiben steht
 let KOPF_OFFEN = -1;          // welcher Anwalt in den Einstellungen aufgeklappt gezeigt wird
-const KOPF_LEER = { name: '', stelle: '', stelleText: '', sachbearbeiter: '', zusatz: '', berater: '', strasse: '', plzOrt: '', telefon: '', telefax: '', email: '', web: '', bank: '', iban: '', bic: '' };
+// id: feste Kennung für die Auswahl in der Akte; vorgabe: gilt ohne Auswahl in der Akte; logo bis planBetreff: eigener Briefbogen
+const KOPF_LEER = { id: '', name: '', stelle: '', stelleText: '', sachbearbeiter: '', zusatz: '', berater: '', strasse: '', plzOrt: '', telefon: '', telefax: '', email: '', web: '', bank: '', iban: '', bic: '', inhaber: '', steuernr: '',
+  vorgabe: false, logo: '', logoBreite: '', farbe: '', fuss: '', planBetreff: '' };
+const kopfKennung = (k) => k.id || kopfName(k);
 const kopfName = (k) => [String(k.berater || '').trim(), String(k.name || '').trim()].filter(Boolean).join(' – ');
 const briefkoepfe = () => (S.einst.briefkoepfe || []).filter((k) => kopfName(k));
-// Steht in den Einstellungen oben kein Büro, aber genau ein Rechtsanwalt, gilt dieser für alle Schreiben und Vordrucke
-const kopfAllein = () => { const l = briefkoepfe(); return l.length === 1 && !kopfName(S.einst.kanzlei || {}) ? l[0] : null; };
-const kopfGewaehlt = (a) => { const wahl = String(gbAkte(a).kopf || ''); return (wahl && briefkoepfe().find((x) => kopfName(x) === wahl)) || kopfAllein(); };
+// Steht in den Einstellungen oben kein Büro, gilt ohne Auswahl der einzige Rechtsanwalt für alle Schreiben und Vordrucke, bei mehreren der als Vorgabe markierte
+const kopfAllein = () => { const l = briefkoepfe(); return kopfName(S.einst.kanzlei || {}) ? null : (l.length === 1 ? l[0] : l.find((k) => k.vorgabe)) || null; };
+const kopfWahl = (a) => { const wahl = String(gbAkte(a).kopf || ''), l = briefkoepfe(); return (wahl && (l.find((x) => x.id === wahl) || l.find((x) => kopfName(x) === wahl))) || null; };
+const kopfGewaehlt = (a) => kopfWahl(a) || kopfAllein();
+// Auswahlfeld „Rechtsanwalt im Briefkopf“ einer Akte. Ohne Auswahl gilt die Vorgabe, bei mehreren Anwälten ohne Vorgabe muss gewählt werden.
+function kopfFeld(a, b, titel = 'Rechtsanwalt im Briefkopf') {
+  const w = kopfWahl(a), l = briefkoepfe(), vor = kopfName(hausBuero()) || (l.length < 2 ? 'Büro aus den Einstellungen' : '');
+  if (w) gbAkte(a).kopf = kopfKennung(w);
+  return feld(titel, 'gerichtBrief.kopf', { typ: 'select', ohneLeer: !!vor, opt: [...(vor ? [['', 'Vorgabe: ' + vor]] : []), ...l.map((k) => [kopfKennung(k), kopfName(k)])], b, neu: true });
+}
 const hausBuero = () => kopfAllein() || S.einst.kanzlei || {};          // für alles, wofür in der Akte kein Rechtsanwalt gewählt wird
-const kopfVorgabe = () => kopfName(hausBuero()) || 'Büro aus den Einstellungen';
+// Post an den Mandanten (Vollmacht, Rechnung, Anschreiben): das eingetragene Büro, sonst der Rechtsanwalt dieser Akte
+const bueroFuer = (a) => (!kopfName(S.einst.kanzlei || {}) && kopfGewaehlt(a)) || hausBuero();
+// Konto und Steuernummer auf der Rechnung: Die Angaben unter „Post an den Mandanten“ gehören dem ersten Rechtsanwalt (rechnung.fuer, gemerkt beim Anlegen des
+// zweiten). In den Akten der anderen stehen deren eigene Angaben, damit nie ein fremdes Konto auf einer Rechnung erscheint.
+const kontoVon = () => rechnungEinst().fuer || (briefkoepfe().length > 1 ? kopfKennung(kopfAllein() || {}) : '');
+const rechnungKonto = (a) => {
+  const kz = bueroFuer(a), l = briefkoepfe();
+  if (!l.includes(kz) || (l.length < 2 && !kontoVon()) || kontoVon() === kopfKennung(kz)) return rechnungEinst();
+  return { eigen: true, inhaber: kz.inhaber, iban: kz.iban, bank: kz.bank, bic: kz.bic, steuernr: kz.steuernr };
+};
+// ---- Eigener Briefbogen eines Anwalts: Logo links oben, Zeile und farbige Linie darunter, Fußzeile unten in der Mitte (server.py: _brief_bogen).
+// Ist beim Anwalt ein Logo hinterlegt, stehen alle Schreiben auf diesem Bogen; ohne Logo bleibt das bisherige Briefbild.
+const BOGEN_FARBE = '#8c9199';
+const hatBogen = (k) => /^data:image\//.test(String((k || {}).logo || ''));
+const mitPunkt = (l) => l.map((x) => String(x || '').trim()).filter(Boolean).join(' · ');
+const ibanGruppen = (x) => { const t = String(x || '').replace(/\s+/g, ''); return /^[A-Z]{2}\d{2}[A-Z0-9]{8,30}$/i.test(t) ? t.toUpperCase().replace(/(.{4})(?=.)/g, '$1 ') : String(x || '').trim(); };
+// Fußzeile ohne eigenen Text: Kanzlei, Anschrift und Telefon, Internetseite und E-Mail
+const fussVorschlag = (k) => [mitPunkt([k.name, k.berater]), mitPunkt([k.strasse, k.plzOrt, k.telefon ? 'Telefon ' + k.telefon : '', k.telefax ? 'Telefax ' + k.telefax : '']), mitPunkt([k.web, k.email])].filter(Boolean).join('\n');
+function bogenVon(k) {
+  const text = String(k.fuss || '').trim() || fussVorschlag(k);
+  const fuss = text.replace(/\r/g, '').split(/\n[ \t]*\n/).map((g) => g.split('\n').map((x) => x.trim()).filter(Boolean)).filter((g) => g.length);
+  const bank = k.iban && !/\bIBAN\b/i.test(text) ? 'Bankverbindung: ' + mitPunkt([k.bank, 'IBAN: ' + ibanGruppen(k.iban), k.bic ? 'BIC: ' + k.bic : '']) : '';
+  if (bank) { if (fuss.length < 2) fuss.push([]); fuss[fuss.length - 1].push(bank); }
+  return { logo: k.logo, breite: Z.zahl(k.logoBreite) || 60, name: k.name || '', zeile: k.zusatz || '', farbe: k.farbe || BOGEN_FARBE, fuss };
+}
+const planKopf = (a, k) => String(k.planBetreff || '').split(/\s+\|\s+/).filter((z) => istVerbraucher(a) || !/§\s*305/.test(z)).join(' | ').trim();
+const bogenDatum = (k, tag) => [String(k.plzOrt || '').replace(/^\s*(?:D[- ])?\d{5}\s*/, '').trim(), tag].filter(Boolean).join(', ');
+const bogenAbsender = (k) => mitPunkt([String(k.name || '').split(/\s+[–-]\s+/)[0], k.strasse, k.plzOrt]);
+// Unterschrift: der Name, darunter die Berufsbezeichnung
+const unterschriftVon = (k) => { const b = gbBerater(k); return [b.name, b.titel].filter(Boolean).join('\n'); };
+const bogenText = (t) => String(t || '').replace(/^[ \t]*\{Berater\}[ \t]*(?:\n[ \t]*\{Büro\}[ \t]*)?$/gim, '{Unterschrift}');
 function gbBuero(a) {
   const k = kopfGewaehlt(a);
   if (k) return Object.assign({}, KOPF_LEER, k);
@@ -3046,11 +3103,11 @@ function gerichtBrief(a) {
     'geboren': !firma && p.geburtsdatum ? ', geb. ' + Z.datum(p.geburtsdatum) : '',
     'anlagen': liste.map((z, i) => `${i + 1}. ${z}${i === liste.length - 1 ? '.' : ','}`).join('\n'),
     'bitte': a.antrag.stundung ? 'Es wird gebeten um die antragsgemäße Stundung der Verfahrenskosten und die Eröffnung des Insolvenzverfahrens.' : 'Es wird um die Eröffnung des Insolvenzverfahrens gebeten.',
-    'datum': datumLang(tag), 'berater': kz.berater || '', 'unterschrift': [be.name, be.titel].filter(Boolean).join('\n'), 'büro': kz.name || '',
+    'datum': datumLang(tag), 'berater': kz.berater || '', 'unterschrift': unterschriftVon(kz), 'büro': kz.name || '',
   };
   const ein = (x) => String(x || '').replace(/\{([^{}\n]{2,30})\}/g, (alles, k) => (k.trim().toLowerCase() in w ? w[k.trim().toLowerCase()] : alles));
   const kurz = String(kz.name || '').split(/\s+[–-]\s+/)[0].trim();
-  return {
+  const brief = {
     titel: kz.name || '', kurz, ruecksende: [kurz, kz.strasse, kz.plzOrt].map((x) => String(x || '').trim()).filter(Boolean),
     empfaenger: [g.name, g.name ? '- Insolvenzgericht -' : '', g.strasse, g.plzOrt].map((x) => String(x || '').trim()).filter(Boolean),
     block: [[be.titel, be.name, kz.strasse, kz.plzOrt], [kz.telefon ? 'Telefon: ' + kz.telefon : '', kz.telefax ? 'Telefax: ' + kz.telefax : ''], [kz.email, kz.web]].map((gr) => gr.map((x) => String(x || '').trim()).filter(Boolean)).filter((gr) => gr.length),
@@ -3058,6 +3115,8 @@ function gerichtBrief(a) {
     text: ein(t.text).replace(/[ \t]+\n/g, '\n').replace(/ {2,}/g, ' ').replace(/ ,/g, ',').trim(),
     bank: [r.bank, r.iban ? 'IBAN: ' + r.iban : '', r.bic ? 'BIC: ' + r.bic : ''].map((x) => String(x || '').trim()).filter(Boolean).join('    '),
   };
+  return hatBogen(kz) ? { bogen: bogenVon(kz), ruecksende: bogenAbsender(kz), empfaenger: brief.empfaenger, datum: bogenDatum(kz, datumLang(tag)),
+    angaben: [['Mein Aktenzeichen', a.az], ['Ihr Aktenzeichen', brief.zeichen], ['Schuldner/in', wer]], betreff: brief.wegen, text: brief.text } : brief;
 }
 function gerichtBriefKarte(a) {
   const fehlt = gbFehlt(a), g = gbGericht(a), eigen = gbEigen(a).length > 0, liste = gbAnlagen(a), anders = gbUnterschied(a);
@@ -3071,7 +3130,7 @@ function gerichtBriefKarte(a) {
       ${firmaName(a) ? '' : anredeWahl(a, 'Anrede des Mandanten', 3)}
       ${feld(`Datum (leer = ${a.antrag.datum ? 'Datum des Antrags' : 'heute'})`, 'gerichtBrief.datum', { typ: 'date', b: 3, neu: true })}
       ${feld(`Text (leer = ${Z.label(GERICHT_ARTEN, a.verfahren === 'regel' || a.verfahren === 'kapital' ? 'regel' : 'verbraucher')})`, 'gerichtBrief.art', { typ: 'select', opt: GERICHT_ARTEN, b: 6, neu: true })}
-      ${feld(`Rechtsanwalt im Briefkopf (leer = ${kopfVorgabe()})`, 'gerichtBrief.kopf', { typ: 'select', opt: briefkoepfe().map((k) => [kopfName(k), kopfName(k)]), b: 9, neu: true })}
+      ${kopfFeld(a, 9)}
       <div class="f b3" style="align-self:end;display:flex;gap:8px"><button type="button" class="knopf" data-act="kopfBearbeiten" style="flex:1" title="Den gewählten Rechtsanwalt in den Einstellungen ändern">Bearbeiten</button><button type="button" class="knopf" data-act="kopfAnlegen" style="flex:1" title="Einen weiteren Rechtsanwalt anlegen">＋ Neu</button></div>
       ${feld('Anlagen – eine je Zeile (leer = Vorschlag unten)', 'gerichtBrief.anlagen', { typ: 'area', b: 12, zeilen: eigen ? Math.min(20, liste.length + 2) : 3, neu: true })}
     </div>
@@ -3093,12 +3152,43 @@ Object.assign(aktionen, {
     setTimeout(() => { const k = document.getElementById('briefkoepfe'); if (k) { (k.querySelector('details[open]') || k).scrollIntoView({ block: 'start' }); const e = k.querySelector('details[open] input'); if (e) e.focus(); } }, 400);
   },
   async kopfAnlegen() {
-    await jetztSpeichern();
-    const arr = S.einst.briefkoepfe || (S.einst.briefkoepfe = []);
-    if (!arr.some((k) => !kopfName(k))) arr.push(Object.assign({}, KOPF_LEER));
+    const hier = location.hash.startsWith('#/einstellungen');
+    if (!hier) await jetztSpeichern();
+    const arr = S.einst.briefkoepfe || (S.einst.briefkoepfe = []), allein = kopfAllein();
+    if (allein) { allein.vorgabe = true; if (!rechnungEinst().fuer) S.einst.rechnung.fuer = kopfKennung(allein); }          // kommt ein weiterer Anwalt dazu, bleiben die bisherigen Akten und das Rechnungskonto beim ersten
+    if (!arr.some((k) => !kopfName(k))) arr.push(Object.assign({}, KOPF_LEER, { id: 'k' + Math.random().toString(36).slice(2, 10) }));
     KOPF_OFFEN = arr.findIndex((k) => !kopfName(k));
-    location.hash = '#/einstellungen';
-    setTimeout(() => { const k = document.getElementById('briefkoepfe'); if (k) { k.scrollIntoView({ block: 'start' }); const e = k.querySelector('details[open] input'); if (e) e.focus(); } }, 400);
+    if (hier) { K.speichern(); zeichne(); } else location.hash = '#/einstellungen';
+    setTimeout(() => { const l = document.querySelectorAll('#briefkoepfe details[open]'), k = l[l.length - 1]; if (k) { k.scrollIntoView({ block: 'start' }); const e = k.querySelector('input'); if (e) e.focus(); } }, hier ? 50 : 400);
+  },
+  // Dieser Anwalt gilt in allen Akten, in denen keiner ausgewählt ist
+  kopfVorgabe(b) {
+    (S.einst.briefkoepfe || []).forEach((k, i) => { k.vorgabe = i === +b.dataset.i; });
+    KOPF_OFFEN = +b.dataset.i;
+    K.speichern(); zeichne();
+  },
+  kopfWeg(b) {
+    const arr = S.einst.briefkoepfe, i = +b.dataset.i, k = arr[i], n = kopfName(k) ? S.akten.filter((a) => kopfWahl(a) === k).length : 0;
+    if ((kopfName(k) || k.logo) && !confirm(`${kopfName(k) || 'Diesen Anwalt'} wirklich entfernen?${n ? `\n\nAusgewählt in ${n === 1 ? 'einer Akte' : n + ' Akten'} – dort bitte danach einen anderen Rechtsanwalt wählen.` : ''}`)) return;
+    arr.splice(i, 1);
+    KOPF_OFFEN = -1;
+    K.speichern(); zeichne();
+  },
+  kopfLogoWeg(b) {
+    S.einst.briefkoepfe[+b.dataset.i].logo = '';
+    KOPF_OFFEN = +b.dataset.i;
+    K.speichern(); zeichne();
+  },
+  // Musterbrief mit Platzhaltern: so sehen die Schreiben dieses Anwalts aus
+  async kopfAnsehen(b) {
+    const k = Object.assign({}, KOPF_LEER, S.einst.briefkoepfe[+b.dataset.i]);
+    b.disabled = true;
+    try {
+      const r = await api('POST', '/api/brief/pdf', { briefe: [{ bogen: bogenVon(k), ruecksende: bogenAbsender(k), empfaenger: ['[Gläubiger / Unternehmen]', '[Abteilung / Ansprechpartner]', '[Straße und Hausnummer]', '[PLZ Ort]'],
+        datum: bogenDatum(k, Z.datum(heute())), angaben: [['Mein Aktenzeichen', '[Aktenzeichen]'], ['Ihr Aktenzeichen', '[Forderungsnummer]'], ['Schuldner/in', '[Name]']],
+        betreff: String(k.planBetreff || '').trim().split(/\s+\|\s+/).join('\n') || '[Betreff]', text: 'Sehr geehrte Damen und Herren,\n\n[Schreibenstext]\n\nMit freundlichen Grüßen\n\n\n' + unterschriftVon(k) }] });
+      herunterladen(await r.blob(), ('Briefbogen_' + kopfName(k)).replace(/[\\/:*?"<>|]/g, '-') + '.pdf');
+    } catch (e) { toast(e.message, true); } finally { b.disabled = false; }
   },
   // alle Erstanschreiben in einem PDF, ohne etwas an der Akte zu aendern (das Versanddatum setzt der Reiter Anschreiben)
   async glBriefePdf(b) {
@@ -3131,22 +3221,66 @@ Object.assign(aktionen, {
 // Woraus sich die Eignung zur Bescheinigung ergibt: ohne Auswahl liest das Programm es aus Berufsbezeichnung und Anerkennung
 const stelleFelder = (k, p) => [feld('Eignung zur Bescheinigung (Anlage 2)', p + 'stelle', { typ: 'select', ohneLeer: true, neu: true, b: 6, opt: [['', 'aus Beruf und Anerkennung ermitteln'], ...Z.STELLEN] }),
   k.stelle === 'sonst' ? feld('und zwar aus folgenden Umständen', p + 'stelleText', { b: 6 }) : '<div class="f b6 luecke"></div>'];
+// Logo als Bild in den Einstellungen: höchstens 1600 Bildpunkte, auf weißem Grund
+async function logoLesen(datei) {
+  const url = URL.createObjectURL(datei);
+  try {
+    const bild = new Image();
+    bild.src = url;
+    await bild.decode();
+    const lang = Math.max(bild.naturalWidth, bild.naturalHeight);
+    if (lang < 20) throw 0;
+    // Das Logo geht mit jedem Schreiben mit: so groß, dass es gedruckt scharf ist, aber höchstens rund 200 KB
+    for (const kante of [1600, 1200, 900, 600]) {
+      const f = Math.min(1, kante / lang), c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(bild.naturalWidth * f)); c.height = Math.max(1, Math.round(bild.naturalHeight * f));
+      const z = c.getContext('2d');
+      z.fillStyle = '#fff'; z.fillRect(0, 0, c.width, c.height); z.drawImage(bild, 0, 0, c.width, c.height);
+      const png = c.toDataURL('image/png'), jpg = png.length < 280000 ? '' : c.toDataURL('image/jpeg', 0.92);
+      if (!jpg) return png;
+      if (jpg.length < 280000 || kante === 600) return jpg;
+    }
+  } catch (_) { throw new Error('Das Logo lässt sich nicht öffnen. Bitte ein Bild auswählen (PNG oder JPG).'); } finally { URL.revokeObjectURL(url); }
+}
+app.addEventListener('change', async (e) => {
+  if (e.target.dataset.logo === undefined || !e.target.files.length) return;
+  const k = (S.einst.briefkoepfe || [])[+e.target.dataset.logo], datei = e.target.files[0], nr = +e.target.dataset.logo;
+  e.target.value = '';
+  if (!k) return;
+  try { k.logo = await logoLesen(datei); KOPF_OFFEN = nr; K.speichern(); zeichne(); toast('Logo übernommen. „Briefbogen ansehen“ zeigt, wie die Schreiben damit aussehen.'); } catch (err) { toast(err.message, true); }
+});
+const logoKnopf = (i, text, haupt) => `<label class="knopf klein${haupt ? ' haupt' : ''}" tabindex="0"><input type="file" data-logo="${i}" accept="image/*" hidden>${text}</label>`;
+// Eigener Briefbogen: erst das Logo, danach Farbe, Fußzeile und Überschrift
+function bogenFelder(k, i) {
+  const p = `briefkoepfe.${i}.`;
+  if (!hatBogen(k)) return `<div class="bogen"><b>Eigener Briefbogen</b><p>Mit einem Logo stehen alle Schreiben dieses Anwalts auf seinem eigenen Briefbogen: Logo oben, farbige Linie, Fußzeile.</p><p>${logoKnopf(i, 'Logo auswählen', true)}</p></div>`;
+  return `<div class="bogen"><b>Eigener Briefbogen</b>
+      <div class="bogen-logo"><img src="${esc(k.logo)}" alt="Logo ${esc(k.name)}"><div>${logoKnopf(i, 'Anderes Logo')} <button type="button" class="knopf klein" data-act="kopfLogoWeg" data-i="${i}">Logo entfernen</button> <button type="button" class="knopf klein haupt" data-act="kopfAnsehen" data-i="${i}">Briefbogen ansehen (PDF)</button></div></div>
+      <div class="raster">
+        ${feld('Breite des Logos in mm', p + 'logoBreite', { b: 3, ph: '60' })}${feld('Farbe der Linie', p + 'farbe', { typ: 'farbe', b: 3, vor: BOGEN_FARBE })}${feld('Überschrift im Angebotsschreiben (leer = Betreff der Vorlage)', p + 'planBetreff', { b: 6, ph: 'Überschrift | Zeile darunter' })}
+        ${feld('Fußzeile – eine Angabe je Zeile, die Bankverbindung kommt von selbst dazu', p + 'fuss', { typ: 'area', b: 12, zeilen: 6, ph: fussVorschlag(k) })}
+      </div>${k.iban ? '' : '<p class="klein">Die Bankverbindung steht in der Fußzeile, sobald oben die IBAN eingetragen ist.</p>'}</div>`;
+}
 function briefkopfKarte() {
   const arr = S.einst.briefkoepfe || (S.einst.briefkoepfe = []);
   arr.forEach((k) => ergaenze(k, KOPF_LEER));
-  return `<section class="karte" id="briefkoepfe"><h2>Anwälte und Briefköpfe<span class="hinweis">für das Anschreiben an das Insolvenzgericht – in der Akte unter „Formulare“ wird gewählt, wessen Briefkopf erscheint</span></h2>
+  const waehlbar = briefkoepfe().length > 1 && !kopfName(S.einst.kanzlei || {}), vorgabe = kopfAllein();
+  return `<section class="karte" id="briefkoepfe"><h2>Anwälte und Briefköpfe<span class="hinweis">für alle Schreiben und Vordrucke – in der Akte wird unter „Person & Gericht“, „Anschreiben“ oder „Formulare“ gewählt, wessen Briefkopf erscheint</span></h2>
     ${arr.length ? '' : '<p class="md-zeile klein">Noch kein weiterer Anwalt eingetragen. Ohne Eintrag steht das Büro von oben im Briefkopf.</p>'}
-    ${arr.map((k, i) => `<details class="brief-vorlage"${kopfName(k) && i !== KOPF_OFFEN ? '' : ' open'}><summary>${esc(kopfName(k) || 'Neuer Anwalt')}<span class="hinweis">antippen zum Bearbeiten</span></summary>
+    ${waehlbar ? `<p class="md-zeile klein">${vorgabe ? `Ist in einer Akte niemand ausgewählt, gilt <b>${esc(kopfName(vorgabe))}</b>.` : 'Ist in einer Akte niemand ausgewählt, bleibt der Briefkopf leer. Einen Anwalt können Sie unten als Vorgabe festlegen.'}</p>` : ''}
+    ${arr.map((k, i) => `<details class="brief-vorlage"${kopfName(k) && i !== KOPF_OFFEN ? '' : ' open'}><summary>${esc(kopfName(k) || 'Neuer Anwalt')}${waehlbar && k === vorgabe ? '<span class="marke-brief antwort" style="margin-left:10px">Vorgabe</span>' : ''}<span class="hinweis">antippen zum Bearbeiten</span></summary>
       <div class="raster">
         ${feld('Name der Kanzlei (groß im Briefkopf)', `briefkoepfe.${i}.name`, { b: 6, ph: 'z. B. Anwaltskanzlei Beispiel – Insolvenzberatung' })}${feld('Anwalt/Anwältin', `briefkoepfe.${i}.berater`, { b: 6, ph: 'z. B. Rechtsanwältin Erika Beispiel' })}
-        ${feld('Zusatz unter dem Namen (Gläubiger-Anschreiben)', `briefkoepfe.${i}.zusatz`, { b: 12, ph: 'z. B. Geeignete Person im Sinne des § 305 Abs. 1 Nr. 1 InsO – kann leer bleiben' })}
+        ${feld(hatBogen(k) ? 'Zeile unter dem Logo' : 'Zusatz unter dem Namen (Gläubiger-Anschreiben)', `briefkoepfe.${i}.zusatz`, { b: 12, ph: 'z. B. Geeignete Person im Sinne des § 305 Abs. 1 Nr. 1 InsO – kann leer bleiben' })}
         ${feld('Straße und Hausnummer', `briefkoepfe.${i}.strasse`, { b: 6 })}${feld('PLZ und Ort', `briefkoepfe.${i}.plzOrt`, { b: 6, ph: '12345 Musterstadt' })}
         ${stelleFelder(k, `briefkoepfe.${i}.`).join('')}
         ${feld('Telefon', `briefkoepfe.${i}.telefon`, { b: 3 })}${feld('Telefax', `briefkoepfe.${i}.telefax`, { b: 3 })}${feld('E-Mail', `briefkoepfe.${i}.email`, { b: 3 })}${feld('Internetseite', `briefkoepfe.${i}.web`, { b: 3 })}
-        ${feld('Bank', `briefkoepfe.${i}.bank`, { b: 4 })}${feld('IBAN', `briefkoepfe.${i}.iban`, { b: 5 })}${feld('BIC', `briefkoepfe.${i}.bic`, { b: 3 })}
+        ${feld('Bank', `briefkoepfe.${i}.bank`, { b: 3 })}${feld('IBAN', `briefkoepfe.${i}.iban`, { b: 6 })}${feld('BIC', `briefkoepfe.${i}.bic`, { b: 3 })}
+        ${briefkoepfe().length > 1 && kontoVon() !== kopfKennung(k) && !kopfName(S.einst.kanzlei || {}) ? feld('Kontoinhaber (für Rechnungen an Mandanten)', `briefkoepfe.${i}.inhaber`, { b: 6 }) + feld('Steuernummer oder USt-IdNr. (für Rechnungen)', `briefkoepfe.${i}.steuernr`, { b: 6 }) : ''}
       </div>
-      <p style="margin:10px 0 0"><button class="knopf klein" data-act="weg" data-pfad="briefkoepfe" data-i="${i}">Diesen Anwalt entfernen</button></p></details>`).join('')}
-    <p style="margin:10px 0 0"><button class="knopf klein" data-act="neu" data-pfad="briefkoepfe" data-vorlage="${esc(JSON.stringify(KOPF_LEER))}">＋ Anwalt</button></p>
+      ${bogenFelder(k, i)}
+      <p style="margin:10px 0 0">${waehlbar && k !== vorgabe && kopfName(k) ? `<button type="button" class="knopf klein" data-act="kopfVorgabe" data-i="${i}" title="Dieser Anwalt gilt in allen Akten, in denen niemand ausgewählt ist">Als Vorgabe festlegen</button> ` : ''}<button class="knopf klein" data-act="kopfWeg" data-i="${i}">Diesen Anwalt entfernen</button></p></details>`).join('')}
+    <p style="margin:10px 0 0"><button class="knopf klein" data-act="kopfAnlegen">＋ Anwalt</button></p>
   </section>`;
 }
 function gerichtVorlageKarte() {
@@ -3163,12 +3297,12 @@ function gerichtVorlageKarte() {
 // Ist das Postfach unter Einstellungen eingetragen, verschickt das Programm die Schreiben selbst: Brief als PDF im Anhang,
 // dazu die unterschriebene Vollmacht aus den Unterlagen. Ohne Postfach bleibt es beim Entwurf fuer das Mailprogramm.
 const postBereit = () => !!(S.post && S.post.eingerichtet && !S.post.aus);
-const mailGruss = () => { const kz = hausBuero(); return 'Mit freundlichen Grüßen\n\n' + [kz.berater, kz.name].filter(Boolean).join('\n'); };
+const mailGruss = (a) => { const kz = bueroFuer(a); return 'Mit freundlichen Grüßen\n\n' + [kz.berater, kz.name].filter(Boolean).join('\n'); };
 const vollmachtAnhang = (a) => { const vm = mdVollmacht(a); return vm ? [{ name: 'Vollmacht', akte: a.id, dateien: [vm.datei] }] : []; };
 function briefPost(a, g, art) {
   const brief = briefFuer(a, g, art), vm = vollmachtAnhang(a);
-  return { an: String(g.email || '').trim(), betreff: brief.betreff,
-    text: `Sehr geehrte Damen und Herren,\n\nbitte beachten Sie unser Schreiben im Anhang.${vm.length ? ' Die Vollmacht ist beigefügt.' : ''}\n\n` + mailGruss(),
+  return { an: String(g.email || '').trim(), betreff: brief.mailbetreff || brief.betreff,
+    text: `Sehr geehrte Damen und Herren,\n\nbitte beachten Sie unser Schreiben im Anhang.${vm.length ? ' Die Vollmacht ist beigefügt.' : ''}\n\n` + mailGruss(a),
     anhaenge: [{ name: `${BRIEF_NAME[art][0]}_${g.name}`, briefe: [brief] }, ...vm] };
 }
 const postWer = (a, art) => (art === 'plan' ? planOffen(a)
@@ -3233,9 +3367,9 @@ Object.assign(aktionen, {
   async mdMail(b) {
     const a = aktuelleAkte(), m = mdAkte(a), an = String(a.person.email || '').trim(), wer = firmaName(a) || Z.voll(a.person);
     if (!an) return;
-    const nachricht = { an, von: hausBuero().email || '', betreff: 'Ihre Unterlagen zum Entschuldungsverfahren',
+    const nachricht = { an, von: bueroFuer(a).email || '', betreff: 'Ihre Unterlagen zum Entschuldungsverfahren',
       text: `Guten Tag ${wer},\n\nim Anhang erhalten Sie unser Anschreiben zum weiteren Ablauf, Ihre Gläubigerliste, unsere Rechnung und eine Kopie Ihrer Vollmacht.\n\n`
-        + 'Bitte vergleichen Sie jede Post, die Sie noch erhalten, mit der Gläubigerliste. Steht der Gläubiger nicht darauf, senden Sie uns das Schreiben bitte unverzüglich zu.\n\n' + mailGruss(),
+        + 'Bitte vergleichen Sie jede Post, die Sie noch erhalten, mit der Gläubigerliste. Steht der Gläubiger nicht darauf, senden Sie uns das Schreiben bitte unverzüglich zu.\n\n' + mailGruss(a),
       anhaenge: [Object.assign({ name: 'Unterlagen_' + wer }, mandantPaket(a))] };
     b.disabled = true;
     try {
@@ -4221,7 +4355,7 @@ function ulZahl(a) {
   return (d.length ? `<span class="zahl">${d.length}</span>` : '') + (neu ? `<span class="zahl offen" title="neu eingegangen">${neu} neu</span>` : '');
 }
 function ulText(a, anf) {
-  const kz = hausBuero();
+  const kz = bueroFuer(a);
   return ['Guten Tag,', '', 'für Ihr Verfahren benötigen wir noch Unterlagen von Ihnen' + (anf.punkte.length ? ':' : '.'),
     ...anf.punkte.map((p) => '– ' + p), ...(anf.hinweis ? ['', anf.hinweis] : []), '',
     'Sie können alles bequem mit dem Handy fotografieren und über diesen Link hochladen:', ulLink(anf.token), '',

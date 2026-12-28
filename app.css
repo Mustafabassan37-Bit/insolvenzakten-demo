@@ -332,6 +332,13 @@ details.brief-vorlage summary .hinweis { font-weight: 400; color: var(--warn); f
 details.brief-vorlage[open] { background: #fff; padding-bottom: 14px; }
 details.brief-vorlage > .raster, details.brief-vorlage > p { padding: 0 14px; }
 details.brief-vorlage textarea { font-size: 13.5px; }
+/* Eigener Briefbogen eines Anwalts: Logo, Farbe, Fusszeile */
+.bogen { margin: 14px 14px 0; padding: 12px 0 0; border-top: 1px solid var(--rand); }
+.bogen > p { margin: 6px 0 0; color: var(--leise); font-size: 13.5px; line-height: 1.6; }
+.bogen-logo { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin: 10px 0 14px; }
+.bogen-logo img { height: 72px; max-width: 220px; object-fit: contain; background: #fff; border: 1px solid var(--rand); border-radius: 10px; padding: 8px; }
+.bogen-logo > div { display: flex; flex-wrap: wrap; gap: 8px; }
+.f input[type="color"] { padding: 4px 6px; cursor: pointer; }
 
 /* ---------- Plan ---------- */
 .plan-ergebnis { background: var(--akzent-hell); border: 1px solid #bfe0dc; border-radius: 10px; padding: 8px 16px; justify-content: center; }
