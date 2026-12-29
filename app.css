@@ -60,7 +60,7 @@ a { color: var(--akzent); }
 
 /* ---------- Bausteine ---------- */
 .karte { background: var(--flaeche); border: 1px solid var(--rand); border-radius: var(--radius); padding: 20px 22px; margin-bottom: 16px; box-shadow: var(--schatten); }
-.karte > h2 .hinweis { font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; font-weight: 400; color: var(--leise); font-size: 13px; margin-left: 10px; letter-spacing: 0; }
+.karte > h2 .hinweis, .korb h2 .hinweis { font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; font-weight: 400; color: var(--leise); font-size: 13px; margin-left: 10px; letter-spacing: 0; }
 .knopf { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid var(--rand2); background: #fff; border-radius: var(--radius-k); padding: 6px 14px; min-height: 36px;
   cursor: pointer; text-decoration: none; color: var(--text); white-space: nowrap; font-weight: 500; box-shadow: 0 1px 1px rgba(16, 27, 45, .05);
   transition: background .12s, border-color .12s, box-shadow .12s, color .12s, transform .05s; }
@@ -332,6 +332,18 @@ details.brief-vorlage summary .hinweis { font-weight: 400; color: var(--warn); f
 details.brief-vorlage[open] { background: #fff; padding-bottom: 14px; }
 details.brief-vorlage > .raster, details.brief-vorlage > p { padding: 0 14px; }
 details.brief-vorlage textarea { font-size: 13.5px; }
+/* Papierkorb ganz unten in den Einstellungen: zugeklappt, die geloeschten Akten erscheinen erst beim Oeffnen */
+.korb { padding: 0; }
+.korb > summary { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 22px; cursor: pointer; list-style: none; border-radius: var(--radius); }
+.korb > summary::-webkit-details-marker { display: none; }
+.korb > summary:focus-visible { outline: none; box-shadow: var(--ring); }
+.korb > summary h2 { flex: 1; margin: 0; }
+.korb > summary .pfeil { color: var(--leise); font-size: 20px; line-height: 1; transition: transform .15s; }
+.korb[open] > summary .pfeil { transform: rotate(90deg); }
+.korb-innen { padding: 0 22px 12px; }
+.korb-zeile { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 8px 0; border-top: 1px solid var(--rand); }
+.korb-zeile > div { flex: 1; min-width: 200px; }
+.korb-zeile .klein { color: var(--leise); }
 /* Eigener Briefbogen eines Anwalts: Logo, Farbe, Fusszeile */
 .bogen { margin: 14px 14px 0; padding: 12px 0 0; border-top: 1px solid var(--rand); }
 .bogen > p { margin: 6px 0 0; color: var(--leise); font-size: 13.5px; line-height: 1.6; }

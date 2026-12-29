@@ -618,16 +618,18 @@ function ansichtUebersicht() {
       ${a.length ? `<div class="tabelle-rahmen"><table class="liste"><thead><tr><th>Antragsteller</th><th>Status</th><th class="r">Gläubiger</th><th class="r">Verbindlichkeiten</th><th>Erfassung</th><th class="r">Geändert</th></tr></thead><tbody>${zeilen}</tbody></table></div>`
     : `<div class="leer-hinweis"><b>Noch keine Akte angelegt</b>Legen Sie die erste Akte an oder sehen Sie sich den Ablauf an einer Beispielakte an.
           <p><button class="knopf haupt" data-act="neueAkte">＋ Neue Akte</button> <button class="knopf" data-act="beispiel">Beispielakte anlegen</button></p></div>`}
-    </section>${korbKarte()}`);
+    </section>`);
 }
-// Gelöschte Akten liegen im Ordner daten/papierkorb und lassen sich hier zurückholen
+// Gelöschte Akten liegen im Ordner daten/papierkorb. Zurückholen lassen sie sich ganz unten in den Einstellungen - zugeklappt, damit die Übersicht frei bleibt
+let korbAuf = false;
 function korbKarte() {
   const l = (S.papierkorb || []).filter((e) => !e.da);
   if (!l.length) return '';
-  return `<section class="karte" id="korbKarte"><h2>Papierkorb<span class="hinweis">gelöschte Akten – mit Schreiben und Unterlagen</span></h2>
-    ${l.map((e) => `<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:8px 0;border-top:1px solid var(--rand)"><div style="flex:1;min-width:200px"><b>${esc(e.name)}</b>
-      <div class="klein" style="color:var(--leise)">gelöscht am ${esc(Z.datum(e.geloescht))} um ${esc(e.geloescht.slice(11, 16))} Uhr · ${e.glaeubiger} Gläubiger</div></div>
-      <button class="knopf haupt" data-act="korbZurueck" data-datei="${esc(e.datei)}">Wiederherstellen</button></div>`).join('')}</section>`;
+  return `<details class="karte korb" id="korbKarte"${korbAuf ? ' open' : ''}><summary><h2>Papierkorb<span class="hinweis">${l.length === 1 ? '1 gelöschte Akte' : l.length + ' gelöschte Akten'}</span></h2><span class="pfeil" aria-hidden="true">›</span></summary>
+    <div class="korb-innen"><p class="ki-text">Gelöschte Akten bleiben hier mit allen Schreiben und Unterlagen liegen. „Wiederherstellen“ legt die Akte zurück in die Übersicht.</p>
+    ${l.map((e) => `<div class="korb-zeile"><div><b>${esc(e.name)}</b>
+      <div class="klein">gelöscht am ${esc(Z.datum(e.geloescht))} um ${esc(e.geloescht.slice(11, 16))} Uhr · ${e.glaeubiger}&nbsp;Gläubiger</div></div>
+      <button class="knopf haupt" data-act="korbZurueck" data-datei="${esc(e.datei)}">Wiederherstellen</button></div>`).join('')}</div></details>`;
 }
 async function korbHolen() { try { S.papierkorb = await (await api('GET', '/api/papierkorb')).json(); } catch (e) { S.papierkorb = S.papierkorb || []; } }
 const korbAktionen = {
@@ -639,7 +641,7 @@ const korbAktionen = {
       await korbHolen();
       if (typeof ulHolen === 'function') await ulHolen(true);
       zeichne();
-      toast(`Akte „${aktenName(S.akten[0])}“ ist wieder da.`);
+      toast(`Akte „${aktenName(S.akten[0])}“ ist wieder da und steht in der Übersicht.`);
     } catch (e) { b.disabled = false; toast('Wiederherstellen nicht möglich: ' + e.message, true); }
   },
 };
@@ -1759,12 +1761,13 @@ const aktionen = {
   },
   async akteWeg() {
     const a = aktuelleAkte();
-    if (!confirm(`Akte „${aktenName(a)}“ löschen?\n\nSie kommt in den Papierkorb und lässt sich in der Übersicht ganz unten wiederherstellen.`)) return;
+    if (!confirm(`Akte „${aktenName(a)}“ löschen?\n\nSie kommt in den Papierkorb und lässt sich in den Einstellungen ganz unten wiederherstellen.`)) return;
     clearTimeout(speicherTimer); ungespeichert = null;
     await api('DELETE', '/api/akten/' + a.id);
     S.akten = S.akten.filter((x) => x.id !== a.id);
     await korbHolen();
     location.hash = '#/';
+    toast(`Akte „${aktenName(a)}“ liegt jetzt im Papierkorb – unten in den Einstellungen.`);
   },
   verfahren(b) { const a = aktuelleAkte(); a.verfahren = b.dataset.v; if (a.einordnung) a.einordnung.umgestellt = ''; speichereAkte(a); zeichne(); gerichtSuchen(a); },
   gerichtSuchen() { const a = aktuelleAkte(); delete a.gericht.amtlich; gerichtSuchen(a, true); gerichtZeigen(a); },
@@ -4115,7 +4118,7 @@ function ansichtEinstellungen() {
         ? 'Das Programm läuft vollständig in diesem Browser auf Ihrem eigenen Gerät, gelesen und gerechnet wird nur dort. Akten, Schreiben und Unterlagen werden zusätzlich verschlüsselt in der Online-Ablage gespeichert und sind auf jedem Gerät da, auf dem Sie sich anmelden. Der Schlüssel entsteht aus Ihrem Passwort und verlässt den Browser nicht. Erzeugte PDF-Dateien landen im Download-Ordner. Nur wenn unten die Suche nach Anschriften eingeschaltet ist, geht dafür der Name eines Gläubigers an die KI. Für das zuständige Gericht werden Postleitzahl und Wohnort beim Gerichtsverzeichnis der Justiz abgefragt.'
         : S.status.online
         ? 'Im eigenen Büro läuft das Programm nur auf dem eigenen Rechner und überträgt nichts ins Internet, solange die KI-Unterstützung ausgeschaltet ist. Nur diese Vorführung ist online erreichbar.'
-        : 'Das Programm läuft nur auf diesem Rechner und überträgt nichts ins Internet, solange die KI-Unterstützung ausgeschaltet und unter „Posteingang prüfen“ kein Postfach eingetragen ist. Einzige Ausnahme: Für das zuständige Gericht werden Postleitzahl und Wohnort beim Gerichtsverzeichnis der Justiz abgefragt.'}</p></section>` + postKarte() + eingangKarte() + mandantKarte() + briefkopfKarte() + gerichtVorlageKarte() + (typeof portalKarte === 'function' ? portalKarte() : '') + briefKarte() + pfKarte() + kiKarte());
+        : 'Das Programm läuft nur auf diesem Rechner und überträgt nichts ins Internet, solange die KI-Unterstützung ausgeschaltet und unter „Posteingang prüfen“ kein Postfach eingetragen ist. Einzige Ausnahme: Für das zuständige Gericht werden Postleitzahl und Wohnort beim Gerichtsverzeichnis der Justiz abgefragt.'}</p></section>` + postKarte() + eingangKarte() + mandantKarte() + briefkopfKarte() + gerichtVorlageKarte() + (typeof portalKarte === 'function' ? portalKarte() : '') + briefKarte() + pfKarte() + kiKarte() + korbKarte());
 }
 
 // ---------------------------------------------------------------- KI-Unterstuetzung (freiwillig, eigener Schluessel des Bueros)
@@ -5283,6 +5286,7 @@ app.addEventListener('click', (e) => {
 app.addEventListener('toggle', (e) => {
   const d = e.target;
   if (d.matches && d.matches('details.gl')) { if (d.open) offeneGl.add(+d.dataset.i); else offeneGl.delete(+d.dataset.i); }
+  if (d.id === 'korbKarte') korbAuf = d.open;          // bleibt beim Neuzeichnen offen, z. B. nach dem Wiederherstellen einer Akte
 }, true);
 
 function zeichne() {
@@ -5299,7 +5303,7 @@ function zeichne() {
   window.scrollTo(0, zeichne.letzter === location.hash ? y : 0);
   zeichne.letzter = location.hash;
 }
-window.addEventListener('hashchange', () => { offeneGl.clear(); zeichne(); });
+window.addEventListener('hashchange', () => { offeneGl.clear(); korbAuf = false; zeichne(); });
 
 (async function start() {
   try {
