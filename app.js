@@ -4960,14 +4960,14 @@ Object.assign(aktionen, {
 const AUSWEIS = { akte: null, erg: null, wahl: new Set(), pakete: [], laeuft: false };
 const AW_FELDER = [
   ['name', 'Name', 'person.name'], ['vorname', 'Vorname', 'person.vorname'], ['geburtsname', 'Geburtsname', 'person.geburtsname'],
-  ['geburtsdatum', 'Geburtsdatum', 'person.geburtsdatum'], ['geburtsort', 'Geburtsort', 'person.geburtsort'],
+  ['geburtsdatum', 'Geburtsdatum', 'person.geburtsdatum'], ['geburtsort', 'Geburtsort', 'person.geburtsort'], ['geschlecht', 'Geschlecht', 'person.geschlecht'],
   ['strasse', 'Straße und Hausnummer', 'person.strasse'], ['plz', 'PLZ', 'person.plz'], ['ort', 'Ort', 'person.ort'],
   ['staat', 'Staatsangehörigkeit', 'person.ausweis.staat'], ['art', 'Ausweisart', 'person.ausweis.art'],
   ['nummer', 'Ausweisnummer', 'person.ausweis.nummer'], ['gueltigBis', 'Gültig bis', 'person.ausweis.gueltigBis'],
   ['ausgestellt', 'Ausgestellt am', 'person.ausweis.ausgestellt'], ['behoerde', 'Ausstellende Behörde', 'person.ausweis.behoerde'],
 ];
 const AW_TAGE = ['geburtsdatum', 'gueltigBis', 'ausgestellt'];
-const awZeige = (k, v) => (AW_TAGE.includes(k) ? Z.datum(v) : v);
+const awZeige = (k, v) => (AW_TAGE.includes(k) ? Z.datum(v) : k === 'geschlecht' ? (GESCHLECHT.find(([g]) => g === v) || [v, v])[1] : v);
 function ausweisLeeren() { Object.assign(AUSWEIS, { akte: null, erg: null, pakete: [] }); AUSWEIS.wahl.clear(); }
 
 // Erkannte Angaben zum Übernehmen: auf „Person & Gericht“ und bei den Unterlagen, die der Mandant hochgeladen hat
@@ -5027,12 +5027,12 @@ async function ausweisLesen(dateien) {
   if (AUSWEIS.laeuft) return toast('Der Ausweis wird gerade gelesen – bitte einen Moment warten.');
   AUSWEIS.laeuft = true;
   const text = (t) => { const el = document.getElementById('ausweisText'); if (el) el.textContent = t; };
-  text(liste.length === 1 ? 'Das Bild wird gelesen …' : `${liste.length} Bilder werden gelesen …`);
+  text((liste.length === 1 ? 'Das Bild wird' : `${liste.length} Bilder werden`) + ' gelesen – das kann bis zu einer Minute dauern …');
   let gelesen = false;
   try {
     const neue = [];
     for (let d of liste) {
-      d = await fotoVerkleinern(d);
+      d = await fotoVerkleinern(d, 3600, 0.92);          // die Schrift auf der Karte ist klein, und oft fuellt sie nicht das ganze Foto
       if (d.size > 25e6) throw new Error('Das Bild ist größer als 25 MB');
       const daten = await new Promise((ok, nein) => {
         const r = new FileReader();

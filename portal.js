@@ -201,13 +201,13 @@ const PORTAL = (() => {
     } catch (_) { return roh; }                       // kein Canvas, Bild zu gross: dann eben mit Linien lesen
   }
   const MUELL = /^[|\[\]=_—~]+$/;                     // Reste von Linien, die als Zeichen gelesen wurden
-  async function durchgang(w, bild, psm) {
+  async function durchgang(w, bild, psm, mindestens = 20) {
     await w.setParameters({ tessedit_pageseg_mode: psm });
     const { data } = await w.recognize(bild, {}, { text: false, tsv: true });
     const woerter = [];
     for (const zeile of String(data.tsv || '').split('\n')) {
       const t = zeile.split('\t');                  // Ebene, Seite, Block, Absatz, Zeile, Wort, links, oben, Breite, Hoehe, Sicherheit, Text
-      if (t[0] !== '5' || !t[11] || !t[11].trim() || +t[10] < 20 || MUELL.test(t[11].trim())) continue;
+      if (t[0] !== '5' || !t[11] || !t[11].trim() || +t[10] < mindestens || MUELL.test(t[11].trim())) continue;
       const x = +t[6], y = +t[7];
       woerter.push([t[11].trim(), x, y, x + +t[8], y + +t[9], +t[10]]);
     }
@@ -235,9 +235,15 @@ const PORTAL = (() => {
     return aus.map((w) => w.slice(0, 5));
   }
   let lesefolge = Promise.resolve();                  // die Texterkennung liest ein Bild nach dem anderen
-  function lies(png, zweimal) {
+  function lies(png, art) {
+    const zweimal = art === 'g';
     const lauf = lesefolge.then(async () => {
       const w = await leserStarten();
+      if (art === 'k') {                              // vorbereitetes Blatt mit den Feldern eines Ausweises (ausweisbild.py): schon schwarz auf weiss, Zeile unter Zeile
+        const woerter = await durchgang(w, new Blob([png], { type: 'image/png' }), '6', 0);
+        await w.setParameters({ tessedit_pageseg_mode: PSM });
+        return woerter.map((x) => x.slice(0, 5));
+      }
       const bild = await bildOhneLinien(png);
       const erster = await durchgang(w, bild, PSM);
       let zweiter = [];
@@ -263,7 +269,7 @@ const PORTAL = (() => {
       }
       const ergebnisse = {};
       try {
-        for (const [kennung, png] of Object.entries(m.ocr)) ergebnisse[kennung] = await lies(png, kennung[0] === 'g');          // 'g': Vordruck (portal.py)
+        for (const [kennung, png] of Object.entries(m.ocr)) ergebnisse[kennung] = await lies(png, kennung[0]);          // 'g': Vordruck, 'k': Ausweisfelder (portal.py)
       } catch (f) {
         return antwortFehler(500, 'Die Texterkennung ist fehlgeschlagen: ' + f.message);
       }

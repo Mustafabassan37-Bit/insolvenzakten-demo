@@ -619,6 +619,13 @@ table.aw-tab tr.gleich td b { font-weight: 500; }
 }
 table.aw-tab td, table.aw-tab th[scope=row] { padding-top: 7px; padding-bottom: 7px; }
 table.aw-tab thead th { padding-top: 7px; padding-bottom: 7px; }
+@media (min-width: 701px) and (max-width: 900px) {          /* iPad hochkant: was bisher in der Akte steht, unter der erkannten Angabe */
+  table.aw-tab thead { display: none; }
+  table.aw-tab tr { display: grid; grid-template-columns: 34px 12em minmax(0, 1fr); align-items: center; padding: 7px 0; border-bottom: 1px solid var(--rand); }
+  table.aw-tab td, table.aw-tab th[scope=row] { border: 0; padding: 1px 6px; background: none; }
+  table.aw-tab td.aw-wahl, table.aw-tab th[scope=row] { grid-row: 1 / span 2; }
+  table.aw-tab td.aw-alt { grid-column: 3; }
+}
 
 /* ---- Unterlagen fotografieren und einlesen (Mietvertrag, Kfz-Schein, Gewerbe, Lohnnachweis) */
 .dok-arten { display: grid; grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: 10px; }
