@@ -297,6 +297,7 @@ const PORTAL = (() => {
     if (typeof koerper === 'string') koerper = new TextEncoder().encode(koerper);
     else if (koerper instanceof Blob) koerper = new Uint8Array(await koerper.arrayBuffer());
     const pfad = new URL(adresse, 'http://127.0.0.1').href.slice('http://127.0.0.1'.length);       // sauber kodiert, ASCII
+    if (pfad.startsWith('/api/ausweis')) leserStarten().catch(() => {});       // Ausweisfotos brauchen immer die Texterkennung: schon laden, waehrend das Programm die Bilder vorbereitet
     await start.catch(() => {});          // erst die Uebernahme alter Akten abwarten; scheitert der Start, meldet es frage()
     const vonMandant = mandant && await mandant.anfrage(methode, pfad, koerper || null);
     if (vonMandant) return vonMandant;
