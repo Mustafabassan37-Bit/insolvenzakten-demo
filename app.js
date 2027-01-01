@@ -596,7 +596,7 @@ function ansichtUebersicht() {
     const pr = pruefe(x);
     return `<tr class="zeile" data-act="oeffnen" data-id="${x.id}" data-suche="${esc((aktenName(x) + ' ' + x.az + ' ' + gerichtOrt(x).ort + ' ' + Z.label(VERFAHREN, x.verfahren)).toLowerCase())}">
       <td><div class="wer"><span class="kuerzel" aria-hidden="true">${esc(kuerzel(x))}</span><div><b>${esc(aktenName(x))}</b><div class="unter">${esc(Z.zeile(Z.plzOrt(gerichtOrt(x)), x.az, x.verfahren ? Z.label(VERFAHREN, x.verfahren) : ''))}</div></div></div></td>
-      <td><span class="marke-status ${x.status}">${esc(Z.label(STATUS, x.status))}</span>${briefKurz(x)}</td>
+      <td><span class="marke-status ${x.status}">${esc(Z.label(STATUS, x.status))}</span>${briefKurz(x)}${ulKurz(x)}</td>
       <td class="r">${x.glaeubiger.length}</td>
       <td class="r">${Z.eur(Z.glGesamt(x)) || '0,00'} €</td>
       <td style="width:170px"><div class="balken" title="${pr.quote} % der Kernangaben erfasst"><i style="width:${pr.quote}%"></i></div>
@@ -648,10 +648,10 @@ const korbAktionen = {
 
 // ---------------------------------------------------------------- Akte
 function aktenKopf(a, tab) {
-  const pr = pruefe(a);
+  const pr = pruefe(a), mitLink = S.status.online && (!S.status.portal || S.status.mandantenlink);
   return `<div class="kopf"><span class="kuerzel gross" aria-hidden="true">${esc(kuerzel(a))}</span>
     <div><h1>${esc(aktenName(a))}</h1><div class="unter"><a href="#/">Übersicht</a> › ${esc(Z.label(TABS, tab))}</div></div><span class="frei"></span>
-    <a class="fortschritt" href="#/akte/${a.id}/formulare" title="${pr.offen.length ? pr.offen.length + ' Kernangaben fehlen noch – zur Liste' : 'Alle Kernangaben sind erfasst'}"><span class="balken"><i style="width:${pr.quote}%"></i></span>${pr.quote} % erfasst</a>
+    ${mitLink ? '<div class="kopf-neben">' : ''}<a class="fortschritt" href="#/akte/${a.id}/formulare" title="${pr.offen.length ? pr.offen.length + ' Kernangaben fehlen noch – zur Liste' : 'Alle Kernangaben sind erfasst'}"><span class="balken"><i style="width:${pr.quote}%"></i></span>${pr.quote} % erfasst</a>${mitLink ? '<button type="button" class="ul-knopf" data-act="ulZeigen" title="Zusatz: Der Mandant lädt seine Unterlagen selbst hoch">Link für den Mandanten</button></div>' : ''}
     <label class="f" style="width:150px"><span>Aktenzeichen Büro</span><input type="text" data-p="az" value="${esc(a.az)}"></label>
     <label class="f" style="width:180px"><span>Status</span><select data-p="status">${STATUS.map(([k, l]) => `<option value="${k}" ${a.status === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
   </div>`;
@@ -4073,6 +4073,11 @@ function einstZumSpeichern() {
     Object.keys(MANDANT_STANDARD).forEach((k) => { if (JSON.stringify(e.mandant[k]) === JSON.stringify(MANDANT_STANDARD[k])) delete e.mandant[k]; });
     if (!Object.keys(e.mandant).length) delete e.mandant;
   }
+  if (e.upload) {
+    const st = uploadStandard();
+    Object.keys(st).forEach((k) => { if (e.upload[k] === st[k]) delete e.upload[k]; });
+    if (!Object.keys(e.upload).length) delete e.upload;
+  }
   if (e.gerichtBrief) {
     Object.keys(GERICHT_STANDARD).forEach((k) => { if (JSON.stringify(e.gerichtBrief[k]) === JSON.stringify(GERICHT_STANDARD[k])) delete e.gerichtBrief[k]; });
     if (!Object.keys(e.gerichtBrief).length) delete e.gerichtBrief;
@@ -4118,7 +4123,7 @@ function ansichtEinstellungen() {
         ? 'Das Programm läuft vollständig in diesem Browser auf Ihrem eigenen Gerät, gelesen und gerechnet wird nur dort. Akten, Schreiben und Unterlagen werden zusätzlich verschlüsselt in der Online-Ablage gespeichert und sind auf jedem Gerät da, auf dem Sie sich anmelden. Der Schlüssel entsteht aus Ihrem Passwort und verlässt den Browser nicht. Erzeugte PDF-Dateien landen im Download-Ordner. Nur wenn unten die Suche nach Anschriften eingeschaltet ist, geht dafür der Name eines Gläubigers an die KI. Für das zuständige Gericht werden Postleitzahl und Wohnort beim Gerichtsverzeichnis der Justiz abgefragt.'
         : S.status.online
         ? 'Im eigenen Büro läuft das Programm nur auf dem eigenen Rechner und überträgt nichts ins Internet, solange die KI-Unterstützung ausgeschaltet ist. Nur diese Vorführung ist online erreichbar.'
-        : 'Das Programm läuft nur auf diesem Rechner und überträgt nichts ins Internet, solange die KI-Unterstützung ausgeschaltet und unter „Posteingang prüfen“ kein Postfach eingetragen ist. Einzige Ausnahme: Für das zuständige Gericht werden Postleitzahl und Wohnort beim Gerichtsverzeichnis der Justiz abgefragt.'}</p></section>` + postKarte() + eingangKarte() + mandantKarte() + briefkopfKarte() + gerichtVorlageKarte() + (typeof portalKarte === 'function' ? portalKarte() : '') + briefKarte() + pfKarte() + kiKarte() + korbKarte());
+        : 'Das Programm läuft nur auf diesem Rechner und überträgt nichts ins Internet, solange die KI-Unterstützung ausgeschaltet und unter „Posteingang prüfen“ kein Postfach eingetragen ist. Einzige Ausnahme: Für das zuständige Gericht werden Postleitzahl und Wohnort beim Gerichtsverzeichnis der Justiz abgefragt.'}</p></section>` + postKarte() + eingangKarte() + mandantKarte() + uploadKarte() + briefkopfKarte() + gerichtVorlageKarte() + (typeof portalKarte === 'function' ? portalKarte() : '') + briefKarte() + pfKarte() + kiKarte() + korbKarte());
 }
 
 // ---------------------------------------------------------------- KI-Unterstuetzung (freiwillig, eigener Schluessel des Bueros)
@@ -4344,159 +4349,459 @@ function beispielAkte() {
 }
 
 // ---------------------------------------------------------------- Unterlagen vom Mandanten (Upload-Link)
-// Das Buero erzeugt einen Link, der Mandant laedt am Handy hoch (Seite web/mandant.html), die Dateien erscheinen hier.
-const UL_PUNKTE = ['Kontoauszüge der letzten 3 Monate', 'Gehaltsabrechnungen der letzten 3 Monate', 'Schreiben von Gläubigern, Inkasso und Gerichtsvollzieher',
-  'Bescheide (Jobcenter, Rente, Kindergeld)', 'Mietvertrag', 'Personalausweis (Vorder- und Rückseite)',
-  'Die letzten 2 Lohnnachweise', 'ALG-I-Bescheid (Arbeitslosengeld)', 'Bescheid vom Jobcenter (Bürgergeld / ALG II)', 'Belege über Kindergeld, Wohngeld, Pflegegeld oder andere Sozialleistungen',
-  'Kfz-Schein (auch wenn das Auto finanziert ist)', 'Lebens-, Renten- oder Riester-Versicherung', 'Nachweise über sonstiges Vermögen'];
-// Was das Büro für eine Privatinsolvenz immer braucht (ein Klick wählt alles aus). Der Mietvertrag nur, wenn der Mandant selbst im Vertrag steht.
-const UL_PRIVAT = ['Schreiben von Gläubigern, Inkasso und Gerichtsvollzieher', 'Die letzten 2 Lohnnachweise', 'ALG-I-Bescheid (Arbeitslosengeld)', 'Bescheid vom Jobcenter (Bürgergeld / ALG II)',
-  'Belege über Kindergeld, Wohngeld, Pflegegeld oder andere Sozialleistungen', 'Kontoauszüge der letzten 3 Monate', 'Mietvertrag', 'Kfz-Schein (auch wenn das Auto finanziert ist)',
-  'Lebens-, Renten- oder Riester-Versicherung', 'Nachweise über sonstiges Vermögen'];
-const UL_PRIVAT_HINWEIS = 'Bitte alles möglichst als PDF-Datei. Lohnnachweis, ALG-I- oder Jobcenter-Bescheid: nur was auf Sie zutrifft. Mietvertrag nur, wenn Sie selbst im Vertrag stehen.';
-const UL = { gewaehlt: new Set([UL_PUNKTE[0]]), hinweis: '', stand: '' };
+// Ein Zusatz für Mandanten, die das selbst können: Das Büro erstellt einen Link, der Mandant lädt am Handy hoch (Seite web/mandant.html),
+// die Dateien erscheinen hier. Niemand muss ihn benutzen - eingelesen wird sonst wie gewohnt oben auf derselben Seite.
+const UL_PRIVAT = ['Personalausweis oder Reisepass (Vorder- und Rückseite)', 'Briefe von Gläubigern, Inkasso und Gerichtsvollzieher', 'Die letzten 2 Lohnnachweise',
+  'ALG-I-Bescheid (Arbeitslosengeld)', 'Bescheid vom Jobcenter (Bürgergeld / ALG II)', 'Rentenbescheid', 'Belege über Kindergeld, Wohngeld, Pflegegeld oder andere Sozialleistungen',
+  'Kontoauszüge der letzten 3 Monate', 'Mietvertrag', 'Kfz-Schein (auch wenn das Auto finanziert ist)', 'Lebens-, Renten- oder Riester-Versicherung',
+  'Grundbuchauszug (bei Haus, Wohnung oder Grundstück)', 'Nachweise über sonstiges Vermögen'];
+const UL_LISTEN = {
+  privat: ['Privat', UL_PRIVAT],
+  einzel: ['Einzelunternehmen', [...UL_PRIVAT, 'Gewerbeanmeldung', 'Gewerbeabmeldung (falls schon abgemeldet)', 'Gewerbemietvertrag', 'Die letzten Steuerbescheide',
+    'Zahlen vom Steuerberater (BWA, Summen- und Saldenliste, Jahresabschluss)', 'Offene Rechnungen an Kunden', 'Liste der Mitarbeiter']],
+  kapital: ['GmbH / UG', ['Handelsregisterauszug', 'Gesellschaftsvertrag (Satzung)', 'Ausweis des Geschäftsführers (Vorder- und Rückseite)', 'Gewerbeanmeldung', 'Gewerbeabmeldung (falls schon abgemeldet)',
+    'Jahresabschluss / Bilanz', 'Kontoauszüge der Geschäftskonten (letzte 3 Monate)', 'Gewerbemietvertrag', 'Briefe von Gläubigern, Inkasso und Gerichtsvollzieher', 'Offene Rechnungen an Kunden',
+    'Liste der Mitarbeiter', 'Kfz-Scheine der Firmenfahrzeuge', 'Versicherungen der Firma', 'Grundbuchauszug (bei eigenem Grundstück)']],
+};
+// steht in keiner Liste von selbst, lässt sich aber antippen
+const UL_WEITERE = { privat: ['Gehaltsabrechnungen der letzten 3 Monate', 'Bescheide (Jobcenter, Rente, Kindergeld)'], einzel: ['Gehaltsabrechnungen der letzten 3 Monate', 'Bescheide (Jobcenter, Rente, Kindergeld)'], kapital: ['Die letzten Steuerbescheide', 'Zahlen vom Steuerberater (BWA, Summen- und Saldenliste)'] };
+const UL_HINWEIS = {
+  privat: 'Bitte nur hochladen, was auf Sie zutrifft. Wenn Sie etwas als PDF-Datei haben, nehmen Sie am besten die PDF-Datei. Mietvertrag nur, wenn Sie selbst im Vertrag stehen.',
+  kapital: 'Bitte nur hochladen, was es in Ihrer Firma gibt. Wenn Sie etwas als PDF-Datei haben, nehmen Sie am besten die PDF-Datei.',
+};
+UL_HINWEIS.einzel = UL_HINWEIS.privat;
+const UL_ANDERE = 'Andere Unterlagen', UL_MAX = 40;
+// Was das Programm aus einer hochgeladenen Unterlage auslesen kann, steht im Namen des Listenpunkts - auch bei selbst eingetragenen
+const UL_LESEN = [[/gl(ä|ae)ubiger|inkasso|gerichtsvollzieher|mahnung/i, 'brief'], [/(^|[^a-zäöüß])(personal)?ausweis|reisepass|aufenthaltstitel/i, 'ausweis'],
+  [/gewerbeabmeldung/i, 'gewerbeabmeldung'], [/gewerbeanmeldung/i, 'gewerbeanmeldung'], [/gewerbemiet|pachtvertrag/i, 'gewerbemiete'], [/mietvertrag/i, 'mietvertrag'],
+  [/handelsregister/i, 'handelsregister'], [/grundbuch/i, 'grundbuch'], [/lohn|gehalt/i, 'lohnnachweis'], [/kontoausz/i, 'kontoauszug'],
+  [/kfz-schein|fahrzeugschein|zulassungsbescheinigung/i, 'kfzschein'], [/^(?!.*(kranken|sozial|pflege)).*versicherung/i, 'versicherung']];
+const ulArt = (punkt) => (UL_LESEN.find(([re]) => re.test(punkt)) || [])[1] || '';
+// Davon gibt es nur eine: Alle Fotos zu diesem Punkt sind Seiten desselben Dokuments, auch wenn sie nach und nach kommen
+const UL_EIN_DOKUMENT = ['ausweis', 'mietvertrag', 'gewerbemiete', 'handelsregister', 'grundbuch', 'gewerbeanmeldung', 'gewerbeabmeldung'];
+
+const UL = { stand: '', lauf: null, akte: '', liste: '', weg: new Set(), dazu: new Set(), eigene: [], hinweis: null, auf: false, punkteAuf: false, neuAuf: false, altAuf: false, einstAuf: false, frisch: new Set(), liest: null };
+function ulFuer(a) {          // Auswahl und aufgeklappte Teile gehören zu einer Akte
+  if (UL.akte !== a.id) Object.assign(UL, { akte: a.id, liste: '', weg: new Set(), dazu: new Set(), eigene: [], hinweis: null, auf: false, punkteAuf: false, neuAuf: false, altAuf: false, frisch: new Set() });
+  return UL;
+}
+const ulListe = (a) => UL.liste || (istKapital(a) ? 'kapital' : (a.verfahren === 'regel' ? 'einzel' : 'privat'));
+const ulPunkte = (a) => [...UL_LISTEN[ulListe(a)][1].filter((p) => !UL.weg.has(p)), ...UL_WEITERE[ulListe(a)].filter((p) => UL.dazu.has(p)), ...UL.eigene].slice(0, UL_MAX);
+const ulHinweis = (a) => (UL.hinweis === null ? UL_HINWEIS[ulListe(a)] : UL.hinweis);
+
 const ulVon = (a) => S.unterlagen[a.id] || { anforderungen: [], dateien: [] };
-const ulLink = (t) => `${location.origin}/u/${t}`;
+const ulLink = (x) => x.adresse || `${location.origin}/u/${x.token}`;
 const ulTag = (iso) => (iso ? new Date(iso.length > 10 ? iso : iso + 'T00:00:00').toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '');
 const ulZeit = (iso) => (iso ? new Date(iso).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) + ' Uhr' : '');
-const ulGroesse = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(n / 1000)) + ' kB');
+const ulGroesse = (n) => (n >= 1e9 ? (n / 1e9).toFixed(1).replace('.', ',') + ' GB' : n >= 1e6 ? (n / 1e6).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(n / 1000)) + ' kB');
+// Hochgeladene Seiten zu Dokumenten zusammenfassen: jeder Brief, jede Abrechnung, jede PDF-Datei ist ein Eintrag mit seinen Seiten
+function ulDokumente(a) {
+  const u = ulVon(a), je = new Map();
+  for (const d of u.dateien) {
+    if (!d.gruppe) continue;
+    const anf = u.anforderungen.find((x) => x.token === d.token), punkt = (anf && d.punkt >= 0 && anf.punkte[d.punkt]) || '', art = ulArt(punkt), pdf = /\.pdf$/i.test(d.datei);
+    const key = !pdf && UL_EIN_DOKUMENT.includes(art) ? `${d.token}|p${d.punkt}` : `${d.token}|${d.gruppe}`;
+    if (!je.has(key)) je.set(key, { key, punkt: punkt || UL_ANDERE, nr: punkt ? d.punkt : 999, art, pdf, dateien: [] });
+    je.get(key).dateien.push(d);
+  }
+  const docs = [...je.values()], zahl = {};
+  for (const x of docs) {          // die Kennung einer Gruppe beginnt mit der Uhrzeit, zu der sie angefangen wurde
+    x.dateien.sort((p, q) => (p.gruppe !== q.gruppe ? (p.gruppe < q.gruppe ? -1 : 1) : p.seite - q.seite));
+    x.zeit = x.dateien[x.dateien.length - 1].zeit;
+    x.groesse = x.dateien.reduce((s, d) => s + d.groesse, 0);
+    x.gelesen = x.dateien.every((d) => d.gelesen);
+    x.neu = !x.gelesen && x.dateien.some((d) => !d.gesehen || UL.frisch.has(d.datei));
+    x.kaputt = x.dateien.some((d) => d.kaputt);
+    x.gemischt = x.dateien.some((d) => d.gemischt);
+  }
+  docs.sort((p, q) => (p.zeit < q.zeit ? -1 : p.zeit > q.zeit ? 1 : 0));
+  for (const x of docs) {
+    const n = zahl[x.punkt] = (zahl[x.punkt] || 0) + 1;
+    x.titel = x.pdf ? x.dateien[0].name : (x.gemischt && x.art === 'brief' ? `${x.dateien.length} Fotos auf einmal` : `${x.art === 'brief' ? 'Brief' : 'Dokument'} ${n}`);
+  }
+  return docs;
+}
 function ulZahl(a) {
-  const d = ulVon(a).dateien, neu = d.filter((x) => !x.gesehen).length;
-  return (d.length ? `<span class="zahl">${d.length}</span>` : '') + (neu ? `<span class="zahl offen" title="neu eingegangen">${neu} neu</span>` : '');
+  const d = ulVon(a).dateien.filter((x) => !x.gruppe), docs = ulDokumente(a), n = d.length + docs.length;
+  const neu = d.filter((x) => !x.gesehen).length + docs.filter((x) => x.dateien.some((y) => !y.gesehen)).length;
+  return (n ? `<span class="zahl">${n}</span>` : '') + (neu ? `<span class="zahl offen" title="neu eingegangen">${neu} neu</span>` : '');
 }
-function ulText(a, anf) {
+function ulKurz(a) {          // Hinweis in der Übersicht
+  const neu = ulVon(a).dateien.filter((x) => !x.gesehen && !x.buero && !x.gruppe).length + ulDokumente(a).filter((x) => x.dateien.some((y) => !y.gesehen)).length;
+  return neu ? `<div class="klein brief-kurz ul-kurz">${neu === 1 ? 'Eine neue Unterlage' : neu + ' neue Unterlagen'} vom Mandanten</div>` : '';
+}
+
+// ---- Nachricht an den Mandanten und Datenschutzhinweis der Upload-Seite: Muster, änderbar in den Einstellungen
+const uploadStandard = () => ({
+  nachricht: '{Anrede}\n\nfür Ihr Verfahren brauchen wir Unterlagen von Ihnen. Sie können alles mit dem Handy fotografieren oder als PDF-Datei auswählen und über diesen Link hochladen:\n\n{Link}\n\n{Unterlagen}\n\n'
+    + 'Ein Passwort brauchen Sie nicht. Der Link gilt bis zum {Datum} und ist nur für Sie bestimmt. Bitte geben Sie ihn nicht weiter.\n\nMit freundlichen Grüßen\n{Büro}',
+  datenschutz: 'Verantwortlich für Ihre Daten: {Kontakt}\n\n'
+    + 'Wozu wir Ihre Unterlagen brauchen: Wir bereiten damit Ihren Insolvenzantrag und die Schreiben an Ihre Gläubiger vor. Rechtsgrundlage ist der Vertrag mit Ihnen (Art. 6 Abs. 1 Buchst. b DSGVO). Stehen in Ihren Unterlagen besonders geschützte Angaben, zum Beispiel zu Ihrer Gesundheit, verwenden wir sie nur, soweit es für Ihre rechtlichen Ansprüche nötig ist (Art. 9 Abs. 2 Buchst. f DSGVO).\n\n'
+    + (S.status.mandantenlink
+      ? 'Wie wir Ihre Dateien schützen: Sie werden schon auf Ihrem Gerät verschlüsselt und erst dann übertragen. Gespeichert werden sie verschlüsselt auf Servern in der Europäischen Union. Betreiber der Server ist Cloudflare, das für uns als Auftragsverarbeiter arbeitet. Öffnen kann die Dateien nur unser Büro. Beim Aufruf dieser Seite verarbeitet Cloudflare Ihre IP-Adresse, um die Seite auszuliefern und vor Missbrauch zu schützen.\n\n'
+      : 'Wo Ihre Dateien liegen: Sie werden auf dem Rechner unseres Büros gespeichert. Öffnen kann sie nur unser Büro.\n\n')
+    + 'Wer Angaben daraus erhält: das Insolvenzgericht und, soweit nötig, Ihre Gläubiger.' + ((S.ki || {}).lesenAktiv ? ' Beim Lesen von Briefen und Mietverträgen hilft uns ein KI-Dienst: Dafür werden diese Seiten an Anthropic in den USA übertragen.' : '') + '\n\n'
+    + 'Wie lange wir sie aufbewahren: Wir löschen die hochgeladenen Dateien, sobald wir sie für Ihr Verfahren nicht mehr brauchen und keine gesetzliche Aufbewahrungspflicht besteht.\n\n'
+    + 'Ihre Rechte: Sie können Auskunft, Berichtigung, Löschung, Einschränkung der Verarbeitung und die Herausgabe Ihrer Daten verlangen und der Verarbeitung widersprechen. Sie können sich außerdem bei einer Datenschutz-Aufsichtsbehörde beschweren.\n\n'
+    + 'Das Hochladen ist freiwillig. Sie können uns Ihre Unterlagen auch auf anderem Weg geben.',
+});
+const UPLOAD_PLATZHALTER = ['Anrede', 'Link', 'Unterlagen', 'Datum', 'Büro', 'Kontakt'];
+const uploadTexte = () => ergaenze((S.einst.upload ??= {}), uploadStandard());
+function ulErsetze(a, text, x) {
+  const kz = bueroFuer(a), name = String(a.person.name || '').trim(), anrede = { frau: 'Frau', herr: 'Herr' }[anredeVon(a)], punkte = (x && x.punkte) || [];
+  const werte = {
+    Anrede: anrede && name ? `Guten Tag ${anrede} ${name},` : 'Guten Tag,', Link: x ? ulLink(x) : '', Datum: x ? ulTag(x.bis) : '', 'Büro': kopfName(kz),
+    Unterlagen: !punkte.length ? (x && x.hinweis) || '' : (punkte.length > 6 ? 'Auf der Seite steht, welche Unterlagen wir brauchen.' : 'Wir brauchen von Ihnen:\n' + punkte.map((p) => '– ' + p).join('\n')),
+    Kontakt: [kopfName(kz), kz.strasse, kz.plzOrt, kz.telefon ? 'Telefon ' + kz.telefon : '', kz.email ? 'E-Mail ' + kz.email : ''].map((t) => String(t || '').trim()).filter(Boolean).join(', '),
+  };
+  return String(text || '').replace(/\{([^{}\n]{1,30})\}/g, (g, k) => (k in werte ? werte[k] : g)).replace(/\n{3,}/g, '\n\n').trim();
+}
+const ulText = (a, x) => ulErsetze(a, uploadTexte().nachricht, x);
+// Was die Upload-Seite über das Büro zeigt: Name, Telefon, Logo (verkleinert, lädt am Handy schneller) und Datenschutzhinweis
+async function ulSeite(a) {
   const kz = bueroFuer(a);
-  return ['Guten Tag,', '', 'für Ihr Verfahren benötigen wir noch Unterlagen von Ihnen' + (anf.punkte.length ? ':' : '.'),
-    ...anf.punkte.map((p) => '– ' + p), ...(anf.hinweis ? ['', anf.hinweis] : []), '',
-    'Sie können alles bequem mit dem Handy fotografieren und über diesen Link hochladen:', ulLink(anf.token), '',
-    `Der Link gilt bis zum ${ulTag(anf.bis)}.`, '', 'Mit freundlichen Grüßen', kz.name || ''].join('\n').trim();
+  let logo = '';
+  if (hatBogen(kz)) {
+    try {
+      const b = new Image(), c = document.createElement('canvas');
+      b.src = kz.logo;
+      await b.decode();
+      const f = Math.min(1, 560 / b.naturalWidth, 220 / b.naturalHeight), k = c.getContext('2d');
+      c.width = Math.max(1, Math.round(b.naturalWidth * f)); c.height = Math.max(1, Math.round(b.naturalHeight * f));
+      k.drawImage(b, 0, 0, c.width, c.height);
+      logo = c.toDataURL('image/png');
+      if (logo.length > 150000) { k.globalCompositeOperation = 'destination-over'; k.fillStyle = '#fff'; k.fillRect(0, 0, c.width, c.height); logo = c.toDataURL('image/jpeg', 0.85); }
+      if (logo.length > 190000) logo = '';
+    } catch (_) { logo = ''; }          // dann ohne Logo
+  }
+  return { kanzlei: kopfName(kz), telefon: kz.telefon || '', logo, datenschutz: ulErsetze(a, uploadTexte().datenschutz, null) };
 }
-async function ulHolen(still) {
+// Handynummer der Akte für WhatsApp: 0171 …, +49 171 … oder 0049 …; sonst wählt man den Empfänger in WhatsApp aus
+function ulHandy(a) {
+  const f = a.firma || {};
+  for (const t of [a.person.mobil, a.person.telefon, f.mobil, f.telefon]) {
+    const roh = String(t || '').replace(/\(0\)/g, '').replace(/[^\d+]/g, '');
+    const n = roh.startsWith('+') ? roh.slice(1) : roh.startsWith('00') ? roh.slice(2) : roh.startsWith('0') ? '49' + roh.slice(1) : '';
+    if (/^491[567]\d{7,9}$/.test(n)) return n;
+  }
+  return '';
+}
+
+// ---- Stand holen
+async function ulHolen(still) {          // nie zwei Abfragen nebeneinander; wer auf den neuesten Stand wartet (still), fragt danach noch einmal
+  if (UL.lauf && !still) return;
+  while (UL.lauf) await UL.lauf;
+  UL.lauf = ulHolenJetzt(still).catch(() => {});
+  try { await UL.lauf; } finally { UL.lauf = null; }
+}
+async function ulHolenJetzt(still) {
   let neu;
   try { neu = await (await api('GET', '/api/unterlagen')).json(); } catch (_) { return; }
   const text = JSON.stringify(neu);
   if (text === UL.stand) return;
-  // neu eingegangene Dateien melden (nicht beim ersten Laden)
-  if (!still && UL.stand) {
-    for (const a of S.akten) {
-      const alt = new Set(ulVon(a).dateien.map((d) => d.datei));
-      const frisch = ((neu[a.id] || {}).dateien || []).filter((d) => !alt.has(d.datei) && !d.buero);
-      if (frisch.length) toast(`${aktenName(a)}: ${frisch.length === 1 ? 'eine neue Unterlage' : frisch.length + ' neue Unterlagen'} vom Mandanten eingegangen.`,
-        false, { text: 'Ansehen', aktion: () => { location.hash = `#/akte/${a.id}/unterlagen`; } });
-    }
-  }
+  // neu eingegangene Unterlagen melden (nicht beim ersten Laden); ein Brief mit drei Seiten ist eine Unterlage
+  const frisch = still || !UL.stand ? [] : S.akten.map((a) => {
+    const alt = new Set(ulVon(a).dateien.map((d) => d.datei));
+    return [a, new Set(((neu[a.id] || {}).dateien || []).filter((d) => !alt.has(d.datei) && !d.buero && !d.gesehen).map((d) => d.datei))];
+  }).filter(([, namen]) => namen.size);
   UL.stand = text;
   S.unterlagen = neu;
+  for (const [a, namen] of frisch) {
+    const n = ulDokumente(a).filter((x) => x.dateien.some((d) => namen.has(d.datei))).length + ulVon(a).dateien.filter((d) => !d.gruppe && namen.has(d.datei)).length;
+    toast(`${aktenName(a)}: ${n === 1 ? 'eine neue Unterlage' : n + ' neue Unterlagen'} vom Mandanten eingegangen.`, false, { text: 'Ansehen', aktion: () => { location.hash = `#/akte/${a.id}/unterlagen`; } });
+  }
   const t = location.hash.replace(/^#\/?/, '').split('/');
   const a = t[0] === 'akte' && S.akten.find((x) => x.id === t[1]);
+  if (!t[0]) {                // Übersicht: nur neu zeichnen, wenn dort gerade niemand sucht
+    const s = document.getElementById('suche');
+    if (s && !s.value && document.activeElement !== s) zeichne();
+  }
   if (!a) return;
   if (t[2] === 'unterlagen') {
     const f = document.activeElement;
-    if (!(f && f.id === 'ulHinweis')) zeichne();
+    if (!(f && /^ul(Hinweis|Eigene)$/.test(f.id))) zeichne();
   } else {                    // auf anderen Reitern nur die Zahl in der Navigation nachziehen, ohne Eingaben zu stoeren
     const link = app.querySelector(`.nav a[href="#/akte/${a.id}/unterlagen"]`);
     if (link) { link.querySelectorAll('.zahl').forEach((z) => z.remove()); link.insertAdjacentHTML('beforeend', ulZahl(a)); }
   }
 }
 function ulGesehen(a) {
-  if (!ulVon(a).dateien.some((d) => !d.gesehen)) return;
+  const neu = ulVon(a).dateien.filter((d) => !d.gesehen);
+  if (!neu.length) return;
+  neu.forEach((d) => { UL.frisch.add(d.datei); d.gesehen = true; });     // solange die Seite offen ist, bleibt "neu" stehen
   api('POST', `/api/unterlagen/${a.id}/gesehen`, {}).then(() => {
-    ulVon(a).dateien.forEach((d) => { d.gesehenJetzt = !d.gesehen; d.gesehen = true; });     // in dieser Ansicht bleibt "neu" stehen
-    UL.stand = '';
     const link = app.querySelector(`.nav a[href="#/akte/${a.id}/unterlagen"]`);
     if (link) { link.querySelectorAll('.zahl').forEach((z) => z.remove()); link.insertAdjacentHTML('beforeend', ulZahl(a)); }
-  }).catch(() => {});
+  }).catch(() => { neu.forEach((d) => { d.gesehen = false; }); });
 }
-function tabUnterlagen(a) {
-  const u = ulVon(a), offen = u.anforderungen.filter((x) => !x.gesperrt && !x.abgelaufen), alt = u.anforderungen.filter((x) => x.gesperrt || x.abgelaufen);
-  const mail = String(a.person.email || '').trim();
-  const anfordern = `<section class="karte"><h2>Unterlagen vom Mandanten anfordern<span class="hinweis">per Link – im installierten Programm</span></h2>
-    <p style="margin:0;color:var(--leise)">Im installierten Programm erzeugen Sie hier einen Link, über den der Mandant seine Unterlagen am Handy fotografiert und hochlädt. Dafür muss ein Rechner des Büros die Dateien annehmen. Im Portal läuft alles in Ihrem Browser, deshalb gibt es den Link hier nicht – Unterlagen lesen Sie oben selbst ein.</p></section>`;
-  const anfordernImProgramm = `<section class="karte"><h2>Unterlagen vom Mandanten anfordern</h2>
-    <div class="ul-wahl">${UL_PUNKTE.map((p) => `<button type="button" class="ul-chip${UL.gewaehlt.has(p) ? ' an' : ''}" data-act="ulWahl" data-punkt="${esc(p)}" aria-pressed="${UL.gewaehlt.has(p)}">${esc(p)}</button>`).join('')}</div>
-    <p class="ul-paket"><button type="button" class="knopf klein" data-act="ulPrivat">Alles für die Privatinsolvenz auswählen</button><span>Wählt die Unterlagen aus, die für eine Privatinsolvenz gebraucht werden, und bittet um PDF-Dateien.</span></p>
-    <label class="f ul-hinweis"><span>Weitere Unterlagen oder Hinweis für den Mandanten</span><input type="text" id="ulHinweis" maxlength="300" value="${esc(UL.hinweis)}" placeholder="z. B. bitte auch den letzten Rentenbescheid"></label>
-    <div class="ul-fuss"><button class="knopf haupt" data-act="ulNeu">Upload-Link erzeugen</button>
-      <span>Der Link gilt 14 Tage und nur für diese Akte. Der Mandant kann darüber ausschließlich hochladen, nichts einsehen.</span></div></section>`;
-  const lokal = S.status.online ? '' : `<div class="hinweisbox">Dieser Rechner ist von außen nicht erreichbar: Der Link funktioniert im Moment nur hier am Rechner. Damit Mandanten ihn von zu Hause öffnen können, braucht das Büro einen Online-Zugang.</div>`;
-  const links = offen.map((x) => `<div class="ul-link">
-      <div class="ul-kopf"><b>${x.punkte.map(esc).join(' · ') || esc(x.hinweis)}</b>
-        <span class="marke-brief ${x.anzahl ? 'antwort' : 'wartet'}">${x.anzahl ? (x.anzahl === 1 ? '1 Datei eingegangen' : x.anzahl + ' Dateien eingegangen') : 'wartet auf Upload'}</span></div>
-      ${x.punkte.length && x.hinweis ? `<div class="klein">${esc(x.hinweis)}</div>` : ''}
-      <div class="klein">erzeugt am ${ulTag(x.erstellt)} · gültig bis ${ulTag(x.bis)}</div>
-      <div class="ul-adresse"><input type="text" readonly value="${esc(ulLink(x.token))}" aria-label="Upload-Link" onfocus="this.select()">
-        <button class="knopf haupt" data-act="ulKopieren" data-token="${x.token}">Link kopieren</button></div>
+function ulGelesen(a, namen) {          // ausgelesen: in der Liste als „eingelesen“ zeigen
+  const l = ulVon(a).dateien.filter((d) => !d.buero && !d.gelesen && namen.includes(d.datei));
+  if (!l.length) return;
+  l.forEach((d) => { d.gelesen = d.gesehen = true; });
+  api('POST', `/api/unterlagen/${a.id}/gelesen`, { dateien: l.map((d) => d.datei) }).catch(() => {});
+}
+
+// ---- Karte „Mandant lädt selbst hoch“
+function ulLinkBlock(a, x) {
+  const mail = String(a.person.email || (a.firma || {}).email || '').trim(), text = ulText(a, x), beruehren = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+  const da = ulDokumente(a).filter((d) => d.key.startsWith(x.token + '|')).length || x.anzahl;
+  return `<div class="ul-link">
+      <div class="ul-kopf"><b>Link für den Mandanten</b>
+        <span class="marke-brief ${da ? 'antwort' : 'wartet'}">${da ? (da === 1 ? 'ein Dokument' : da + ' Dokumente') + ' eingegangen' : 'noch nichts hochgeladen'}</span></div>
+      <div class="klein">${x.punkte.length ? (x.punkte.length === 1 ? 'eine Unterlage angefordert' : x.punkte.length + ' Unterlagen angefordert') + ' · ' : ''}erstellt am ${ulTag(x.erstellt)} · gültig bis ${ulTag(x.bis)}</div>
+      <div class="ul-senden">
+        <a class="knopf haupt" target="_blank" rel="noopener" href="https://wa.me/${ulHandy(a)}?text=${encodeURIComponent(text)}">Per WhatsApp senden</a>
+        <a class="knopf haupt" href="mailto:${encodeURIComponent(mail)}?subject=${encodeURIComponent('Bitte Unterlagen hochladen')}&body=${encodeURIComponent(text.replace(/\n/g, '\r\n'))}">Per E-Mail senden</a>
+        ${beruehren && navigator.share ? `<button type="button" class="knopf" data-act="ulTeilen" data-token="${x.token}">Anders senden …</button>` : ''}
+        <button type="button" class="knopf" data-act="ulTextKopieren" data-token="${x.token}">Nachricht kopieren</button></div>
+      <div class="ul-adresse"><input type="text" readonly value="${esc(ulLink(x))}" aria-label="Link für den Mandanten" onfocus="this.select()">
+        <button type="button" class="knopf" data-act="ulKopieren" data-token="${x.token}">Link kopieren</button></div>
+      <details class="ul-punkte-da"><summary>Was angefordert ist</summary><ul>${x.punkte.map((p) => `<li>${esc(p)}</li>`).join('')}</ul>${x.hinweis ? `<p>${esc(x.hinweis)}</p>` : ''}</details>
       <div class="ul-knoepfe">
-        <a class="knopf klein" href="mailto:${encodeURIComponent(mail)}?subject=${encodeURIComponent('Bitte Unterlagen hochladen')}&body=${encodeURIComponent(ulText(a, x))}">Per E-Mail senden</a>
-        <a class="knopf klein" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(ulText(a, x))}">Per WhatsApp senden</a>
-        <button class="knopf klein" data-act="ulTextKopieren" data-token="${x.token}">Nachricht kopieren</button>
-        <a class="knopf klein" target="_blank" rel="noopener" href="/u/${x.token}">Upload-Seite ansehen</a>
-        <button class="knopf klein leer" data-act="ulSperren" data-token="${x.token}">Link sperren</button>
-      </div></div>`).join('');
-  const linkKarte = offen.length ? `<section class="karte"><h2>Offene Upload-Links<span class="hinweis">${offen.length === 1 ? 'ein Link' : offen.length + ' Links'} unterwegs</span></h2>${lokal}${links}
-    ${alt.length ? `<p class="klein ul-alt">${alt.length === 1 ? 'Ein früherer Link ist' : alt.length + ' frühere Links sind'} gesperrt oder abgelaufen.</p>` : ''}</section>` : '';
-  const zeilen = u.dateien.slice().reverse().map((d) => {
+        <a class="knopf klein" target="_blank" rel="noopener" href="${esc(ulLink(x))}">Seite des Mandanten ansehen</a>
+        <button type="button" class="knopf klein" data-act="ulVerlaengern" data-token="${x.token}">14 Tage verlängern</button>
+        <button type="button" class="knopf klein leer" data-act="ulSperren" data-token="${x.token}">Link sperren</button>
+      </div></div>`;
+}
+function ulNeuForm(a) {
+  const liste = ulListe(a), punkte = ulPunkte(a), chip = (p, an, art) => `<button type="button" class="ul-chip${an ? ' an' : ''}" data-act="ulWahl" data-art="${art}" data-punkt="${esc(p)}" aria-pressed="${an}">${esc(p)}</button>`;
+  return `<div class="ul-arten" role="group" aria-label="Welche Liste?">${Object.entries(UL_LISTEN).map(([k, [titel]]) => `<button type="button" class="${k === liste ? 'an' : ''}" data-act="ulListe" data-liste="${k}" aria-pressed="${k === liste}">${titel}</button>`).join('')}</div>
+    <details class="ul-auswahl" id="ulPunkte"${UL.punkteAuf ? ' open' : ''}><summary><b>${punkte.length ? (punkte.length === 1 ? 'Eine Unterlage' : punkte.length + ' Unterlagen') + ' ausgewählt' : 'Noch nichts ausgewählt'}</b><span>ansehen oder ändern</span><span class="pfeil" aria-hidden="true">›</span></summary>
+      <div class="ul-auswahl-innen"><div class="ul-wahl">${UL_LISTEN[liste][1].map((p) => chip(p, !UL.weg.has(p), 'liste')).join('')}${UL_WEITERE[liste].map((p) => chip(p, UL.dazu.has(p), 'weitere')).join('')}${UL.eigene.map((p) => chip(p, true, 'eigene')).join('')}</div>
+        <div class="ul-alle"><button type="button" class="knopf klein" data-act="ulAlle" data-an="1">Alle auswählen</button><button type="button" class="knopf klein" data-act="ulAlle">Alle abwählen</button></div>
+        <div class="ul-eigene"><input type="text" id="ulEigene" maxlength="120" placeholder="Weitere Unterlage eintragen" aria-label="Weitere Unterlage eintragen"><button type="button" class="knopf" data-act="ulDazu">Hinzufügen</button></div></div></details>
+    <label class="f ul-hinweis"><span>Hinweis für den Mandanten</span><textarea id="ulHinweis" rows="2" maxlength="400">${esc(ulHinweis(a))}</textarea></label>
+    <div class="ul-fuss"><button type="button" class="knopf haupt" data-act="ulNeu">Link erstellen</button>
+      <span>Der Link gilt 14 Tage und nur für diese Akte. Der Mandant kann darüber nur hochladen, er sieht nichts aus der Akte.</span></div>`;
+}
+function ulKarte(a) {
+  const u = ulVon(a), offen = u.anforderungen.filter((x) => !x.gesperrt && !x.abgelaufen), alt = u.anforderungen.filter((x) => x.gesperrt || x.abgelaufen);
+  const lokal = S.status.online ? '' : `<div class="hinweisbox">Dieser Rechner ist von außen nicht erreichbar: Der Link funktioniert im Moment nur hier am Rechner. Damit Mandanten ihn von zu Hause öffnen können, braucht das Büro einen Online-Zugang.</div>`;
+  const ohne = S.status.portal && !S.status.mandantenlink;
+  const neu = ohne ? '<p class="ki-text">Für den Link muss dieses Gerät mit der Online-Ablage verbunden sein. Bitte laden Sie die Seite neu und melden Sie sich an.</p>'
+    : u.unbekannt ? '<p class="ki-text">Für diese Akte gibt es schon einen Link. Er erscheint hier wieder, sobald die Verbindung da ist.</p>'
+    : (offen.length ? `<details class="ul-auswahl" id="ulNeuer"${UL.neuAuf ? ' open' : ''}><summary><b>Noch einen Link erstellen</b><span>mit einer anderen Liste</span><span class="pfeil" aria-hidden="true">›</span></summary><div class="ul-auswahl-innen">${ulNeuForm(a)}</div></details>` : ulNeuForm(a));
+  const frueher = alt.length ? `<details class="ul-auswahl" id="ulFrueher"${UL.altAuf ? ' open' : ''}><summary><b>${alt.length === 1 ? 'Ein früherer Link' : alt.length + ' frühere Links'}</b><span>gesperrt oder abgelaufen</span><span class="pfeil" aria-hidden="true">›</span></summary><div class="ul-auswahl-innen">
+      ${alt.slice().reverse().map((x) => `<div class="korb-zeile"><div><b>vom ${ulTag(x.erstellt)}</b><div class="klein">${x.gesperrt ? 'gesperrt' : 'abgelaufen am ' + ulTag(x.bis)} · ${x.anzahl === 1 ? 'eine Datei' : (x.anzahl || 'keine') + (x.anzahl ? ' Dateien' : ' Datei')} darüber hochgeladen</div></div>
+        <button type="button" class="knopf klein" data-act="ulVerlaengern" data-token="${x.token}">Wieder öffnen (14 Tage)</button>
+        <button type="button" class="knopf klein leer" data-act="ulGanzWeg" data-token="${x.token}">${x.anzahl ? 'Samt Dateien löschen' : 'Löschen'}</button></div>`).join('')}</div></details>` : '';
+  return `<details class="karte korb ul-zusatz" id="ulKarte"${UL.auf ? ' open' : ''}><summary><h2>Mandant lädt selbst hoch<span class="hinweis">Zusatz, per Link auf dem Handy</span></h2>
+      ${offen.length ? `<span class="marke-brief ${offen.some((x) => x.anzahl) ? 'antwort' : 'wartet'}">Link gilt bis ${ulTag(offen[offen.length - 1].bis)}</span>` : ''}<span class="pfeil" aria-hidden="true">›</span></summary>
+    <div class="korb-innen">${offen.length || u.unbekannt ? '' : '<p class="ki-text">Für Mandanten, die das selbst können: Sie schicken einen Link, der Mandant fotografiert seine Unterlagen mit dem Handy oder wählt PDF-Dateien aus, und alles erscheint hier in der Akte. Sonst lesen Sie die Unterlagen wie gewohnt oben selbst ein.</p>'}
+      ${lokal}${offen.slice().reverse().map((x) => ulLinkBlock(a, x)).join('')}${neu}${frueher}</div></details>`;          // der neueste Link zuerst
+}
+
+// ---- Was der Mandant hochgeladen hat, nach Listenpunkten geordnet
+const ulZiel = (a, x) => (x.dateien.length === 1 ? `/api/unterlagen/${a.id}/${encodeURIComponent(x.dateien[0].datei)}` : `/api/unterlagen/${a.id}/zusammen?dateien=${x.dateien.map((d) => encodeURIComponent(d.datei)).join(',')}`);
+function ulEingang(a) {
+  const docs = ulDokumente(a), u = ulVon(a), stoerung = (u.unbekannt || u.anforderungen.some((x) => x.fern)) && (S.unterlagen._fern || {}).fehler, liest = UL.liest && UL.liest.akte === a.id ? UL.liest.text : '';
+  const hinweis = stoerung ? `<div class="hinweisbox">Was der Mandant hochgeladen hat, lässt sich gerade nicht abrufen: ${esc(stoerung)}</div>` : '';
+  if (!docs.length) return hinweis;
+  const punkte = [...new Set(docs.map((x) => x.punkt))].map((p) => ({ p, l: docs.filter((x) => x.punkt === p) })).sort((x, y) => x.l[0].nr - y.l[0].nr);
+  const aus = liest || PRUEF.laeuft ? ' disabled' : '';
+  const bloecke = punkte.map(({ p, l }) => {
+    const art = l[0].art, brief = art === 'brief', offen = l.filter((x) => !x.gelesen && !x.kaputt);
+    const alle = brief && offen.length > 1 ? `<button type="button" class="knopf haupt" data-act="ulAlleBriefe" data-punkt="${esc(p)}"${aus}>Alle ${offen.length} ungelesenen einlesen</button>`
+      : (art === 'ausweis' ? `<button type="button" class="knopf${offen.length ? ' haupt' : ''}" data-act="ulAusweis" data-punkt="${esc(p)}"${aus}>Ausweis auslesen</button>` : '');
+    const zeilen = l.map((x) => {
+      const n = x.dateien.length, seiten = x.pdf ? '' : (n === 1 ? 'ein Foto' : n + ' Fotos') + ' · ';
+      const lesen = x.kaputt || art === 'ausweis' ? '' : (art ? `<button type="button" class="knopf klein${x.gelesen ? '' : ' wichtig'}" data-act="ulDokLesen" data-key="${esc(x.key)}"${aus}>${x.gelesen ? 'Noch einmal auslesen' : (brief ? 'Brief einlesen' : 'Auslesen')}</button>`
+        : `<select class="ul-als" data-ul-als="${esc(x.key)}" aria-label="${esc(x.titel)} auslesen als"${aus}><option value="">Auslesen als …</option>${[['brief', 'Brief eines Gläubigers'], ['ausweis', 'Ausweis'], ...DOK_ARTEN.filter(([k]) => !(istKapital(a) && k === 'mietvertrag'))].map(([k, t]) => `<option value="${k}">${esc(t)}</option>`).join('')}</select>`);
+      return `<div class="ul-dok"><span class="ul-art ${x.pdf ? 'pdf' : 'bild'}">${x.pdf ? 'PDF' : 'Foto'}</span>
+        <div class="ul-dok-text"><b>${esc(x.titel)}</b>${x.neu ? ' <span class="marke-brief faellig">neu</span>' : ''}${x.gelesen ? ' <span class="marke-brief antwort">eingelesen</span>' : ''}
+          <div class="klein">${seiten}${ulZeit(x.zeit)} · ${ulGroesse(x.groesse)}${x.gemischt && brief && !x.gelesen ? ' · wird beim Einlesen in einzelne Briefe aufgeteilt' : ''}</div>
+          ${n > 20 ? `<div class="klein ul-seiten">einzeln öffnen: ${x.dateien.map((d, i) => `<a href="/api/unterlagen/${a.id}/${encodeURIComponent(d.datei)}" target="_blank" rel="noopener">${i + 1}</a>`).join(' ')}</div>` : ''}</div>
+        <div class="ul-dok-tun">${x.kaputt ? '' : `<a class="knopf klein" href="${ulZiel(a, x)}" target="_blank" rel="noopener">Öffnen</a>`}${lesen}
+          <button type="button" class="knopf klein leer" data-act="ulDokWeg" data-key="${esc(x.key)}">Löschen</button></div></div>`;
+    }).join('');
+    return `<section class="ul-punkt"><div class="ul-punkt-kopf"><h3>${esc(p)}<span class="hinweis">${brief ? (l.length === 1 ? 'ein Brief' : l.length + ' Briefe') : (l.length === 1 ? 'ein Dokument' : l.length + ' Dokumente')}</span></h3>${alle}</div>${zeilen}${art === 'ausweis' ? ausweisVorschlag(a) : ''}</section>`;
+  }).join('');
+  // Ein Ausweis unter „Andere Unterlagen“: Das Ergebnis braucht trotzdem seinen Platz
+  const ausweis = punkte.some(({ l }) => l[0].art === 'ausweis') ? '' : ausweisVorschlag(a);
+  return `<section class="karte ul-eingang" id="ulEingang"><h2>Vom Mandanten hochgeladen<span class="hinweis">${docs.length === 1 ? 'ein Dokument' : docs.length + ' Dokumente'}</span></h2>${hinweis}
+    <p class="dok-liest" id="ulLiest" role="status"${liest ? '' : ' hidden'}>${esc(liest)}</p>${bloecke}${ausweis}</section>`;
+}
+function ulLiest(a, text) {          // Anzeige, was gerade gelesen wird
+  const vorher = UL.liest;
+  UL.liest = text ? { akte: a.id, text } : null;
+  const el = document.getElementById('ulLiest');
+  if (vorher && text && el) { el.textContent = text; return; }
+  if ((aktuelleAkte() || {}).id === a.id && location.hash.split('/')[3] === 'unterlagen') ulZeichnen();
+}
+function ulZeichnen() {          // neu zeichnen, ohne jemandem die Eingabe zu unterbrechen
+  const f = document.activeElement;
+  if (f && /^(INPUT|TEXTAREA)$/.test(f.tagName) && f.type !== 'file' && app.contains(f)) f.addEventListener('blur', () => setTimeout(zeichne, 150), { once: true });
+  else zeichne();
+}
+async function ulBriefeLesen(a, docs) {
+  if (PRUEF.laeuft) return toast('Es werden gerade Schreiben gelesen – bitte einen Moment warten.');
+  PRUEF.laeuft = true;
+  const akte = () => S.akten.find((x) => x.id === a.id) || a;          // waehrenddessen neu geladen (anderes Geraet): in den aktuellen Stand eintragen
+  const erste = a.eingang.length, n = docs.length, fehler = [];
+  let gut = 0;
+  try {
+    await jetztSpeichern();
+    for (let k = 0; k < n; k++) {
+      const x = docs[k], namen = x.dateien.map((d) => d.datei);
+      ulLiest(a, `${n === 1 ? 'Der Brief wird' : `Brief ${k + 1} von ${n} wird`} gelesen …${S.ki.lesenAktiv ? ' Die KI liest mit, das dauert etwas länger.' : ''}${n > 1 ? ' Sie können inzwischen weiterarbeiten.' : ''}`);
+      try {
+        for (let i = 0; i < namen.length; i += 60) {          // mehr als 60 Seiten liest das Programm nicht auf einmal
+          const erg = await (await api('POST', '/api/erkennung', { akte: a.id, ausAkte: namen.slice(i, i + 60), gemischt: x.gemischt, name: x.pdf ? x.titel : `${x.titel} vom Mandanten` })).json();
+          const teile = erg.teile || [erg];
+          if (ungespeichert && ungespeichert !== akte()) await jetztSpeichern();          // inzwischen wird an einer anderen Akte gearbeitet
+          teile.forEach((teil) => { delete teil.text; akte().eingang.push(teil); });
+          gut += teile.length;
+          speichereAkte(akte());
+        }
+        ulGelesen(a, namen);
+      } catch (err) { fehler.push(`${x.titel}: ${err.message}`); }
+    }
+  } finally { PRUEF.laeuft = false; ulLiest(a, ''); }
+  if (fehler.length) toast(fehler.slice(0, 3).join(' · '), true);
+  if (!gut) return;
+  if ((aktuelleAkte() || {}).id === a.id) { PRUEF.i = erste; PRUEF.seite = 1; if (location.hash.includes('/glaeubiger')) ulZeichnen(); }
+  const zu = gefuehrt(akte()) && tabMarke(schritteVon(akte()), 'glaeubiger') === 'zu', wie = `${gut} Schreiben gelesen`;
+  if (zu) toast(`${wie}. ${gut === 1 ? 'Es liegt' : 'Sie liegen'} beim Schritt „Gläubiger“ zum Prüfen bereit.`);
+  else toast(`${wie} – bitte bei „Gläubiger“ prüfen und übernehmen.`, false, { text: 'Prüfen', aktion: () => { location.hash = `#/akte/${a.id}/glaeubiger`; } });
+}
+async function ulAusweisLesen(a, dateien) {
+  if (AUSWEIS.laeuft) return toast('Der Ausweis wird gerade gelesen – bitte einen Moment warten.');
+  AUSWEIS.laeuft = true;
+  const namen = dateien.slice(-4).map((d) => d.datei);
+  ulLiest(a, 'Der Ausweis wird gelesen …');
+  let erg = null;
+  try {
+    erg = await (await api('POST', '/api/ausweis', { akte: a.id, ausAkte: namen })).json();
+    Object.assign(AUSWEIS, { akte: a.id, erg, pakete: [] });
+    const jetzt = S.akten.find((x) => x.id === a.id) || a;
+    AUSWEIS.wahl = new Set(AW_FELDER.filter(([k, , pfad]) => erg.felder[k] && String(hole(jetzt, pfad) || '') !== String(erg.felder[k])).map(([k]) => k));
+    ulGelesen(a, namen);
+  } finally { AUSWEIS.laeuft = false; ulLiest(a, ''); }
+  toast(`${AW_FELDER.filter(([k]) => erg.felder[k]).length} Angaben im Ausweis erkannt – bitte prüfen und übernehmen.`);
+  ulHin('ausweisErgebnis', 'nearest');
+}
+const ulHin = (id, wo) => { const el = document.getElementById(id); if (el) el.scrollIntoView({ behavior: 'smooth', block: wo || 'start' }); };
+
+function tabUnterlagen(a) {
+  ulFuer(a);
+  const u = ulVon(a), eigene = u.dateien.filter((d) => !d.gruppe);
+  const zeilen = eigene.slice().reverse().map((d) => {
     const anf = u.anforderungen.find((x) => x.token === d.token), bildDatei = /\.(png|jpe?g|webp)$/i.test(d.datei), ziel = `/api/unterlagen/${a.id}/${encodeURIComponent(d.datei)}`;
     // nur anbieten, wenn Schreiben von Glaeubigern angefordert waren (oder nichts Bestimmtes): ein Kontoauszug ergibt keinen Glaeubiger
     const glMoeglich = !d.buero && (!anf || !anf.punkte.length || anf.punkte.some((p) => /gl[äa]ubiger/i.test(p)));
     const herkunft = d.buero ? `im Büro eingelesen${d.seiten ? ' · ' + dokSeitenText(d.seiten) : ''}` : (anf && anf.punkte.length ? esc(anf.punkte.join(' · ')) : 'vom Mandanten hochgeladen');
     return `<tr>
       <td><a class="ul-datei" href="${ziel}" target="_blank" rel="noopener"><span class="ul-art ${bildDatei ? 'bild' : 'pdf'}">${bildDatei ? 'Foto' : 'PDF'}</span><b>${esc(d.name)}</b></a>
-        ${!d.gesehen || d.gesehenJetzt ? '<span class="marke-brief faellig">neu</span>' : ''}
+        ${!d.gesehen || UL.frisch.has(d.datei) ? '<span class="marke-brief faellig">neu</span>' : ''}
         <div class="klein">${herkunft}</div></td>
       <td class="klein">${ulZeit(d.zeit)}</td><td class="r klein">${ulGroesse(d.groesse)}</td>
       <td class="brief-knoepfe"><a class="knopf klein" href="${ziel}" target="_blank" rel="noopener">Öffnen</a>
         ${glMoeglich ? `<button class="knopf klein" data-act="ulLesen" data-datei="${esc(d.datei)}" data-name="${esc(d.name)}" title="Als Gläubigerschreiben lesen und einen Gläubiger vorschlagen">Als Gläubigerschreiben lesen</button>` : ''}
         <button class="knopf klein leer" data-act="ulWeg" data-datei="${esc(d.datei)}" data-name="${esc(d.name)}">Löschen</button></td></tr>`;
   }).join('');
-  const eingang = u.dateien.length
-    ? `<section class="karte tabelle"><h2 style="padding:16px 18px 0">Unterlagen in der Akte<span class="hinweis">${u.dateien.length === 1 ? 'eine Datei' : u.dateien.length + ' Dateien'}</span></h2>
+  const eingang = eigene.length
+    ? `<section class="karte tabelle"><h2 style="padding:16px 18px 0">Unterlagen in der Akte<span class="hinweis">${eigene.length === 1 ? 'eine Datei' : eigene.length + ' Dateien'}</span></h2>
         <div class="tabelle-rahmen"><table class="liste briefliste ul-tab"><thead><tr><th>Datei</th><th>Eingegangen</th><th class="r">Größe</th><th></th></tr></thead><tbody>${zeilen}</tbody></table></div></section>`
-    : `<div class="karte leer-hinweis"><b>Noch keine Unterlagen in der Akte</b>Was hier eingelesen wird, erscheint an dieser Stelle.</div>`;
-  return dokKarte(a) + anfordern + linkKarte + eingang;
+    : (u.dateien.length || u.unbekannt ? '' : `<div class="karte leer-hinweis"><b>Noch keine Unterlagen in der Akte</b>Was hier eingelesen wird oder der Mandant über einen Link hochlädt, erscheint an dieser Stelle – die Seite aktualisiert sich von selbst.</div>`);
+  return dokKarte(a) + ulEingang(a) + ulKarte(a) + eingang;
 }
 async function ulKopiere(text, meldung) {
   try { await navigator.clipboard.writeText(text); toast(meldung); } catch (_) { prompt('Bitte von Hand kopieren:', text); }
 }
+
+// ---- Einstellungen: Texte und Speicher (zugeklappt)
+function uploadKarte() {
+  const t = uploadTexte(), st = uploadStandard(), f = S.unterlagen._fern, anders = Object.keys(st).some((k) => t[k] !== st[k]);
+  return `<details class="karte korb" id="uploadKarte"${UL.einstAuf ? ' open' : ''}><summary><h2>Link für Mandanten<span class="hinweis">${anders ? 'Texte angepasst' : 'Nachricht, Datenschutzhinweis und Speicher'}</span></h2><span class="pfeil" aria-hidden="true">›</span></summary>
+    <div class="korb-innen"><p class="ki-text">Zusatz für Mandanten, die ihre Unterlagen selbst hochladen. Den Link erstellen Sie in der Akte auf der Seite „Unterlagen“. Änderungen hier gelten für Links, die Sie danach erstellen.</p>
+      <div class="hinweisbox">Der Datenschutzhinweis steht auf der Seite, die der Mandant sieht. Er ist ein Entwurf: Bitte lassen Sie ihn vom Rechtsanwalt prüfen, bevor der erste Mandant einen Link bekommt.</div>
+      <div class="raster">${feld('Nachricht an den Mandanten', 'upload.nachricht', { typ: 'area', b: 12, zeilen: 13 })}${feld('Datenschutzhinweis auf der Upload-Seite', 'upload.datenschutz', { typ: 'area', b: 12, zeilen: 16 })}
+        <div class="f b12 brief-platzhalter"><span>Platzhalter – werden von selbst ersetzt</span><div>${UPLOAD_PLATZHALTER.map((p) => `<code>{${esc(p)}}</code>`).join(' ')}</div></div></div>
+      <p style="margin:12px 0 0"><button type="button" class="knopf klein" data-act="uploadMuster">Mustertexte wiederherstellen</button></p>
+      ${f && f.grenze ? `<div class="ul-speicher"><b>Speicher für hochgeladene Unterlagen</b><span class="balken"><i style="width:${Math.min(100, Math.max(f.belegt ? 1 : 0, 100 * f.belegt / f.grenze)).toFixed(1)}%"></i></span><span class="klein">${f.belegt ? ulGroesse(f.belegt) : 'noch nichts'} von ${ulGroesse(f.grenze)} belegt. Diese Dateien liegen verschlüsselt online und sind nicht in der Datensicherung enthalten.</span></div>` : ''}
+      ${f && f.korb ? `<div class="korb-zeile"><div><b>Uploads zu gelöschten Akten</b><div class="klein">${f.korb === 1 ? 'ein Link' : f.korb + ' Links'}${f.korbGroesse ? ', ' + ulGroesse(f.korbGroesse) : ', keine Dateien'}</div></div><button type="button" class="knopf" data-act="uploadAufraeumen">Endgültig löschen</button></div>` : ''}
+    </div></details>`;
+}
+
 Object.assign(aktionen, {
-  ulWahl(b) {
-    const p = b.dataset.punkt;
-    if (UL.gewaehlt.has(p)) UL.gewaehlt.delete(p); else UL.gewaehlt.add(p);
-    b.classList.toggle('an', UL.gewaehlt.has(p));
-    b.setAttribute('aria-pressed', UL.gewaehlt.has(p));
+  ulZeigen(b, e) {          // Knopf oben in der Akte: führt zur Karte auf der Seite „Unterlagen“
+    const a = aktuelleAkte(), ziel = `#/akte/${a.id}/unterlagen`;
+    if (e) e.preventDefault();
+    ulFuer(a).auf = true;
+    if (location.hash === ziel) zeichne(); else location.hash = ziel;
+    setTimeout(() => ulHin('ulKarte'), 120);
   },
-  ulPrivat() {
-    UL.gewaehlt = new Set(UL_PRIVAT);
-    if (!UL.hinweis.trim()) UL.hinweis = UL_PRIVAT_HINWEIS;
+  ulListe(b) { UL.liste = b.dataset.liste; UL.weg.clear(); UL.dazu.clear(); zeichne(); },
+  ulWahl(b) {
+    const p = b.dataset.punkt, art = b.dataset.art, menge = art === 'liste' ? UL.weg : UL.dazu;
+    if (art === 'eigene') UL.eigene = UL.eigene.filter((x) => x !== p);
+    else if (menge.has(p)) menge.delete(p); else menge.add(p);
     zeichne();
   },
-  async ulNeu(b) {
-    const a = aktuelleAkte();
-    UL.hinweis = document.getElementById('ulHinweis').value.trim();
-    b.disabled = true;
-    try {
-      const anf = await (await api('POST', '/api/unterlagen', { akte: a.id, punkte: UL_PUNKTE.filter((p) => UL.gewaehlt.has(p)), hinweis: UL.hinweis })).json();
-      UL.hinweis = '';
-      await ulHolen(true);
-      zeichne();
-      ulKopiere(ulLink(anf.token), 'Der Upload-Link ist erzeugt und liegt in der Zwischenablage.');
-    } finally { b.disabled = false; }
+  ulAlle(b) {
+    UL.weg = new Set(b.dataset.an ? [] : UL_LISTEN[ulListe(aktuelleAkte())][1]);
+    if (!b.dataset.an) { UL.dazu.clear(); UL.eigene = []; }
+    zeichne();
   },
-  ulKopieren(b) { return ulKopiere(ulLink(b.dataset.token), 'Link kopiert.'); },
-  ulTextKopieren(b) {
-    const a = aktuelleAkte(), anf = ulVon(a).anforderungen.find((x) => x.token === b.dataset.token);
-    return ulKopiere(ulText(a, anf), 'Nachricht mit Link kopiert.');
+  ulDazu() {
+    const el = document.getElementById('ulEigene'), p = el.value.replace(/\s+/g, ' ').trim(), a = aktuelleAkte();
+    if (!p) return el.focus();
+    if (ulPunkte(a).length >= UL_MAX) return toast(`Mehr als ${UL_MAX} Unterlagen sind je Link nicht möglich.`, true);
+    if (!ulPunkte(a).includes(p)) UL.eigene.push(p);
+    zeichne();
+    document.getElementById('ulEigene').focus();
+  },
+  async ulNeu(b) {
+    const a = aktuelleAkte(), punkte = ulPunkte(a), hinweis = ulHinweis(a).trim(), text = b.textContent;
+    if (!punkte.length) return toast('Bitte mindestens eine Unterlage auswählen.', true);
+    b.disabled = true; b.textContent = 'Link wird erstellt …';
+    try {
+      await jetztSpeichern();
+      await api('POST', '/api/unterlagen', { akte: a.id, punkte, hinweis, seite: await ulSeite(a) });
+      Object.assign(ulFuer(a), { auf: true, neuAuf: false, punkteAuf: false, liste: '', weg: new Set(), dazu: new Set(), eigene: [], hinweis: null });
+      UL.stand = '';
+      await ulHolen(true);
+      toast('Der Link ist fertig. Jetzt an den Mandanten senden.');
+      ulHin('ulKarte');
+    } finally { b.disabled = false; b.textContent = text; }
+  },
+  ulKopieren(b) { const a = aktuelleAkte(); return ulKopiere(ulLink(ulVon(a).anforderungen.find((x) => x.token === b.dataset.token)), 'Link kopiert.'); },
+  ulTextKopieren(b) { const a = aktuelleAkte(); return ulKopiere(ulText(a, ulVon(a).anforderungen.find((x) => x.token === b.dataset.token)), 'Nachricht mit Link kopiert.'); },
+  async ulTeilen(b) {
+    const a = aktuelleAkte();
+    try { await navigator.share({ text: ulText(a, ulVon(a).anforderungen.find((x) => x.token === b.dataset.token)) }); } catch (_) { /* abgebrochen */ }
+  },
+  async ulVerlaengern(b) {
+    b.disabled = true;
+    try { await api('POST', `/api/unterlagen/link/${b.dataset.token}/verlaengern`, {}); } finally { b.disabled = false; }
+    await ulHolen(true); zeichne();
+    toast('Der Link gilt jetzt wieder 14 Tage. Der Mandant kann denselben Link weiter benutzen.');
   },
   async ulSperren(b) {
-    if (!confirm('Diesen Upload-Link sperren?\n\nDer Mandant kann darüber dann nichts mehr hochladen. Bereits eingegangene Dateien bleiben in der Akte.')) return;
+    if (!confirm('Diesen Link sperren?\n\nDer Mandant kann darüber dann nichts mehr hochladen. Was schon da ist, bleibt in der Akte.')) return;
     await api('DELETE', '/api/unterlagen/link/' + b.dataset.token);
     await ulHolen(true); zeichne();
     toast('Der Link ist gesperrt.');
+  },
+  async ulGanzWeg(b) {
+    const x = ulVon(aktuelleAkte()).anforderungen.find((y) => y.token === b.dataset.token);
+    if (!confirm(x.anzahl ? `Diesen Link und ${x.anzahl === 1 ? 'die Datei, die' : `die ${x.anzahl} Dateien, die`} der Mandant darüber hochgeladen hat, endgültig löschen?\n\nDas lässt sich nicht rückgängig machen. Was Sie daraus schon in die Akte übernommen haben, bleibt.` : 'Diesen Link endgültig löschen?')) return;
+    b.disabled = true;
+    try { await api('DELETE', `/api/unterlagen/link/${b.dataset.token}/ganz`); } finally { b.disabled = false; }
+    await ulHolen(true); zeichne();
+    toast('Gelöscht.');
   },
   async ulWeg(b) {
     const a = aktuelleAkte();
     if (!confirm(`„${b.dataset.name}“ endgültig löschen?`)) return;
     await api('DELETE', `/api/unterlagen/${a.id}/${encodeURIComponent(b.dataset.datei)}`);
+    await ulHolen(true); zeichne();
+  },
+  async ulDokWeg(b) {
+    const a = aktuelleAkte(), x = ulDokumente(a).find((y) => y.key === b.dataset.key);
+    if (!x || !confirm(`„${x.titel}“${x.dateien.length > 1 ? ` mit ${x.dateien.length} Seiten` : ''} endgültig löschen?\n\nDas lässt sich nicht rückgängig machen.`)) return;
+    b.disabled = true;
+    try { await api('POST', `/api/unterlagen/${a.id}/weg`, { dateien: x.dateien.map((d) => d.datei) }); } finally { b.disabled = false; }
     await ulHolen(true); zeichne();
   },
   async ulLesen(b) {
@@ -4509,8 +4814,44 @@ Object.assign(aktionen, {
       await leseEin([new File([await r.blob()], b.dataset.name)]);
     } finally { b.disabled = false; }
   },
+  ulAlleBriefe(b) { const a = aktuelleAkte(); return ulBriefeLesen(a, ulDokumente(a).filter((x) => x.punkt === b.dataset.punkt && !x.gelesen && !x.kaputt)); },
+  ulAusweis(b) { const a = aktuelleAkte(); return ulAusweisLesen(a, ulDokumente(a).filter((x) => x.punkt === b.dataset.punkt && !x.kaputt).flatMap((x) => x.dateien)); },
+  async ulDokLesen(b) {
+    const a = aktuelleAkte(), x = ulDokumente(a).find((y) => y.key === b.dataset.key), art = b.dataset.art || (x || {}).art;
+    if (!x || !art) return;
+    if (art === 'brief') return ulBriefeLesen(a, [x]);
+    if (art === 'ausweis') return ulAusweisLesen(a, x.dateien);
+    if (DOK.laeuft) return toast('Die Unterlage wird gerade gelesen – bitte einen Moment warten.');
+    if (DOK.akte === a.id && DOK.seiten.length && !confirm('Die schon aufgenommenen Seiten verwerfen und diese Unterlage auslesen?')) return;
+    const fertig = dokLiesAusAkte(a, art, { dateien: x.dateien.slice(0, DOK_MAX).map((d) => d.datei), name: x.pdf ? x.titel : `${dokArt(art)[1]} vom Mandanten`, suchen: false }, false);
+    ulHin('dokSammeln', 'center');          // oben auf der Seite steht, dass gelesen wird, und danach das Ergebnis
+    await fertig;
+    if (!DOK.erg || DOK.akte !== a.id) return;
+    if (document.getElementById('dokErgebnis')) ulHin('dokErgebnis', 'nearest');
+    else toast(`${DOK.erg.titel} ausgelesen. Die Angaben stehen auf der Seite „Unterlagen“ zum Übernehmen bereit.`, false, { text: 'Ansehen', aktion: () => { location.hash = `#/akte/${a.id}/unterlagen`; } });
+  },
+  uploadMuster() {
+    if (!confirm('Nachricht und Datenschutzhinweis auf den Mustertext zurücksetzen?')) return;
+    S.einst.upload = uploadStandard();
+    K.speichern(); zeichne();
+  },
+  async uploadAufraeumen(b) {
+    if (!confirm('Alles endgültig löschen, was Mandanten zu inzwischen gelöschten Akten hochgeladen haben?\n\nDas lässt sich nicht rückgängig machen. Wird eine dieser Akten später wiederhergestellt, fehlen diese Dateien.')) return;
+    b.disabled = true;
+    try { await api('POST', '/api/unterlagen/fern/aufraeumen', {}); } finally { b.disabled = false; }
+    await ulHolen(true); zeichne();
+    toast('Die Uploads zu gelöschten Akten sind entfernt.');
+  },
 });
 app.addEventListener('input', (e) => { if (e.target.id === 'ulHinweis') UL.hinweis = e.target.value; });
+app.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.id === 'ulEigene') { e.preventDefault(); aktionen.ulDazu(); } });
+app.addEventListener('change', (e) => {
+  const t = e.target;
+  if (!t.dataset.ulAls || !t.value) return;
+  const art = t.value;
+  t.value = '';
+  Promise.resolve(aktionen.ulDokLesen({ dataset: { key: t.dataset.ulAls, art } })).catch((err) => toast(err.message, true));
+});
 setInterval(() => { if (!document.hidden && S.akten.length) ulHolen(); }, 6000);
 
 // ---------------------------------------------------------------- Vorfuehrung (vorfuehrung.bat): nur erfundene Beispielakten
@@ -4629,30 +4970,33 @@ const AW_TAGE = ['geburtsdatum', 'gueltigBis', 'ausgestellt'];
 const awZeige = (k, v) => (AW_TAGE.includes(k) ? Z.datum(v) : v);
 function ausweisLeeren() { Object.assign(AUSWEIS, { akte: null, erg: null, pakete: [] }); AUSWEIS.wahl.clear(); }
 
+// Erkannte Angaben zum Übernehmen: auf „Person & Gericht“ und bei den Unterlagen, die der Mandant hochgeladen hat
+function ausweisVorschlag(a) {
+  const erg = AUSWEIS.akte === a.id ? AUSWEIS.erg : null;
+  if (!erg) return '';
+  const zeilen = AW_FELDER.filter(([k]) => erg.felder[k]).map(([k, label, pfad]) => {
+    const neu = erg.felder[k], alt = hole(a, pfad) || '';
+    const gleich = String(alt) === String(neu);
+    return `<tr class="${gleich ? 'gleich' : ''}">
+      <td class="aw-wahl"><input type="checkbox" data-aw="${k}" ${AUSWEIS.wahl.has(k) ? 'checked' : ''} ${gleich ? 'disabled' : ''} aria-label="${esc(label)} übernehmen"></td>
+      <th scope="row">${esc(label)}</th>
+      <td><b>${esc(awZeige(k, neu))}</b>${erg.geprueft.includes(k) ? ' <span class="aw-ok" title="Stimmt mit der maschinenlesbaren Zeile des Ausweises überein (Prüfziffer)">geprüft</span>' : ''}</td>
+      <td class="aw-alt">${gleich ? 'steht schon so in der Akte' : (alt ? 'bisher: ' + esc(awZeige(k, alt)) : 'bisher leer')}</td></tr>`;
+  }).join('');
+  const seiten = erg.seiten.vorn && erg.seiten.hinten ? 'Vorder- und Rückseite gelesen' : (erg.seiten.vorn ? 'nur die Vorderseite gelesen' : 'nur die Rückseite gelesen');
+  return `<div class="aw-ergebnis" id="ausweisErgebnis">
+    <h3>Im Ausweis erkannt<span class="hinweis">${seiten}</span></h3>
+    ${erg.hinweise.map((h) => `<div class="hinweisbox">${esc(h)}</div>`).join('')}
+    <table class="liste aw-tab"><thead><tr><th></th><th>Angabe</th><th>Im Ausweis</th><th>In der Akte</th></tr></thead><tbody>${zeilen}</tbody></table>
+    <p class="aw-knoepfe"><button type="button" class="knopf haupt" data-act="ausweisNimm">Ausgewählte Angaben übernehmen</button>
+      <button type="button" class="knopf" data-act="ausweisWeg">Verwerfen</button>
+      <span class="klein">Bitte die Angaben mit dem Ausweis vergleichen – übernommen wird nur, was angehakt ist.</span></p></div>`;
+}
+
 function ausweisKarte(a) {
   const aw = a.person.ausweis || {};
   const erg = AUSWEIS.akte === a.id ? AUSWEIS.erg : null;
   const mitKamera = S.status.online || (window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
-  let vorschlag = '';
-  if (erg) {
-    const zeilen = AW_FELDER.filter(([k]) => erg.felder[k]).map(([k, label, pfad]) => {
-      const neu = erg.felder[k], alt = hole(a, pfad) || '';
-      const gleich = String(alt) === String(neu);
-      return `<tr class="${gleich ? 'gleich' : ''}">
-        <td class="aw-wahl"><input type="checkbox" data-aw="${k}" ${AUSWEIS.wahl.has(k) ? 'checked' : ''} ${gleich ? 'disabled' : ''} aria-label="${esc(label)} übernehmen"></td>
-        <th scope="row">${esc(label)}</th>
-        <td><b>${esc(awZeige(k, neu))}</b>${erg.geprueft.includes(k) ? ' <span class="aw-ok" title="Stimmt mit der maschinenlesbaren Zeile des Ausweises überein (Prüfziffer)">geprüft</span>' : ''}</td>
-        <td class="aw-alt">${gleich ? 'steht schon so in der Akte' : (alt ? 'bisher: ' + esc(awZeige(k, alt)) : 'bisher leer')}</td></tr>`;
-    }).join('');
-    const seiten = erg.seiten.vorn && erg.seiten.hinten ? 'Vorder- und Rückseite gelesen' : (erg.seiten.vorn ? 'nur die Vorderseite gelesen' : 'nur die Rückseite gelesen');
-    vorschlag = `<div class="aw-ergebnis" id="ausweisErgebnis">
-      <h3>Im Ausweis erkannt<span class="hinweis">${seiten}</span></h3>
-      ${erg.hinweise.map((h) => `<div class="hinweisbox">${esc(h)}</div>`).join('')}
-      <table class="liste aw-tab"><thead><tr><th></th><th>Angabe</th><th>Im Ausweis</th><th>In der Akte</th></tr></thead><tbody>${zeilen}</tbody></table>
-      <p class="aw-knoepfe"><button type="button" class="knopf haupt" data-act="ausweisNimm">Ausgewählte Angaben übernehmen</button>
-        <button type="button" class="knopf" data-act="ausweisWeg">Verwerfen</button>
-        <span class="klein">Bitte die Angaben mit dem Ausweis vergleichen – übernommen wird nur, was angehakt ist.</span></p></div>`;
-  }
   const gespeichert = ['art', 'nummer', 'gueltigBis', 'ausgestellt', 'behoerde', 'staat'].some((k) => aw[k]);
   const abgelaufen = aw.gueltigBis && aw.gueltigBis < heute();
   const daten = gespeichert ? `<div class="aw-daten"><h3>Ausweisdaten in der Akte${aw.gelesen ? `<span class="hinweis">eingelesen am ${esc(Z.datum(aw.gelesen))}</span>` : ''}</h3>
@@ -4671,7 +5015,7 @@ function ausweisKarte(a) {
     </div>
     ${(S.status.ausweis || []).length ? `<p class="beispiel-schreiben"><b>Kein Ausweis zur Hand?</b>
       <button type="button" class="knopf klein" data-act="beispielAusweis">Erfundenen Musterausweis einlesen</button></p>` : ''}
-    ${vorschlag}${daten}
+    ${ausweisVorschlag(a)}${daten}
     <p class="pruef-fuss">${S.status.test ? 'Das Foto wird in diesem Browser auf Ihrem eigenen Gerät gelesen und nicht gespeichert.'
     : S.status.online ? 'Das Foto wird nur gelesen und nicht gespeichert. In dieser Online-Vorführung geschieht das auf dem Vorführrechner, im eigenen Büro auf dem eigenen Rechner.'
     : 'Das Foto wird auf diesem Rechner gelesen und nicht gespeichert, nichts wird ins Internet übertragen.'} Ein Ausweis darf nur mit Einwilligung des Inhabers abgelichtet werden.</p></section>`;
@@ -4825,7 +5169,8 @@ function dokUnten(a) {
         <td><b>${esc(dokWert(f, f.wert))}</b>${f.geprueft ? ' <span class="aw-ok" title="' + esc(f.pruef || 'Kaltmiete, Nebenkosten und Heizkosten ergeben zusammen die Gesamtmiete') + '">geprüft</span>' : ''}</td>
         <td class="aw-alt">${esc(st.text)}${f.dazu && !st.gleich ? '<br>' + esc(f.dazu) : ''}</td></tr>`;
     }).join('');
-    const ziel = `/api/unterlagen/${a.id}/${encodeURIComponent(erg.datei)}`;
+    const mehrere = (erg.ausAkte || []).length > 1;          // einzelne Fotos eines Dokuments: zusammen ansehen
+    const ziel = `/api/unterlagen/${a.id}/${mehrere ? 'zusammen?dateien=' + erg.ausAkte.map(encodeURIComponent).join(',') : encodeURIComponent(erg.datei)}`;
     unten = `<div class="aw-ergebnis" id="dokErgebnis">
       <h3>${esc(erg.titel)}${erg.felder.length ? ' – erkannte Angaben' : ''}<span class="hinweis">${dokSeitenText(erg.seiten)} gelesen</span></h3>
       <p class="dok-abgelegt"><span class="ul-art pdf">PDF</span> Die Unterlage liegt bei der Akte: <a href="${ziel}" target="_blank" rel="noopener"><b>${esc(erg.name)}</b></a> (${dokSeitenText(erg.seiten)})</p>
@@ -4904,7 +5249,9 @@ function dokInAkte(a, art) {
   if (!w || !alle.length) return null;
   const buero = neueste(alle.filter((d) => d.art === art));
   if (buero) return { dateien: [buero.datei], name: buero.name, suchen: false };
-  const vomMandanten = alle.filter((d) => !d.buero);
+  const hochgeladen = neueste(ulDokumente(a).filter((x) => x.art === art && !x.kaputt));          // über den Link unter genau diesem Punkt
+  if (hochgeladen) return { dateien: hochgeladen.dateien.slice(0, DOK_MAX).map((d) => d.datei), name: hochgeladen.pdf ? hochgeladen.titel : `${dokArt(art)[1]} vom Mandanten`, suchen: false };
+  const vomMandanten = alle.filter((d) => !d.buero && !(d.punkt >= 0) && !d.kaputt);
   const foto = (d) => !/\.pdf$/i.test(d.datei);
   const benannt = vomMandanten.filter((d) => w.name.test(d.name) && !w.nicht.test(d.name));
   if (benannt.length) {
@@ -4912,7 +5259,7 @@ function dokInAkte(a, art) {
     return { dateien: seiten.map((d) => d.datei), name: letzte.name, suchen: false };
   }
   for (const anf of (u.anforderungen || []).slice().reverse()) {          // nach genau dieser Unterlage gefragt
-    const dazu = vomMandanten.filter((d) => d.token === anf.token);
+    const dazu = vomMandanten.filter((d) => d.token === anf.token && !d.gruppe);
     if (!dazu.length || !(anf.punkte || []).some((p) => w.punkt.test(p))) continue;
     const pdf = dazu.filter((d) => !foto(d));
     if (anf.punkte.length === 1 && (pdf.length === 1 && dazu.length === 1 || (w.alle && !pdf.length))) return { dateien: dazu.map((d) => d.datei), name: neueste(dazu).name, suchen: false };
@@ -4949,6 +5296,8 @@ async function dokLiesAusAkte(a, art, da, vonSelbst) {
     if (!vonSelbst) toast(fehler || 'In den Unterlagen wurde dazu nichts gefunden.', true);
   } else {
     dokGelesen(a, art, da.dateien, !erg.sicher);
+    ulGelesen(a, da.suchen ? erg.ausAkte : da.dateien);
+    if (!da.suchen) erg.name = da.name;
     dokErgebnis(a, erg);
     speichereAkte(a);
   }
@@ -5287,6 +5636,8 @@ app.addEventListener('toggle', (e) => {
   const d = e.target;
   if (d.matches && d.matches('details.gl')) { if (d.open) offeneGl.add(+d.dataset.i); else offeneGl.delete(+d.dataset.i); }
   if (d.id === 'korbKarte') korbAuf = d.open;          // bleibt beim Neuzeichnen offen, z. B. nach dem Wiederherstellen einer Akte
+  const ul = { ulKarte: 'auf', ulPunkte: 'punkteAuf', ulNeuer: 'neuAuf', ulFrueher: 'altAuf', uploadKarte: 'einstAuf' }[d.id];
+  if (ul) UL[ul] = d.open;
 }, true);
 
 function zeichne() {
@@ -5303,7 +5654,7 @@ function zeichne() {
   window.scrollTo(0, zeichne.letzter === location.hash ? y : 0);
   zeichne.letzter = location.hash;
 }
-window.addEventListener('hashchange', () => { offeneGl.clear(); korbAuf = false; zeichne(); });
+window.addEventListener('hashchange', () => { offeneGl.clear(); korbAuf = UL.einstAuf = false; UL.frisch.clear(); zeichne(); });
 
 (async function start() {
   try {

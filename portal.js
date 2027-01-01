@@ -37,6 +37,12 @@ const PORTAL = (() => {
   // ---- Online-Ablage: Anzeige unten links, Nachfragen nach Aenderungen anderer Geraete
   let offen = false, anzeige = null;          // offen: es gibt Aenderungen, die noch nicht in der Online-Ablage sind
   const geholtHoerer = [];
+  let wartenAufAblage = [];
+  // wartet, bis alles online gespeichert ist, hoechstens ms Millisekunden -> true, wenn es geklappt hat
+  const gesichert = (ms) => new Promise((ok) => {
+    const fertig = (gut) => { clearTimeout(uhr); ok(gut); }, uhr = setTimeout(() => ok(false), ms);
+    wartenAufAblage.push(fertig);
+  });
   function zeigeAblage(art, text, titel) {
     if (!angaben) return;
     if (!anzeige) {
@@ -55,7 +61,8 @@ const PORTAL = (() => {
       offen = false;
       location.reload();
     } else if (m.zustand === 'laeuft') zeigeAblage('laeuft', 'Wird online gespeichert …');
-    else if (m.zustand === 'aktuell') { offen = false; zeigeAblage('aktuell', 'Online gespeichert', 'Alle Akten liegen verschlüsselt in der Online-Ablage und sind auf jedem Gerät da, auf dem Sie sich anmelden.'); }
+    if (m.zustand === 'aktuell' || m.zustand === 'aus') { const l = wartenAufAblage; wartenAufAblage = []; l.forEach((f) => f(m.zustand === 'aktuell')); }
+    if (m.zustand === 'aktuell') { offen = false; zeigeAblage('aktuell', 'Online gespeichert', 'Alle Akten liegen verschlüsselt in der Online-Ablage und sind auf jedem Gerät da, auf dem Sie sich anmelden.'); }
     else if (m.zustand === 'aus') zeigeAblage('aus', 'Keine Verbindung zur Online-Ablage', 'Ihre Änderungen sind auf diesem Gerät gespeichert und werden übertragen, sobald die Verbindung wieder steht. (' + (m.text || '') + ')');
     else if (m.zustand === 'geholt') geholtHoerer.forEach((f) => f(m.pfade));
   }
@@ -266,6 +273,15 @@ const PORTAL = (() => {
   }
   const antwortFehler = (status, text) => new Response(JSON.stringify({ fehler: text }), { status, headers: { 'Content-Type': 'application/json; charset=utf-8' } });
 
+  // ---- Upload-Link fuer Mandanten: Was darueber ankommt, liegt in der Online-Ablage und nicht bei den Akten (portal-mandant.js)
+  const programm = async (methode, pfad, d) => {
+    const r = await frage(methode, pfad, 'application/json', d ? new TextEncoder().encode(JSON.stringify(d)) : null);
+    if (methode !== 'GET' && r.ok) offen = true;
+    return r;
+  };
+  const mandant = angaben && window.mandantFern && window.crypto && crypto.subtle
+    ? window.mandantFern({ ort: angaben.o, anmeldung: angaben.a, netz: echt, programm, gesichert, neu: () => { if (typeof ulHolen === 'function') ulHolen(); } }) : null;
+
   window.fetch = async (ziel, opt = {}) => {
     const adresse = typeof ziel === 'string' ? ziel : (ziel && ziel.url) || String(ziel);
     if (!adresse.startsWith('/api/')) return echt(ziel, opt);
@@ -276,9 +292,11 @@ const PORTAL = (() => {
     else if (koerper instanceof Blob) koerper = new Uint8Array(await koerper.arrayBuffer());
     const pfad = new URL(adresse, 'http://127.0.0.1').href.slice('http://127.0.0.1'.length);       // sauber kodiert, ASCII
     await start.catch(() => {});          // erst die Uebernahme alter Akten abwarten; scheitert der Start, meldet es frage()
+    const vonMandant = mandant && await mandant.anfrage(methode, pfad, koerper || null);
+    if (vonMandant) return vonMandant;
     const r = await frage(methode, pfad, kopf['Content-Type'] || kopf['content-type'] || '', koerper || null);
     if (angaben && methode !== 'GET' && r.ok) offen = true;          // bis die Online-Ablage den Stand hat (Meldung "aktuell")
-    if (pfad === '/api/status' && r.ok) return new Response(JSON.stringify(Object.assign(await r.json(), { portal: true })), { headers: { 'Content-Type': 'application/json' } });
+    if (pfad === '/api/status' && r.ok) return new Response(JSON.stringify(Object.assign(await r.json(), { portal: true, mandantenlink: !!mandant })), { headers: { 'Content-Type': 'application/json' } });
     return r;
   };
 
@@ -316,6 +334,7 @@ const PORTAL = (() => {
     e.preventDefault();
     const laden = l.hasAttribute('download');
     const fenster = laden ? null : window.open('', '_blank');          // gleich beim Klick oeffnen, sonst sperrt der Browser das neue Fenster
+    try { if (fenster) fenster.document.body.textContent = 'Wird geöffnet …'; } catch (_) { /* dann bleibt das Fenster so lange leer */ }
     try {
       const r = await window.fetch(l.getAttribute('href'));
       if (!r.ok) throw new Error(((await r.json().catch(() => ({}))).fehler) || 'Datei nicht gefunden');
