@@ -4959,7 +4959,7 @@ Object.assign(aktionen, {
 // gemeinsam zum Lesen - nur so lassen sich Aufdruck und maschinenlesbare Zeile gegeneinander pruefen.
 const AUSWEIS = { akte: null, erg: null, wahl: new Set(), pakete: [], laeuft: false };
 const AW_FELDER = [
-  ['name', 'Name', 'person.name'], ['vorname', 'Vorname', 'person.vorname'], ['geburtsname', 'Geburtsname', 'person.geburtsname'],
+  ['name', 'Name', 'person.name'], ['vorname', 'Vorname', 'person.vorname'], ['titel', 'Akademischer Grad', 'person.titel'], ['geburtsname', 'Geburtsname', 'person.geburtsname'],
   ['geburtsdatum', 'Geburtsdatum', 'person.geburtsdatum'], ['geburtsort', 'Geburtsort', 'person.geburtsort'], ['geschlecht', 'Geschlecht', 'person.geschlecht'],
   ['strasse', 'Straße und Hausnummer', 'person.strasse'], ['plz', 'PLZ', 'person.plz'], ['ort', 'Ort', 'person.ort'],
   ['staat', 'Staatsangehörigkeit', 'person.ausweis.staat'], ['art', 'Ausweisart', 'person.ausweis.art'],
